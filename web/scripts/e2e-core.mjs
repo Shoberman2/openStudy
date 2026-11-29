@@ -373,8 +373,36 @@ try {
   await lookedRow.waitFor({ timeout: 10_000 }).catch(() => {});
   check("Home lists Looked Up with its fact count", await lookedRow.isVisible());
 
+  // 8d. Save from Apple Books (spec 20): the link the Shortcut opens, then a real paste.
+  const BOOKS_LINK = "“Eliminate all other factors, and the one which remains must be the truth.”\n\nExcerpt From\nThe Sign of the Four\nArthur Conan Doyle\nhttps://books.apple.com/us/book/the-sign-of-the-four/id395537209\nThis material may be protected by copyright.";
+  const BOOKS_PASTE = "“Binary search only works when the list is sorted.”\n\nExcerpt From\nGrokking Algorithms\nAditya Bhargava\nThis material may be protected by copyright.";
+  await page.goto(`${BASE}/app/import`);
+  await page.getByRole("link", { name: "Save from Apple Books" }).click();
+  await page.waitForURL(/\/app\/excerpt/);
+  await page.goto(`${BASE}/app/excerpt#t=${encodeURIComponent(BOOKS_LINK)}`);
+  const excerptResult = page.getByTestId("excerpt-result");
+  await excerptResult.getByText("Saved to your inbox").waitFor({ timeout: 10_000 });
+  check(
+    "a Shortcut link saves a Books excerpt with its title and author",
+    (await excerptResult.getByText("The Sign of the Four").isVisible()) && (await excerptResult.getByText("Arthur Conan Doyle").isVisible()) && !page.url().includes("#t="),
+  );
+  await shot("excerpt-saved");
+  await page.goto(`${BASE}/app/excerpt#t=${encodeURIComponent(BOOKS_LINK)}`);
+  await excerptResult.getByText("Already in your inbox.").waitFor({ timeout: 10_000 });
+  check("opening the same link twice saves it once", true);
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE }).catch(() => {});
+  await page.evaluate((t) => navigator.clipboard.writeText(t), BOOKS_PASTE);
+  await page.getByLabel("Excerpt").focus();
+  await page.keyboard.press("ControlOrMeta+V");
+  await excerptResult.getByText("Grokking Algorithms").waitFor({ timeout: 10_000 });
+  check("pasting a Books excerpt saves it at once", true);
+  await page.goto(`${BASE}/app/sort`);
+  await page.getByRole("button", { name: /^Create (study set|all)/ }).first().waitFor({ timeout: 15_000 });
+  const sortTitles = await page.locator("input").evaluateAll((els) => els.map((e) => e.value));
+  check("Sort groups excerpts by their book", sortTitles.includes("The Sign of the Four") && sortTitles.includes("Grokking Algorithms"), sortTitles.filter(Boolean).join(", "));
+
   // 9. Pages that must always load.
-  for (const p of ["/app/remember", "/app/plan", "/app/practice", "/app/profile", "/app/settings", "/app/import", "/privacy", "/terms"]) {
+  for (const p of ["/app/excerpt", "/app/remember", "/app/plan", "/app/practice", "/app/profile", "/app/settings", "/app/import", "/privacy", "/terms"]) {
     const r = await page.goto(`${BASE}${p}`);
     check(`GET ${p}`, !!r && r.ok());
   }

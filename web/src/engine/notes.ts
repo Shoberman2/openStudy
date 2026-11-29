@@ -10,8 +10,11 @@ export type ParsedExcerpt = {
   verbatim: boolean;
 };
 
+// Apple Books adds this footer to copied or shared text: title, author (may be missing), a
+// books.apple.com link (missing for books you added yourself), then the copyright line.
+// Verified against copies from Books on macOS 12 (2022) and macOS in October 2025.
 const FOOTER_RE =
-  /\n?[ \t]*Excerpt From[ \t]*\n+[ \t]*([^\n]+?)[ \t]*\n+(?:[ \t]*([^\n]+?)[ \t]*\n+)?[ \t]*This material may be protected by copyright\.?[ \t]*/gi;
+  /\n?[ \t]*Excerpt From[ \t]*\n+[ \t]*((?!https?:\/\/)[^\n]+?)[ \t]*\n+(?:[ \t]*((?!https?:\/\/|This material may be protected)[^\n]+?)[ \t]*\n+)?(?:[ \t]*https?:\/\/[^\s]+[ \t]*\n+)?[ \t]*This material may be protected by copyright\.?[ \t]*/gi;
 
 function cleanExcerpt(s: string): string {
   return s

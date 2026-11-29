@@ -72,6 +72,9 @@ function ImportInner() {
             </button>
           ))}
         </div>
+        <Link href="/app/excerpt" className="mt-4 inline-block text-[16px] font-extrabold text-blue hover:underline">
+          Save from Apple Books
+        </Link>
         <AppleNotes update={update} />
         <div className="mt-6">{mode === "files" ? <Files update={update} /> : <Notes update={update} />}</div>
         {inbox > 0 && (
