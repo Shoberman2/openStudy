@@ -3,7 +3,7 @@
 // Save from Apple Books (spec 20). Two fast ways in, both straight to the inbox with no extra tap:
 // the Shortcut opens /app/excerpt#t=<text> (the fragment never reaches the server), or paste here.
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { excerptFromHash, saveExcerpts } from "@/engine/excerpt";
 import { inboxPages } from "@/engine/library";
 import type { Page as LibPage } from "@/engine/types";
@@ -12,9 +12,8 @@ import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 
 type Result = { added: LibPage[]; duplicates: number };
 
-// The Shortcut opens one fixed address, so a preview build hands out the copy that opens the preview.
-const PRODUCTION = "openstudy-psi.vercel.app";
-const shortcutHref = (host: string) => `/shortcuts/${encodeURIComponent(host === PRODUCTION ? "Save to OpenStudy" : "Save to OpenStudy Preview")}.shortcut`;
+// The signed Shortcut opens https://openstudy-psi.vercel.app/app/excerpt#t=<text>.
+const SHORTCUT_HREF = `/shortcuts/${encodeURIComponent("Save to OpenStudy")}.shortcut`;
 
 const snippet = (s: string) => (s.length > 220 ? `${s.slice(0, 217).trimEnd()}...` : s);
 
@@ -22,11 +21,6 @@ export default function ExcerptPage() {
   const { lib, ready, update } = useLibrary();
   const [text, setText] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  const host = useSyncExternalStore(
-    () => () => {},
-    () => window.location.host,
-    () => PRODUCTION,
-  );
 
   const save = (raw: string, via: "link" | "paste") => {
     let r: Result = { added: [], duplicates: 0 };
@@ -125,7 +119,7 @@ export default function ExcerptPage() {
           <p className="mt-2 text-[16px] text-muted">
             Add the Shortcut once. Then select text in Books, tap Share, and tap Save to OpenStudy. It opens here and saves.
           </p>
-          <a href={shortcutHref(host)} download className="btn btn-secondary mt-4 inline-flex">
+          <a href={SHORTCUT_HREF} download className="btn btn-secondary mt-4 inline-flex">
             Get the Shortcut
           </a>
           <p className="mt-6 text-[16px] text-muted">On a Mac, copy in Books, come back to this page and press Command V.</p>
