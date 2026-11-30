@@ -642,3 +642,13 @@ Spencer, 2026-11-28: looking things up is easy, remembering them is not. A seven
 - **Questions**: a quantity or an answer of 4 words or fewer is typed from memory; a longer answer is a flashcard (recall, reveal, self-grade). Never multiple choice, since the other facts are unrelated.
 - **Typed quantities** (`check.ts` `quantity`): an answer with a number and a unit or size word ("About 238,900 miles", "8 billion people") accepts a typed number within 2% as right and within 10% as close; a different unit is wrong. A bare number such as a year keeps exact checking.
 - **Event**: `fact_remembered {source, quantity}` (on the device, no text).
+
+## 20. v14 (web): Save from Apple Books (OVERRIDES 3.2's footer where they conflict)
+
+Spencer, 2026-11-29: add excerpts from Apple Books fast. Books has no API and iOS Safari cannot receive shares into a web app (no Web Share Target), so the share sheet goes through a Shortcut.
+
+- **Footer** (`engine/notes.ts`): Books copies and shares as `“text”`, a blank line, `Excerpt From`, the title, the author (missing for some books), a `https://books.apple.com/...` link (missing for books you added yourself), and `This material may be protected by copyright.` The link line used to break parsing, so excerpts lost their book. All four shapes now parse; several excerpts in one paste (Show Highlights & Notes) split as before. Verified against public copies from macOS 12 (2022) and October 2025.
+- **Page** `/app/excerpt` ("Save From Apple Books"): opening `/app/excerpt#t=<encoded text>` saves at once and clears the text from the address bar; the fragment never reaches the server or its logs. A link that only changes the hash of an open tab saves too. Pasting into the focused box saves at once, with no button. Typed text gets a "Save excerpt" button. The result shows the book, author and the start of the excerpt; a repeat reads "Already in your inbox." Excerpts become inbox pages (kind note, verbatim, suggested title and author) with the same duplicate check as Add notes, so Sort groups them by book and offers adding them to a matching study set. Link: "Save from Apple Books" under the Add notes tabs.
+- **Shortcut** `public/shortcuts/Save to OpenStudy.shortcut` (signed for anyone; built by `web/scripts/make-shortcut.py`): URL-encode the shared text (the clipboard when run alone), open `https://openstudy-psi.vercel.app/app/excerpt#t=<text>`. Share sheet on iPhone and iPad, Quick Action on Mac.
+- **Not a Remember a Fact card**: an excerpt is a passage with no question and answer, so it goes to the inbox, where the builder turns it into ideas, quotes and questions.
+- **Event**: `import {kind: "books_excerpt", via: "link" | "paste", count, duplicates}` (no text).
