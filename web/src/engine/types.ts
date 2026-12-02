@@ -134,6 +134,17 @@ export type LibEvent = {
   props?: Record<string, string | number | boolean>;
 };
 
+/** A file already imported on this device (spec 21): its pages, so a repeat is skipped while they exist. */
+export type WebImport = { pageIds: string[]; at: string; /** Still saving in chunks (a long PDF); not a finished import yet. */ partial?: true };
+
+/** Device-only web state (spec 21). Never exported, never sent to iOS. */
+export type WebStudy = {
+  schema: 1;
+  imports?: Record<string, WebImport>;
+  /** Set by each Reset; work begun before a Reset (in any tab) checks it and stops. */
+  resetId?: string;
+};
+
 export type Library = {
   version: 1;
   profile: Profile;
@@ -143,6 +154,7 @@ export type Library = {
   lessons: Lesson[];
   cards: Card[];
   events: LibEvent[];
+  webStudy?: WebStudy;
 };
 
 export type Grade = "again" | "hard" | "good" | "easy";

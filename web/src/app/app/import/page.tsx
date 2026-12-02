@@ -2,10 +2,9 @@
 
 import { CircleAlert, CircleCheck, FileText, Image as ImageIcon, LoaderCircle, NotebookText, Presentation, Upload } from "lucide-react";
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { hasBridgeMarker, importNotes, isNotesExport, notesSummary, parseBridgeText, type AppleNote } from "@/engine/applenotes";
-import { typesSummary } from "@/engine/events";
 import { inboxPages, logEvent } from "@/engine/library";
 import { parseNotes, stripHtml } from "@/engine/notes";
 import { dropDuplicates } from "@/engine/dedupe";
@@ -13,7 +12,8 @@ import { parseWordList, wordListText } from "@/engine/words";
 import type { Library, Page as LibPage } from "@/engine/types";
 import { newId } from "@/engine/util";
 import type { FileKind } from "@/engine/formats";
-import type { FileStatus, Importer } from "@/lib/importer";
+import type { FileStatus } from "@/lib/importer";
+import { useImportQueue } from "@/lib/import-queue";
 import { fetchLocalNotes, localNotesOn } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -143,103 +143,81 @@ function AppleNotes({ update }: { update: (fn: (l: Library) => Library) => void 
 
 const KIND_ICON: Record<FileKind, typeof FileText> = { image: ImageIcon, pdf: FileText, pptx: Presentation, docx: FileText, text: FileText, unknown: FileText };
 
+/** Lists longer than this show the files still working and the ones that need attention (spec 21). */
+const FULL_LIST = 12;
+
 function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
-  const [items, setItems] = useState<Record<string, FileStatus>>({});
-  const [order, setOrder] = useState<string[]>([]);
-  const [worker, setWorker] = useState("");
+  const queue = useImportQueue();
+  const { items: list, counts, reading, paused, worker, interrupted } = queue;
   const [dragging, setDragging] = useState(false);
-  const importer = useRef<Importer | null>(null);
-  const logged = useRef(new Set<string>());
-  const batch = useRef({ files: 0, pages: 0, empty: 0, skipped: 0, finished: 0, duplicates: 0, names: [] as string[] });
-  const [dupes, setDupes] = useState(0);
-
-  const onStatus = useCallback(
-    (st: FileStatus) => {
-      setItems((prev) => ({ ...prev, [st.id]: st }));
-      const final = st.status === "done" || st.status === "empty" || st.status === "skipped" || st.status === "error";
-      if (!final || logged.current.has(st.id)) return;
-      logged.current.add(st.id);
-      const b = batch.current;
-      b.finished++;
-      if (st.status === "empty" || st.status === "error") b.empty++;
-      if (st.status === "skipped") b.skipped++;
-      if (b.finished === b.files) {
-        update((l) => logEvent(l, "import", { kind: "files", count: b.pages, skipped: b.empty + b.skipped, files: b.files, duplicates: b.duplicates, types: typesSummary(b.names) }));
-      }
-    },
-    [update],
-  );
-  const onPages = useCallback(
-    (pages: LibPage[]) =>
-      update((l) => {
-        const r = addPages(l, pages);
-        batch.current.pages += r.added;
-        batch.current.duplicates += r.duplicates;
-        if (r.duplicates) setDupes((d) => d + r.duplicates);
-        return r.lib;
-      }),
-    [update],
-  );
-
-  useEffect(() => () => void importer.current?.dispose(), []);
+  const [showAll, setShowAll] = useState(false);
 
   const [notesMsg, setNotesMsg] = useState("");
+  const { onReset } = useLibrary();
   const addFiles = async (all: File[]) => {
-    // apple-notes.json from scripts/export-notes.mjs is read here, not by the file importer.
-    const json = all.filter((f) => /\.json$/i.test(f.name) || f.type === "application/json");
-    const files = all.filter((f) => !json.includes(f));
-    for (const f of json) {
-      let data: unknown = null;
-      try {
-        data = JSON.parse(await f.text());
-      } catch {
-        /* not JSON */
+    // Files chosen before a Reset (here or in another tab) are not added after it, even when this
+    // screen has closed while they were read (spec 21).
+    const chosen = { reset: false };
+    const off = onReset(() => void (chosen.reset = true));
+    try {
+      // apple-notes.json from scripts/export-notes.mjs is read here, not by the file importer.
+      const json = all.filter((f) => /\.json$/i.test(f.name) || f.type === "application/json");
+      const files = all.filter((f) => !json.includes(f));
+      for (const f of json) {
+        let data: unknown = null;
+        try {
+          data = JSON.parse(await f.text());
+        } catch {
+          /* not JSON */
+        }
+        if (chosen.reset) return;
+        if (!isNotesExport(data)) {
+          setNotesMsg(`${f.name} is not an Apple Notes export.`);
+          continue;
+        }
+        let text = "";
+        update((l) => {
+          const r = addNotes(l, data.notes, "notes");
+          text = r.summary;
+          return r.lib;
+        });
+        setNotesMsg(text);
       }
-      if (!isNotesExport(data)) {
-        setNotesMsg(`${f.name} is not an Apple Notes export.`);
-        continue;
-      }
-      let text = "";
-      update((l) => {
-        const r = addNotes(l, data.notes, "notes");
-        text = r.summary;
-        return r.lib;
-      });
-      setNotesMsg(text);
+      if (files.length && !chosen.reset) await queue.add(files);
+    } finally {
+      off();
     }
-    if (!files.length) return;
-    if (!importer.current) {
-      const { Importer } = await import("@/lib/importer");
-      importer.current = new Importer({ onStatus, onPages, onWorker: setWorker });
-    }
-    if (batch.current.finished === batch.current.files) {
-      batch.current = { files: 0, pages: 0, empty: 0, skipped: 0, finished: 0, duplicates: 0, names: [] };
-      setDupes(0);
-    }
-    batch.current.files += files.length;
-    batch.current.names.push(...files.map((f) => f.name));
-    const added = importer.current.add(files);
-    setOrder((o) => [...o, ...added.map((a) => a.id)]);
   };
 
-  const list = order.map((id) => items[id]).filter(Boolean);
-  const finished = list.filter((i) => ["done", "empty", "skipped", "error"].includes(i.status)).length;
-  // Duplicates were read but not kept, so they don't count as added.
-  const pages = Math.max(0, list.reduce((s, i) => s + i.pages, 0) - dupes);
-  const empty = list.filter((i) => i.status === "empty" || i.status === "error").length;
+  const { finished, pages, attention, failed, duplicates } = counts;
+  const done = !reading;
+  const empty = list.filter((i) => i.status === "empty").length;
   const skipped = list.filter((i) => i.status === "skipped").length;
   const overall = list.length ? list.reduce((s, i) => s + (i.status === "queued" ? 0 : i.progress), 0) / list.length : 0;
   const summary = [
     `Added ${pages} page${pages === 1 ? "" : "s"} from ${list.length} file${list.length === 1 ? "" : "s"}.`,
     empty ? `${empty} had no readable text.` : "",
     skipped ? `${skipped} skipped (not book pages).` : "",
-    dupLine(dupes).trim(),
+    failed ? `${failed} could not be read or saved.` : "",
+    dupLine(duplicates).trim(),
   ]
     .filter(Boolean)
     .join(" ");
+  const shown = showAll || list.length <= FULL_LIST ? list : list.filter((i) => i.status === "reading" || i.status === "error" || i.status === "empty" || i.status === "skipped");
 
   return (
     <div>
+      {interrupted && !list.length && (
+        <section className="mb-6 rounded-[16px] bg-shelf p-4" role="status" data-testid="import-interrupted">
+          <p className="font-extrabold">Import stopped before it finished.</p>
+          <p className="mt-1 text-[16px] text-muted">
+            {interrupted.finished} of {interrupted.total} files were done. Choose the files again to finish; ones already added are skipped.
+          </p>
+          <button className="mt-2 min-h-11 font-extrabold text-blue hover:underline" onClick={queue.dismissInterrupted}>
+            Dismiss
+          </button>
+        </section>
+      )}
       <label
         onDragOver={(e) => {
           e.preventDefault();
@@ -282,51 +260,105 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         </p>
       )}
       {list.length > 0 && (
-        <section className="mt-6" aria-live="polite">
-          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p className="font-extrabold">{finished < list.length ? `Reading ${Math.min(finished + 1, list.length)} of ${list.length}` : "Done reading"}</p>
-            <p className="text-[14px] font-bold text-muted">{worker || (finished === list.length ? summary : `${pages} pages so far`)}</p>
+        <section className="mt-6" data-testid="import-batch">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" aria-live="polite">
+            <p className="font-extrabold">{done ? "Done reading" : paused ? `Paused at ${finished} of ${list.length}` : `Reading ${finished} of ${list.length}`}</p>
+            <p className="text-[14px] font-bold text-muted">{worker || (done ? summary : `${pages} page${pages === 1 ? "" : "s"} saved`)}</p>
           </div>
-          <ProgressBar value={finished === list.length ? 1 : overall} label="Import progress" />
-          {finished === list.length && <p className="sr-only" data-testid="import-summary">{summary}</p>}
+          <ProgressBar value={done ? 1 : overall} label="Import progress" />
+          {done && <p className="sr-only" data-testid="import-summary">{summary}</p>}
+          {(attention > 0 || reading || failed > 0) && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              {attention > 0 && <p className="mr-auto text-[16px] font-bold text-muted">{attention} need{attention === 1 ? "s" : ""} attention</p>}
+              {reading && pages >= 3 && (
+                <Link href="/app/sort" className="btn btn-sm btn-secondary">
+                  Practice now
+                </Link>
+              )}
+              {reading && (
+                <button className="min-h-11 font-extrabold text-blue hover:underline" onClick={paused ? queue.resume : queue.pause}>
+                  {paused ? "Resume import" : "Pause import"}
+                </button>
+              )}
+              {failed > 0 && (
+                <button className="min-h-11 font-extrabold text-blue hover:underline" onClick={queue.retryFailed}>
+                  Retry failed files
+                </button>
+              )}
+            </div>
+          )}
           <ul className="mt-4 grid grid-cols-1 gap-2.5">
-            {list.map((it) => {
-              const Icon = KIND_ICON[it.kind];
-              return (
-                <li key={it.id} className="flex items-center gap-3 rounded-[14px] bg-shelf p-2.5" data-testid="import-item">
-                  {it.previewUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={it.previewUrl} alt="" className={`h-12 w-12 flex-none rounded-[10px] border-2 border-line object-cover ${it.status === "skipped" || it.status === "empty" ? "opacity-40" : ""}`} />
-                  ) : (
-                    <span className="flex h-12 w-12 flex-none items-center justify-center rounded-[10px] bg-shelf text-ink">
-                      <Icon size={22} strokeWidth={2.25} />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold">{it.name}</p>
-                    <p className="truncate text-[13px] font-semibold text-muted">
-                      {it.status === "done"
-                        ? `${it.pages} page${it.pages === 1 ? "" : "s"}${it.note ? `, ${it.note}` : ""}`
-                        : it.status === "reading"
-                          ? it.note ?? (it.kind === "image" ? `Reading ${Math.round(it.progress * 100)}%` : "Reading")
-                          : it.status === "queued"
-                            ? "Waiting"
-                            : it.note}
-                    </p>
-                  </div>
-                  <span className="flex-none">
-                    {it.status === "done" && <CircleCheck size={20} strokeWidth={2.75} className="text-green" />}
-                    {(it.status === "empty" || it.status === "skipped") && <CircleAlert size={20} strokeWidth={2.75} className="text-muted" />}
-                    {it.status === "error" && <CircleAlert size={20} strokeWidth={2.75} className="text-red" />}
-                    {(it.status === "reading" || it.status === "queued") && <LoaderCircle size={20} strokeWidth={2.75} className={`text-blue ${it.status === "reading" ? "animate-spin" : "opacity-40"}`} />}
-                  </span>
-                </li>
-              );
-            })}
+            {shown.map((it) => (
+              <FileRow key={it.id} it={it} file={it.kind === "image" ? queue.fileFor(it.id) : undefined} />
+            ))}
           </ul>
+          {shown.length < list.length && (
+            <button className="mt-3 min-h-11 font-extrabold text-blue hover:underline" onClick={() => setShowAll(true)}>
+              Show all {list.length} files
+            </button>
+          )}
         </section>
       )}
     </div>
+  );
+}
+
+/** One file. A picture's preview exists only while its row is on screen (spec 21). */
+function FileRow({ it, file }: { it: FileStatus; file?: File }) {
+  const Icon = KIND_ICON[it.kind];
+  const row = useRef<HTMLLIElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const el = row.current;
+    if (!file || !el || typeof IntersectionObserver === "undefined") return;
+    let made: string | null = null;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting && !made) {
+        made = URL.createObjectURL(file);
+        setUrl(made);
+      } else if (!e.isIntersecting && made) {
+        URL.revokeObjectURL(made);
+        made = null;
+        setUrl(null);
+      }
+    }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [file]);
+  const dim = it.status === "skipped" || it.status === "empty" || it.status === "duplicate";
+  return (
+    <li ref={row} className="flex items-center gap-3 rounded-[14px] bg-shelf p-2.5" data-testid="import-item" data-status={it.status}>
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt="" decoding="async" className={`h-12 w-12 flex-none rounded-[10px] border-2 border-line object-cover ${dim ? "opacity-40" : ""}`} />
+      ) : (
+        <span className="flex h-12 w-12 flex-none items-center justify-center rounded-[10px] bg-shelf text-ink">
+          <Icon size={22} strokeWidth={2.25} />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-bold">{it.name}</p>
+        <p className="truncate text-[13px] font-semibold text-muted">
+          {it.status === "done"
+            ? `${it.pages} page${it.pages === 1 ? "" : "s"}${it.note ? `, ${it.note}` : ""}`
+            : it.status === "reading"
+              ? it.note ?? (it.kind === "image" ? `Reading ${Math.round(it.progress * 100)}%` : "Reading")
+              : it.status === "queued"
+                ? "Waiting"
+                : it.note}
+        </p>
+      </div>
+      <span className="flex-none">
+        {it.status === "done" && <CircleCheck size={20} strokeWidth={2.75} className="text-green" />}
+        {it.status === "duplicate" && <CircleCheck size={20} strokeWidth={2.75} className="text-muted" />}
+        {(it.status === "empty" || it.status === "skipped") && <CircleAlert size={20} strokeWidth={2.75} className="text-muted" />}
+        {it.status === "error" && <CircleAlert size={20} strokeWidth={2.75} className="text-red" />}
+        {(it.status === "reading" || it.status === "queued") && <LoaderCircle size={20} strokeWidth={2.75} className={`text-blue ${it.status === "reading" ? "animate-spin" : "opacity-40"}`} />}
+      </span>
+    </li>
   );
 }
 
