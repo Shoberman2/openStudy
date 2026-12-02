@@ -102,6 +102,35 @@ describe("Importer (spec 21)", () => {
     expect(h.commits[0].src.hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("stops reading a file once its save finds another tab already finished it", async () => {
+    const h = harness({ commit: async (pages) => ({ added: [], duplicates: pages.length, already: true }) });
+    const [s] = h.importer.add([note(1)]);
+    await h.settled();
+    expect(h.statuses.get(s.id)).toMatchObject({ status: "duplicate", pages: 0, note: "Already added" });
+  });
+
+  it("after it is stopped (Reset), files being read save nothing and queued files never start", async () => {
+    const gates: (() => void)[] = [];
+    let commits = 0;
+    const h = harness({
+      commit: async (pages) => {
+        commits++;
+        await new Promise<void>((r) => gates.push(r));
+        return { added: pages, duplicates: 0, already: false };
+      },
+    });
+    h.importer.add([1, 2, 3, 4].map(note));
+    while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
+    await h.importer.dispose();
+    gates.splice(0).forEach((g) => g());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(commits).toBe(2);
+    h.importer.resume();
+    h.importer.retry([...h.statuses.keys()]);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(commits).toBe(2);
+  });
+
   it("hashes the same bytes the same way", async () => {
     expect(await fingerprintFile(note(3))).toBe(await fingerprintFile(note(3)));
     expect(await fingerprintFile(note(3))).not.toBe(await fingerprintFile(note(4)));

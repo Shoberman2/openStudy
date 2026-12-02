@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffLibrary, type LibraryDelta } from "@/engine/delta";
+import { applyDelta, diffLibrary, type LibraryDelta } from "@/engine/delta";
 import { emptyLibrary, logEvent } from "@/engine/library";
 import type { Library, Page } from "@/engine/types";
 import { LibrarySync, type JournalEntry, type LibraryChannel, type LibraryStorage } from "./library-sync";
@@ -17,11 +17,12 @@ function world(initial: Library = emptyLibrary()) {
       log.push(`journal ${key}`);
       if (fail.journal) {
         fail.journal = false;
+        // The failure arrives late, after any later put has already landed.
+        await new Promise((r) => setTimeout(r, 5));
         throw new Error("QuotaExceededError");
       }
       journal.set(key, structuredClone(deltas));
     },
-    journalSize: async () => journal.size,
     modify: async (fn) => {
       await Promise.resolve();
       const entries: JournalEntry[] = [...journal].map(([key, deltas]) => ({ key, deltas: structuredClone(deltas) }));
@@ -61,6 +62,14 @@ function world(initial: Library = emptyLibrary()) {
     failModifyOnce: () => (fail.modify = true),
     /** A page closed after its journal put but before the fold. */
     orphan: (key: string, deltas: LibraryDelta[]) => journal.set(key, deltas),
+    /** Another tab folds every journal entry right now. */
+    foldElsewhere: () => {
+      let lib = structuredClone(stored) as Library;
+      for (const deltas of journal.values()) lib = deltas.reduce(applyDelta, lib);
+      stored = lib;
+      journal.clear();
+    },
+    put: (lib: Library) => (stored = structuredClone(lib)),
   };
 }
 
@@ -74,7 +83,7 @@ describe("LibrarySync (spec 21)", () => {
     await a.load();
     a.sync.update((l) => logEvent(l, "paywall_view"));
     await Promise.resolve();
-    expect(w.log).toEqual([`journal ${a.sync.id}:000000`]);
+    expect(w.log).toEqual([`journal ${a.sync.id}:0000000000`]);
     await a.sync.settle();
     expect(w.journalSize()).toBe(0);
     expect(w.stored().events.map((e) => e.name)).toEqual(["paywall_view"]);
@@ -196,5 +205,75 @@ describe("LibrarySync (spec 21)", () => {
     await a.sync.replace(emptyLibrary());
     expect(w.stored().pages).toHaveLength(0);
     expect(w.journalSize()).toBe(0);
+  });
+
+  it("a save made right after Reset is kept", async () => {
+    const w = world();
+    const a = w.tab();
+    await a.load();
+    await a.sync.commitImport([page("old", "Selection sort finds the smallest item and swaps it to the front.")]);
+    void a.sync.replace(emptyLibrary());
+    a.sync.update((l) => ({ ...l, pages: [page("new", "Insertion sort grows a sorted prefix one item at a time.")] }));
+    await a.sync.settle();
+    expect(w.stored().pages.map((p) => p.id)).toEqual(["new"]);
+    expect(w.journalSize()).toBe(0);
+  });
+
+  it("an import saved just before Reset does not come back on screen after it", async () => {
+    const w = world();
+    const a = w.tab();
+    await a.load();
+    let heard = 0;
+    a.sync.onReset(() => heard++);
+    const saving = a.sync.commitImport([page("p1", "Counting sort tallies how often each key appears in the input.")]);
+    const reset = a.sync.replace(emptyLibrary());
+    expect(heard).toBe(1);
+    await Promise.all([saving, reset]);
+    expect(a.sync.latest.pages).toHaveLength(0);
+    expect(w.stored().pages).toHaveLength(0);
+  });
+
+  it("a change another tab folded first is not replayed over that tab's later edit", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "Radix sort orders numbers digit by digit from the least significant.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    a.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "A" })) }));
+    await Promise.resolve();
+    w.foldElsewhere();
+    await a.sync.settle();
+    await b.sync.settle();
+    // B (now up to date) edits the same page after A's edit was folded.
+    b.sync.update((l) => ({ ...l, pages: [...w.stored().pages.map((p) => ({ ...p, heading: "B" }))] }));
+    await b.sync.settle();
+    await tick();
+    await a.sync.settle();
+    expect(w.stored().pages[0].heading).toBe("B");
+    expect(a.sync.latest.pages[0].heading).toBe("B");
+  });
+
+  it("a failed older save does not overwrite a newer edit of the same page", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "Bubble sort swaps neighbours until no swap is needed.")] });
+    const a = w.tab();
+    await a.load();
+    w.failJournalOnce();
+    a.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "first" })) }));
+    await Promise.resolve();
+    a.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "second" })) }));
+    await a.sync.settle();
+    await a.sync.settle();
+    expect(w.stored().pages[0].heading).toBe("second");
+    expect(a.sync.latest.pages[0].heading).toBe("second");
+  });
+
+  it("when a waiting change cannot be folded at load, the library still shows with it", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "Shell sort compares items far apart, then closer and closer.")] });
+    const before = w.stored();
+    w.orphan("gone:0000000000", [diffLibrary(before, { ...before, pages: [...before.pages, page("p2", "Heap sort builds a heap, then pops the largest item repeatedly.")] })!]);
+    w.failModifyOnce();
+    const lib = await w.tab().load();
+    expect(lib.pages.map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(w.journalSize()).toBe(1);
   });
 });

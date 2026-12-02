@@ -41,6 +41,8 @@ type Ctx = {
   replace: (lib: Library) => void;
   /** Save imported pages against what is stored now (spec 21); rejects when storage fails. */
   commitImport: (pages: Page[], src?: ImportSource) => Promise<CommitResult>;
+  /** Runs synchronously when Reset replaces the library (an import in progress stops). */
+  onReset: (cb: () => void) => () => void;
 };
 
 const JOURNAL = "journal:";
@@ -50,7 +52,6 @@ type StoredEntry = { at: number; deltas: LibraryDelta[] };
 const idbStorage: LibraryStorage = {
   read: () => get(LIB_KEY, store()),
   journal: (key, deltas) => set(`${JOURNAL}${key}`, { at: Date.now(), deltas } satisfies StoredEntry, store()),
-  journalSize: () => store()("readonly", (os) => promisifyRequest(os.count(journalRange()))),
   // One transaction: read the library and the journal, write the result, delete the folded entries.
   modify: (fn) =>
     store()("readwrite", (os) => {
@@ -83,13 +84,6 @@ const idbStorage: LibraryStorage = {
       });
     }),
 };
-
-function promisifyRequest<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
 
 /** Other tabs re-read when one writes (spec 21). */
 function browserChannel(): LibraryChannel | null {
@@ -130,6 +124,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const update = useCallback((fn: Updater) => sync.update(fn), [sync]);
   const replace = useCallback((l: Library) => void sync.replace(l), [sync]);
   const commitImport = useCallback((pages: Page[], src?: ImportSource) => sync.commitImport(pages, src), [sync]);
+  const onReset = useCallback((cb: () => void) => sync.onReset(cb), [sync]);
 
   // Usage data (spec 12.3): one app_open per page load, then events go out 3 seconds after they are
   // logged and when the tab is hidden.
@@ -150,7 +145,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", hidden);
   }, [sync]);
 
-  return <LibraryContext.Provider value={{ lib, ready, update, replace, commitImport }}>{children}</LibraryContext.Provider>;
+  return <LibraryContext.Provider value={{ lib, ready, update, replace, commitImport, onReset }}>{children}</LibraryContext.Provider>;
 }
 
 export function useLibrary(): Ctx {

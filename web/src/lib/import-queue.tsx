@@ -83,13 +83,17 @@ function writeMark(m: Mark | null) {
 const QueueContext = createContext<Ctx | null>(null);
 
 export function ImportQueueProvider({ children }: { children: ReactNode }) {
-  const { lib, update, commitImport } = useLibrary();
+  const { lib, update, commitImport, onReset } = useLibrary();
   const [items, setItems] = useState<Record<string, FileStatus>>({});
   const [order, setOrder] = useState<string[]>([]);
   const [worker, setWorker] = useState("");
   const [paused, setPaused] = useState(false);
   const [interrupted, setInterrupted] = useState<Mark | null>(null);
   const importer = useRef<Importer | null>(null);
+  // One importer per run of the queue: the first files start loading it and later drops wait for
+  // the same load. Reset and unmount end the run, so a load that finishes late is thrown away.
+  const loading = useRef<Promise<Importer | null> | null>(null);
+  const run = useRef(0);
   const libRef = useRef<Library>(lib);
   const names = useRef<string[]>([]);
   const logged = useRef(true);
@@ -107,7 +111,56 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     if (m && m.finished < m.total) setInterrupted(m);
   }, []);
 
-  useEffect(() => () => void importer.current?.dispose(), []);
+  const onStatus = useCallback((st: FileStatus) => setItems((prev) => ({ ...prev, [st.id]: st })), []);
+
+  const stop = useCallback(() => {
+    run.current++;
+    loading.current = null;
+    const old = importer.current;
+    importer.current = null;
+    void old?.dispose();
+  }, []);
+
+  useEffect(() => stop, [stop]);
+
+  // Reset clears the library: the import stops and its list goes with it.
+  useEffect(
+    () =>
+      onReset(() => {
+        stop();
+        names.current = [];
+        logged.current = true;
+        writeMark(null);
+        setItems({});
+        setOrder([]);
+        setPaused(false);
+        setWorker("");
+        setInterrupted(null);
+      }),
+    [onReset, stop],
+  );
+
+  const getImporter = useCallback((): Promise<Importer | null> => {
+    if (importer.current) return Promise.resolve(importer.current);
+    if (loading.current) return loading.current;
+    const mine = run.current;
+    const load = import("./importer").then(({ Importer }) => {
+      if (mine !== run.current) return null;
+      importer.current = new Importer({
+        onStatus,
+        onWorker: setWorker,
+        known: (hash) => alreadyImported(libRef.current, hash),
+        commit: (pages, src) => commitImport(pages, src),
+      });
+      return importer.current;
+    });
+    loading.current = load;
+    // A failed load (offline before the reader was cached) can be tried again by the next drop.
+    load.catch(() => {
+      if (loading.current === load) loading.current = null;
+    });
+    return load;
+  }, [onStatus, commitImport]);
 
   const list = useMemo(() => order.map((id) => items[id]).filter(Boolean), [order, items]);
   const counts = useMemo(() => countItems(list), [list]);
@@ -127,21 +180,12 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     update((l) => logEvent(l, "import", { kind: "files", count: counts.pages, skipped: counts.attention, files: counts.total, duplicates: counts.duplicates, types: typesSummary(n) }));
   }, [counts, reading, update]);
 
-  const onStatus = useCallback((st: FileStatus) => setItems((prev) => ({ ...prev, [st.id]: st })), []);
-
   const add = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
       setInterrupted(null);
-      if (!importer.current) {
-        const { Importer } = await import("./importer");
-        importer.current = new Importer({
-          onStatus,
-          onWorker: setWorker,
-          known: (hash) => alreadyImported(libRef.current, hash),
-          commit: (pages, src) => commitImport(pages, src),
-        });
-      }
+      const imp = await getImporter();
+      if (!imp) return;
       // A new batch starts once the last one is finished.
       if (logged.current) {
         names.current = [];
@@ -150,10 +194,10 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
       }
       logged.current = false;
       names.current.push(...files.map((f) => f.name));
-      const added = importer.current.add(files);
+      const added = imp.add(files);
       setOrder((o) => [...o, ...added.map((a) => a.id)]);
     },
-    [onStatus, commitImport],
+    [getImporter],
   );
 
   const pause = useCallback(() => {

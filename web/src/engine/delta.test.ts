@@ -27,7 +27,8 @@ describe("diffLibrary / applyDelta (spec 21)", () => {
     const a = withPages(emptyLibrary(), page("p1"), page("p2"));
     const b = { ...a, pages: [{ ...a.pages[0], heading: "New" }, page("p3")] };
     const d = diffLibrary(a, b)!;
-    expect(d.pages!.upsert.map((p) => p.id)).toEqual(["p1", "p3"]);
+    expect(d.pages!.change.map((p) => p.id)).toEqual(["p1"]);
+    expect(d.pages!.add.map((p) => p.id)).toEqual(["p3"]);
     expect(d.pages!.remove).toEqual(["p2"]);
     expect(d.projects).toBeUndefined();
     expect(d.profile).toBeUndefined();
@@ -60,6 +61,25 @@ describe("diffLibrary / applyDelta (spec 21)", () => {
     expect(applyDelta(stored, diffLibrary(a, b)!).pages.map((p) => p.id)).toEqual(["p2", "p1", "p9"]);
   });
 
+  it("an edit made on a stale copy does not bring back a record another tab deleted", () => {
+    const base = withPages(emptyLibrary(), page("p1"), page("p2"));
+    const stored = { ...base, pages: [base.pages[1]] };
+    const stale = { ...base, pages: [{ ...base.pages[0], heading: "Renamed" }, base.pages[1]] };
+    expect(applyDelta(stored, diffLibrary(base, stale)!).pages.map((p) => p.id)).toEqual(["p2"]);
+  });
+
+  it("keeps a record inserted ahead of existing ones in its place", () => {
+    const a = withPages(emptyLibrary(), page("p1"));
+    const b = { ...a, pages: [page("p0"), ...a.pages] };
+    expect(applyDelta(a, diffLibrary(a, b)!).pages.map((p) => p.id)).toEqual(["p0", "p1"]);
+  });
+
+  it("the same added record applied twice is kept once", () => {
+    const a = emptyLibrary();
+    const d = diffLibrary(a, withPages(a, page("p1")))!;
+    expect(applyDelta(applyDelta(a, d), d).pages.map((p) => p.id)).toEqual(["p1"]);
+  });
+
   it("merges device-only import records by key", () => {
     const a = emptyLibrary();
     const b: Library = { ...a, webStudy: { schema: 1, imports: { h1: { pageIds: ["p1"], at: "t" } } } };
@@ -69,6 +89,14 @@ describe("diffLibrary / applyDelta (spec 21)", () => {
 });
 
 describe("commitPages (spec 21)", () => {
+  it("a later chunk of a PDF another tab finished in the meantime adds nothing", () => {
+    const stored: Library = { ...withPages(emptyLibrary(), page("x1")), webStudy: { schema: 1, imports: { h: { pageIds: ["x1"], at: "t" } } } };
+    const r = commitPages(stored, [page("n1")], { hash: "h", chunk: 1, final: false });
+    expect(r.already).toBe(true);
+    expect(r.added).toHaveLength(0);
+    expect(r.lib).toBe(stored);
+  });
+
   it("drops duplicates of what is stored and records the file hash with its pages", () => {
     const stored = withPages(emptyLibrary(), page("old", "Binary search halves the search range at each step of the loop."));
     const r = commitPages(stored, [page("n1", "Binary search halves the search range at each step of the loop."), page("n2")], { hash: "h" });
@@ -78,14 +106,17 @@ describe("commitPages (spec 21)", () => {
     expect(alreadyImported(r.lib, "h")).toBe(true);
   });
 
-  it("skips a whole file another tab already saved, but keeps adding later chunks of the same file", () => {
-    const first = commitPages(emptyLibrary(), [page("a1")], { hash: "h", chunk: 0 });
-    const again = commitPages(first.lib, [page("b1", "Different words entirely, saved again from the same bytes in another tab.")], { hash: "h", chunk: 0 });
+  it("skips a whole file another tab already finished, and keeps adding chunks of a file still being read", () => {
+    const whole = commitPages(emptyLibrary(), [page("a1")], { hash: "h", chunk: 0 });
+    const again = commitPages(whole.lib, [page("b1", "Different words entirely, saved again from the same bytes in another tab.")], { hash: "h", chunk: 0 });
     expect(again.already).toBe(true);
-    expect(again.lib).toBe(first.lib);
-    const chunk2 = commitPages(first.lib, [page("a2", "A second chunk of the same long PDF with new material on graphs.")], { hash: "h", chunk: 1 });
-    expect(chunk2.added).toHaveLength(1);
-    expect(chunk2.lib.webStudy!.imports!.h.pageIds).toEqual(["a1", "a2"]);
+    expect(again.lib).toBe(whole.lib);
+    const first = commitPages(emptyLibrary(), [page("a1")], { hash: "p", chunk: 0, final: false });
+    expect(first.lib.webStudy!.imports!.p.partial).toBe(true);
+    const last = commitPages(first.lib, [page("a2", "A second chunk of the same long PDF with new material on graphs.")], { hash: "p", chunk: 1, final: true });
+    expect(last.added).toHaveLength(1);
+    expect(last.lib.webStudy!.imports!.p.pageIds).toEqual(["a1", "a2"]);
+    expect(last.lib.webStudy!.imports!.p.partial).toBeUndefined();
   });
 
   it("forgets a file once all its pages are deleted", () => {

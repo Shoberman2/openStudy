@@ -534,14 +534,7 @@ async function bulkImport() {
     const s3 = await stored(a);
     check("choosing them again finishes without duplicates", s3.bulk === 340 && mid > 300 && mid < 340, `${mid - 300} saved before the reload · ${after}`);
 
-    // Text files still import with the server and CDNs unreachable.
-    await bctx.route(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/, (r) => r.abort());
-    await a.locator('input[type="file"]').setInputFiles(files(340, 345));
-    const offline = await summary(a);
-    check("files import with the network blocked", /^Added 5 pages from 5 files\./.test(offline), offline);
-    await bctx.unroute(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/);
-
-    // Real OCR: a phone-shaped book screenshot, then the same picture as a scanned (image-only) PDF.
+    // A phone-shaped book screenshot, and the same picture as a scanned (image-only) PDF.
     const maker = await bctx.newPage();
     await maker.setViewportSize({ width: 390, height: 844 });
     await maker.setContent(`<body style="margin:0;font:19px/1.6 Georgia,serif;color:#111;background:#fff;padding:70px 28px">
@@ -554,6 +547,23 @@ async function bulkImport() {
     await maker.emulateMedia({ media: "screen" });
     const scanned = await maker.pdf({ width: "390px", height: "844px", printBackground: true });
     await maker.close();
+
+    // Text files still import with the server and CDNs unreachable; a picture, which needs the text
+    // reader from the CDN, says so instead of staying on Reading.
+    await bctx.route(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/, (r) => r.abort());
+    const errorsBefore = errors.length;
+    const t2 = Date.now();
+    await a.locator('input[type="file"]').setInputFiles([...files(340, 345), { name: "offline-shot.png", mimeType: "image/png", buffer: png }]);
+    const offline = await summary(a);
+    check("files import with the network blocked", /^Added 5 pages from 6 files\./.test(offline), offline);
+    const shotRow = a.locator('[data-testid="import-item"]', { hasText: "offline-shot.png" });
+    const shotText = await shotRow.innerText();
+    check("a picture with no text reader fails fast with a clear message", (await shotRow.getAttribute("data-status")) === "error" && /Could not load the text reader/.test(shotText) && Date.now() - t2 < 60_000, `${Date.now() - t2} ms · ${shotText.replace(/\s+/g, " ")}`);
+    await bctx.unroute(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/);
+    // The browser reports the blocked reader script itself; that one is expected here.
+    for (let i = errors.length - 1; i >= errorsBefore; i--) if (/importScripts.*cdn\.jsdelivr\.net/.test(errors[i])) errors.splice(i, 1);
+
+    // Real OCR: the screenshot, then the scanned PDF.
     await a.locator('input[type="file"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
     const shotSummary = await summary(a);
     check("a book screenshot is read with OCR and saved", /^Added 1 page from 1 file\./.test(shotSummary), shotSummary);

@@ -39,6 +39,36 @@ function linesFrom(blocks: TBlock[] | null): OcrLine[] {
 
 export const READER_FAILED = "Could not load the text reader. Check your connection, then retry.";
 
+/** The reader and its English data download once; past this the start counts as failed. */
+const START_MS = 90_000;
+
+type CreateWorker = (typeof import("tesseract.js"))["createWorker"];
+type Logger = (m: { status: string; progress: number }) => void;
+
+/**
+ * tesseract.js 7 never settles `createWorker` when the language data fails to download (it only
+ * reports that to `errorHandler`), so a failed start is caught there, and a start that hangs times
+ * out. Later recognize errors reach their own promise; the handler keeps them from being thrown.
+ */
+export function startWorker(createWorker: CreateWorker, ms: number, logger: Logger): Promise<TWorker> {
+  return new Promise<TWorker>((resolve, reject) => {
+    let settled = false;
+    const fail = (e: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(e instanceof Error ? e : new Error(READER_FAILED));
+    };
+    const timer = setTimeout(() => fail(new Error(READER_FAILED)), ms);
+    createWorker("eng", 1, { logger, errorHandler: (e: unknown) => fail(e) }).then((w) => {
+      if (settled) return void w.terminate().catch(() => undefined);
+      settled = true;
+      clearTimeout(timer);
+      resolve(w);
+    }, fail);
+  });
+}
+
 export class OcrPool {
   private workers: TWorker[] = [];
   private busy: boolean[] = [];
@@ -52,6 +82,7 @@ export class OcrPool {
     private concurrency = 2,
     private onStatus?: (s: string) => void,
     private idleMs = 60_000,
+    private startMs = START_MS,
   ) {}
 
   private start() {
@@ -63,10 +94,8 @@ export class OcrPool {
         const { createWorker } = await import("tesseract.js");
         const made = await Promise.allSettled(
           Array.from({ length: this.concurrency }, (_, wi) =>
-            createWorker("eng", 1, {
-              logger: (m) => {
-                if (m.status === "recognizing text") this.current[wi]?.onProgress?.(m.progress);
-              },
+            startWorker(createWorker, this.startMs, (m) => {
+              if (m.status === "recognizing text") this.current[wi]?.onProgress?.(m.progress);
             }),
           ),
         );

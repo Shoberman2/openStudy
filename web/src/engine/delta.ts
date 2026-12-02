@@ -4,7 +4,12 @@
 import type { Card, LibEvent, Lesson, Library, Page, Project, WebImport } from "./types";
 
 type Rec = { id: string };
-export type CollDelta<T extends Rec> = { upsert: T[]; remove: string[]; order?: string[] };
+/**
+ * `add`: records that are new. `change`: edited records, applied only while the record still
+ * exists (an edit made on a stale copy never brings back a record another tab deleted).
+ * `order`: the full order, when it is not "stored order, then new records at the end".
+ */
+export type CollDelta<T extends Rec> = { add: T[]; change: T[]; remove: string[]; order?: string[] };
 export type LibraryDelta = {
   profile?: Library["profile"];
   stats?: Library["stats"];
@@ -33,32 +38,39 @@ function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined
   if (prev === next) return undefined;
   const before = new Map(prev.map((x) => [x.id, x]));
   const after = new Set<string>();
-  const upsert: T[] = [];
+  const add: T[] = [];
+  const change: T[] = [];
   for (const x of next) {
     after.add(x.id);
     const was = before.get(x.id);
-    if (was !== x && !(was && shallowEqual(was, x))) upsert.push(x);
+    if (!was) add.push(x);
+    else if (was !== x && !shallowEqual(was, x)) change.push(x);
   }
   const remove = prev.filter((x) => !after.has(x.id)).map((x) => x.id);
-  // A reorder of records both sides have (rare) is carried as the full order.
+  // Applying gives the stored order with new records at the end; anything else carries the full
+  // order (a reorder, or a record inserted ahead of existing ones).
   const common = next.filter((x) => before.has(x.id)).map((x) => x.id);
   const prevCommon = prev.filter((x) => after.has(x.id)).map((x) => x.id);
   const reordered = common.some((id, i) => id !== prevCommon[i]);
-  if (!upsert.length && !remove.length && !reordered) return undefined;
-  return { upsert, remove, ...(reordered ? { order: next.map((x) => x.id) } : {}) };
+  const firstNew = next.findIndex((x) => !before.has(x.id));
+  const insertedAhead = firstNew >= 0 && next.slice(firstNew).some((x) => before.has(x.id));
+  if (!add.length && !change.length && !remove.length && !reordered) return undefined;
+  return { add, change, remove, ...(reordered || insertedAhead ? { order: next.map((x) => x.id) } : {}) };
 }
 
 function applyColl<T extends Rec>(list: T[], d: CollDelta<T>): T[] {
   const gone = new Set(d.remove);
-  const incoming = new Map(d.upsert.map((x) => [x.id, x]));
+  const edits = new Map(d.change.map((x) => [x.id, x]));
+  const adds = new Map(d.add.map((x) => [x.id, x]));
   const out: T[] = [];
   for (const x of list) {
     if (gone.has(x.id)) continue;
-    const u = incoming.get(x.id);
+    // A record added twice (the same change applied again) keeps one copy, the newer one.
+    const u = adds.get(x.id) ?? edits.get(x.id);
     out.push(u ?? x);
-    if (u) incoming.delete(x.id);
+    adds.delete(x.id);
   }
-  out.push(...incoming.values());
+  out.push(...adds.values());
   const order = d.order;
   if (!order) return out;
   const rank = new Map(order.map((id, i) => [id, i]));
@@ -80,7 +92,8 @@ const eventKey = (e: LibEvent) => `${e.t}|${e.name}|${e.props ? JSON.stringify(e
 
 function applyEvents(list: LibEvent[], d: NonNullable<LibraryDelta["events"]>): LibEvent[] {
   if ("append" in d) {
-    // Applying the same change twice (a journal folded by two tabs) adds nothing.
+    // A journal entry is deleted in the transaction that folds it, so this is a backstop: the same
+    // events applied twice are added once. (Identical events in the same millisecond collapse.)
     const recent = new Set(list.slice(-Math.max(200, d.append.length * 2)).map(eventKey));
     const fresh = d.append.filter((e) => !recent.has(eventKey(e)));
     return fresh.length ? [...list, ...fresh] : list;

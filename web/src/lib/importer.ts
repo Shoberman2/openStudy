@@ -41,6 +41,7 @@ type Callbacks = {
 };
 
 export const SAVE_FAILED = "Could not save. Storage may be full.";
+const STOPPED = "Import stopped";
 const PDF_CHUNK = 25;
 const MAX_HASH_BYTES = 64 * 1024 * 1024;
 
@@ -79,12 +80,17 @@ function photoText(lines: OcrLine[]): { text: string; heading?: string } {
 
 type Draft = PageDraft & { image?: Blob };
 
+/** Thrown to stop reading a file whose import another tab finished first. */
+class AlreadyAdded extends Error {}
+
 /** One file's reading: its hash, saves so far and what it found. */
 class FileJob {
   hash?: string;
   chunk = 0;
   saved = 0;
   duplicates = 0;
+  /** Pages an earlier attempt saved; a retry finds them again as duplicates, which are not news. */
+  carried = 0;
   already = false;
   lostPicture = false;
   constructor(
@@ -97,8 +103,10 @@ export class Importer {
   private pool: OcrPool;
   private queue: FileJob[] = [];
   private files = new Map<string, File>();
+  private jobs = new Map<string, FileJob>();
   private running = 0;
   private paused = false;
+  private stopped = false;
   private lastEmit = new Map<string, { at: number; progress: number }>();
 
   constructor(
@@ -120,8 +128,10 @@ export class Importer {
   add(files: File[]): FileStatus[] {
     const added = files.map((file) => {
       const status: FileStatus = { id: newId(), name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: 0 };
+      const job = new FileJob(file, status);
       this.files.set(status.id, file);
-      this.queue.push(new FileJob(file, status));
+      this.jobs.set(status.id, job);
+      this.queue.push(job);
       this.cb.onStatus({ ...status });
       return status;
     });
@@ -135,17 +145,24 @@ export class Importer {
   }
 
   resume() {
+    if (this.stopped) return;
     this.paused = false;
     this.pump();
   }
 
   /** Reads failed files again (they stay in memory for this). */
   retry(ids: string[]) {
+    if (this.stopped) return;
     for (const id of ids) {
       const file = this.files.get(id);
       if (!file) continue;
-      const status: FileStatus = { id, name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: 0 };
-      this.queue.push(new FileJob(file, status));
+      // Pages a half-read PDF already saved still count for this file.
+      const before = this.jobs.get(id)?.saved ?? 0;
+      const status: FileStatus = { id, name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: before };
+      const job = new FileJob(file, status);
+      job.saved = job.carried = before;
+      this.jobs.set(id, job);
+      this.queue.push(job);
       this.cb.onStatus({ ...status });
     }
     this.pump();
@@ -169,6 +186,7 @@ export class Importer {
 
   private update(s: FileStatus, patch: Partial<FileStatus>) {
     Object.assign(s, patch);
+    if (this.stopped) return;
     // Progress ticks are rate-limited; every other change goes out at once.
     const now = Date.now();
     const last = this.lastEmit.get(s.id);
@@ -211,6 +229,7 @@ export class Importer {
       }
       if (s.status === "reading") this.finish(job);
     } catch (e) {
+      if (e instanceof AlreadyAdded) return this.finish(job);
       const msg = e instanceof Error ? e.message : "";
       this.update(s, { status: "error", progress: 1, note: msg === SAVE_FAILED || (msg && msg.length < 70) ? msg : "Could not read this file" });
     } finally {
@@ -259,20 +278,31 @@ export class Importer {
         }
       }),
     );
+    const dropImages = (list: Page[]) => Promise.all(list.map((p) => (p.image ? deleteImage(p.image).catch(() => undefined) : undefined)));
+    // Reset (or leaving the app) stopped the import: nothing more is saved.
+    if (this.stopped) {
+      await dropImages(pages);
+      throw new Error(STOPPED);
+    }
     let r: SaveResult;
     try {
       r = await this.cb.commit(pages, { hash: job.hash, chunk: job.chunk, final });
     } catch {
-      for (const p of pages) if (p.image) void deleteImage(p.image);
+      await dropImages(pages);
       throw new Error(SAVE_FAILED);
     }
     job.chunk++;
     const kept = new Set(r.added.map((p) => p.id));
-    for (const p of pages) if (p.image && !kept.has(p.id)) void deleteImage(p.image);
+    void dropImages(pages.filter((p) => !kept.has(p.id)));
     job.saved += r.added.length;
-    job.duplicates += r.duplicates;
-    job.already ||= r.already;
+    const known = Math.min(job.carried, r.duplicates);
+    job.carried -= known;
+    job.duplicates += r.duplicates - known;
     this.update(job.status, { pages: job.saved, duplicates: job.duplicates });
+    if (r.already) {
+      job.already = true;
+      throw new AlreadyAdded();
+    }
   }
 
   private finish(job: FileJob, note?: string) {
@@ -362,7 +392,9 @@ export class Importer {
     this.finish(job, scanned ? `${scanned} scanned page${scanned === 1 ? "" : "s"} read` : undefined);
   }
 
+  /** Stops for good: nothing queued starts, and files being read save nothing more. */
   async dispose() {
+    this.stopped = true;
     this.queue = [];
     this.paused = true;
     await this.pool.dispose();

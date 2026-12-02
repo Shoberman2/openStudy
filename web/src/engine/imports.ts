@@ -21,15 +21,18 @@ export type ImportSource = {
 export type CommitResult = { lib: Library; added: Page[]; duplicates: number; already: boolean };
 
 /**
- * Adds pages that are not duplicates of the library or of each other. A file's first save is
- * skipped whole when the same bytes already finished importing (another tab got there first).
- * Kept pages are recorded under the file's hash; the record stays partial until the last save, so
- * a retry of a half-read PDF reads the rest instead of reporting it as added.
+ * Adds pages that are not duplicates of the library or of each other. A save is skipped whole when
+ * the same bytes already finished importing (another tab got there first); the caller then stops
+ * reading the file. Kept pages are recorded under the file's hash; the record stays partial until
+ * the last save, so a retry of a half-read PDF reads the rest instead of reporting it as added.
  */
 export function commitPages(lib: Library, pages: Page[], src: ImportSource = {}, now: Date = new Date()): CommitResult {
   const { hash, chunk = 0, final = true } = src;
   const text = pages.filter((p) => p.text.trim());
   if (hash && chunk === 0 && alreadyImported(lib, hash)) return { lib, added: [], duplicates: text.length, already: true };
+  // A later save of a long PDF whose import another tab finished in the meantime adds nothing more.
+  const done = hash ? lib.webStudy?.imports?.[hash] : undefined;
+  if (hash && chunk > 0 && done && !done.partial) return { lib, added: [], duplicates: text.length, already: true };
   const { fresh, duplicates } = dropDuplicates(lib.pages, text);
   let next: Library = fresh.length ? { ...lib, pages: [...lib.pages, ...fresh] } : lib;
   const rec = hash ? lib.webStudy?.imports?.[hash] : undefined;
