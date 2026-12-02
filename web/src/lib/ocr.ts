@@ -69,6 +69,9 @@ export function startWorker(createWorker: CreateWorker, ms: number, logger: Logg
   });
 }
 
+/** Workers of a stopped pool still starting; a new pool waits for them, so at most two run. */
+let draining: Promise<unknown> = Promise.resolve();
+
 export class OcrPool {
   private workers: TWorker[] = [];
   private busy: boolean[] = [];
@@ -93,6 +96,7 @@ export class OcrPool {
     const starting = (async () => {
       this.onStatus?.("Loading the text reader");
       try {
+        await draining;
         const { createWorker } = await import("tesseract.js");
         // Closed while the reader loaded (the import stopped): start nothing.
         if (gen !== this.generation) throw new Error(READER_FAILED);
@@ -171,14 +175,19 @@ export class OcrPool {
     this.generation++;
     const ws = this.workers;
     const running = this.current.filter((j): j is Job => !!j);
+    const starting = this.starting;
     this.workers = [];
     this.busy = [];
     this.current = [];
     this.starting = null;
+    const closing = Promise.all(ws.map((w) => w.terminate().catch(() => undefined)));
     if (abort) {
       this.closed = true;
+      // A start in progress ends by closing its own workers (its generation is gone); the next pool
+      // waits for that and for these workers to close.
+      draining = Promise.all([draining, closing, starting?.catch(() => undefined)]);
       for (const j of [...this.queue.splice(0), ...running]) j.reject(new Error("Import stopped"));
     }
-    await Promise.all(ws.map((w) => w.terminate().catch(() => undefined)));
+    await closing;
   }
 }

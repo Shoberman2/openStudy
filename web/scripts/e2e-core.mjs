@@ -497,17 +497,24 @@ async function bulkImport() {
     const line = a.getByTestId("import-status-line");
     await line.waitFor({ timeout: 10_000 });
     check("an import keeps running on Home with a status line", /Reading \d+ of 300/.test(await line.innerText()));
+    // Back to the import from the line at once: it goes away when the reading ends, and 300 small
+    // files can finish in under a second. If it already has, go back (a reload would lose the summary).
+    await line.getByRole("link", { name: "View" }).click({ timeout: 2_000 }).catch(() => a.goBack());
+    await a.waitForURL(/\/app\/import/);
 
     await b.getByLabel("What did you look up?").fill("How many bones are in the human body?");
     await b.getByLabel("The answer").fill("206");
     await b.getByRole("button", { name: "Remember" }).click();
     await b.getByText("Saved. First quiz tomorrow.").waitFor();
-
-    await line.getByRole("link", { name: "View" }).click();
-    await a.waitForURL(/\/app\/import/);
     const first = await summary(a);
     clearInterval(sampler);
-    const s1 = await stored(a);
+    // The other tab's save is journaled at once and folded into the stored library just after.
+    let s1 = await stored(a);
+    const w0 = Date.now();
+    while (s1.facts < 1 && Date.now() - w0 < 5_000) {
+      await a.waitForTimeout(50);
+      s1 = await stored(a);
+    }
     check("300 files import with every page saved", /^Added 300 pages from 300 files\./.test(first) && s1.bulk === 300, `${first} · ${s1.bulk} stored · ${Date.now() - t0} ms`);
     check("no more than two files are read at once", peak > 0 && peak <= 2, `peak ${peak}`);
     check("a stale second tab's write does not drop imported pages", s1.facts === 1 && s1.bulk === 300, JSON.stringify(s1));

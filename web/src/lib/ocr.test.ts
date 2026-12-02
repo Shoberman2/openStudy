@@ -1,5 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-import { READER_FAILED, startWorker } from "./ocr";
+import { OcrPool, READER_FAILED, startWorker } from "./ocr";
+
+// tesseract.js stand-in for the pool test: each worker start waits until the test lets it finish.
+const tess = vi.hoisted(() => ({ waiting: [] as (() => void)[], created: 0, live: 0, peak: 0 }));
+vi.mock("tesseract.js", () => ({
+  createWorker: () => {
+    tess.created++;
+    return new Promise((resolve) =>
+      tess.waiting.push(() => {
+        tess.live++;
+        tess.peak = Math.max(tess.peak, tess.live);
+        resolve({
+          terminate: async () => void tess.live--,
+          recognize: async () => ({ data: { blocks: [] } }),
+        });
+      }),
+    );
+  },
+}));
 
 type Opts = { errorHandler?: (e: unknown) => void };
 // Stands in for tesseract.js createWorker; each case decides how the start goes.
@@ -32,3 +50,24 @@ describe("startWorker (spec 21)", () => {
     await expect(startWorker(fake(async () => worker), 1000, () => undefined)).resolves.toBe(worker);
   });
 });
+
+describe("OcrPool (spec 21)", () => {
+  it("a new pool waits for a stopped pool's workers that were still starting, so at most two run", async () => {
+    const canvas = { width: 10, height: 10 } as HTMLCanvasElement;
+    const first = new OcrPool(2);
+    void first.recognize(canvas).catch(() => undefined);
+    await vi.waitFor(() => expect(tess.created).toBe(2));
+    await first.dispose();
+    const second = new OcrPool(2);
+    const read = second.recognize(canvas);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(tess.created).toBe(2);
+    tess.waiting.splice(0).forEach((go) => go());
+    await vi.waitFor(() => expect(tess.created).toBe(4));
+    tess.waiting.splice(0).forEach((go) => go());
+    await read;
+    expect(tess.peak).toBe(2);
+    await second.dispose();
+  });
+});
+

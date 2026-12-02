@@ -153,7 +153,12 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
   const [showAll, setShowAll] = useState(false);
 
   const [notesMsg, setNotesMsg] = useState("");
+  // Files chosen before a Reset (here or in another tab) are not added after it (spec 21).
+  const { onReset } = useLibrary();
+  const resets = useRef(0);
+  useEffect(() => onReset(() => void resets.current++), [onReset]);
   const addFiles = async (all: File[]) => {
+    const chosenAt = resets.current;
     // apple-notes.json from scripts/export-notes.mjs is read here, not by the file importer.
     const json = all.filter((f) => /\.json$/i.test(f.name) || f.type === "application/json");
     const files = all.filter((f) => !json.includes(f));
@@ -164,6 +169,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
       } catch {
         /* not JSON */
       }
+      if (resets.current !== chosenAt) return;
       if (!isNotesExport(data)) {
         setNotesMsg(`${f.name} is not an Apple Notes export.`);
         continue;
@@ -176,7 +182,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
       });
       setNotesMsg(text);
     }
-    if (files.length) await queue.add(files);
+    if (files.length && resets.current === chosenAt) await queue.add(files);
   };
 
   const { finished, pages, attention, failed, duplicates } = counts;

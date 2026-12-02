@@ -36,6 +36,16 @@ function world(initial: Library = emptyLibrary()) {
       for (const e of entries) journal.delete(e.key);
       return { lib: out, folded: entries.map((e) => e.key) };
     },
+    reset: async (lib) => {
+      if (fail.modify) {
+        fail.modify = false;
+        await Promise.resolve();
+        throw new Error("QuotaExceededError");
+      }
+      log.push("reset");
+      stored = structuredClone(lib);
+      journal.clear();
+    },
   };
   const tab = () => {
     let mine: (() => void) | null = null;
@@ -206,6 +216,18 @@ describe("LibrarySync (spec 21)", () => {
     expect(w.journalSize()).toBe(0);
   });
 
+  it("Reset is written without reading storage first, so a page closed right after keeps it", async () => {
+    const w = world();
+    const a = w.tab();
+    await a.load();
+    await a.sync.commitImport([page("p1", "Hash tables map keys to buckets with a hash function.")]);
+    w.log.length = 0;
+    void a.sync.replace(emptyLibrary());
+    // Nothing waited on a read: the write is already handed to storage before the next tick.
+    expect(w.log).toEqual(["reset"]);
+    expect(w.stored().pages).toHaveLength(0);
+  });
+
   it("a save made right after Reset is kept", async () => {
     const w = world();
     const a = w.tab();
@@ -316,6 +338,12 @@ describe("LibrarySync under held transactions (spec 21)", () => {
         for (const e of entries) journal.delete(e.key);
         await afterModify?.();
         return { lib: structuredClone(lib), folded: entries.map((e) => e.key) };
+      },
+      reset: async (next) => {
+        beforeModify?.();
+        lib = next;
+        journal.clear();
+        await afterModify?.();
       },
     };
     return {
