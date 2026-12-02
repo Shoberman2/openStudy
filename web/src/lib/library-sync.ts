@@ -3,45 +3,61 @@
 // read-modify-write that also deletes the entries it folded. Changes are record-level deltas, so a
 // fold never overwrites another tab's pages with a stale copy, and a journal entry left by a page
 // that closed before folding is folded in by the next tab to read. When one tab writes, the others
-// re-read.
+// re-read. Reset stamps the library with a new reset id; entries and imports begun under an older
+// one are dropped, in every tab.
 import { applyDelta, diffLibrary, type LibraryDelta } from "@/engine/delta";
-import { commitPages, type CommitResult, type ImportSource } from "@/engine/imports";
+import { commitPages, IMPORT_STOPPED, type CommitResult, type ImportSource } from "@/engine/imports";
 import { emptyLibrary, normalizeLibrary, type RawLibrary } from "@/engine/library";
 import type { Library, Page } from "@/engine/types";
 
-export type JournalEntry = { key: string; deltas: LibraryDelta[] };
+/** `epoch` is the library's reset id when the change was made. */
+export type JournalEntry = { key: string; deltas: LibraryDelta[]; epoch?: string };
 
+/** Calls take effect in the order they are made (IndexedDB runs read-write transactions in order). */
 export type LibraryStorage = {
-  read(): Promise<unknown>;
   /**
    * One transaction: `fn` gets the stored library and every journal entry (oldest first); what it
    * returns is written and those entries are deleted. Returning null writes nothing.
    */
   modify(fn: (raw: unknown, journal: JournalEntry[]) => Library | null): Promise<{ lib: Library; folded: string[] }>;
   /** A blind put of one change under its own key. */
-  journal(key: string, deltas: LibraryDelta[]): Promise<void>;
+  journal(key: string, deltas: LibraryDelta[], epoch?: string): Promise<void>;
 };
 
 export type LibraryChannel = { post(): void; listen(cb: () => void): () => void };
 
 const norm = (raw: unknown): Library => (raw ? normalizeLibrary(raw as RawLibrary) : emptyLibrary());
+const epochOf = (lib: Library) => lib.webStudy?.resetId;
 const applyAll = (lib: Library, entries: JournalEntry[]) => entries.reduce((l, e) => e.deltas.reduce(applyDelta, l), lib);
-const fold = (raw: unknown, journal: JournalEntry[]): Library => applyAll(norm(raw), journal);
-const byKey = (a: JournalEntry, b: JournalEntry) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+/** The stored library with the journal applied; entries from before its last Reset are skipped. */
+const fold = (raw: unknown, journal: JournalEntry[]): Library => {
+  const base = norm(raw);
+  return applyAll(
+    base,
+    journal.filter((e) => e.epoch === epochOf(base)),
+  );
+};
+
+/**
+ * One of this tab's changes. `inflight`: being put. `landed`: in the journal. `failed`: the put
+ * failed, so it is written straight into the library. `done`: in the stored library.
+ */
+type Own = JournalEntry & { state: "inflight" | "landed" | "failed" | "done" };
 
 export class LibrarySync {
   latest: Library = emptyLibrary();
   readonly id = Math.random().toString(36).slice(2);
   /** Changed in memory, not yet put anywhere. */
   private pending: LibraryDelta[] = [];
-  /** Put in the journal (or being put), not yet folded into the library. */
-  private unfolded = new Map<string, LibraryDelta[]>();
-  /** Keys whose journal put has finished. */
-  private landed = new Set<string>();
-  /** Changes whose journal put failed; they go straight into the library, in their original order. */
-  private failed: JournalEntry[] = [];
+  /**
+   * This tab's changes in the order they were made, until they are in the stored library. A change
+   * stays while an earlier one is not, so a failed put can be followed by everything made after it.
+   */
+  private own = new Map<string, Own>();
   /** Bumped by Reset: work queued before it must not show its result after it. */
   private generation = 0;
+  /** The stored library's reset id as this tab last saw it. */
+  private epoch: string | undefined;
   private resetListeners = new Set<() => void>();
   private chain: Promise<void> = Promise.resolve();
   private flushQueued = false;
@@ -60,10 +76,11 @@ export class LibrarySync {
     this.channel = channel;
     this.unlisten = channel?.listen(() => void this.refresh()) ?? null;
     try {
-      this.latest = await this.enqueue(() => this.readFolded());
+      this.latest = (await this.enqueue(() => this.readFolded())).lib;
     } catch {
       this.latest = emptyLibrary();
     }
+    this.epoch = epochOf(this.latest);
     return this.latest;
   }
 
@@ -73,7 +90,7 @@ export class LibrarySync {
     this.channel = null;
   }
 
-  /** Called synchronously when Reset replaces the library, before anything else can save. */
+  /** Called synchronously when the library is Reset, here or in another tab (an import stops). */
   onReset(cb: () => void): () => void {
     this.resetListeners.add(cb);
     return () => void this.resetListeners.delete(cb);
@@ -93,35 +110,48 @@ export class LibrarySync {
   }
 
   /**
-   * Explicit whole-library replace (Reset). Unwritten changes and every journal entry from before
-   * it are dropped; changes made after it are kept.
+   * Explicit whole-library replace (Reset). It is written at once, ahead of anything already queued,
+   * so queued work cannot fold a later change into the old library. Every change and import begun
+   * before it, in any tab, is dropped; changes made after it are kept.
    */
   replace(lib: Library): Promise<void> {
     this.generation++;
-    const from = this.key(this.seq);
-    this.latest = lib;
+    this.epoch = Math.random().toString(36).slice(2);
+    const next: Library = { ...lib, webStudy: { schema: 1, ...(lib.webStudy ?? {}), resetId: this.epoch } };
+    this.latest = next;
     this.pending = [];
-    this.failed = [];
-    this.unfolded.clear();
-    this.landed.clear();
-    for (const cb of this.resetListeners) cb();
-    this.emit(lib);
-    return this.enqueue(async () => {
-      await this.transact((_raw, journal) => applyAll(lib, journal.filter((e) => this.mine(e.key) && e.key >= from)));
-    });
+    this.own.clear();
+    this.fireReset();
+    this.emit(next);
+    const write = this.transact(() => next).then(() => undefined);
+    this.chain = Promise.all([this.chain, write]).then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
   }
 
   /** Save imported pages (spec 21): duplicates are checked against what is stored at that moment. */
   commitImport(pages: Page[], src: ImportSource = {}): Promise<CommitResult> {
     const gen = this.generation;
+    const epoch = this.epoch;
     return this.enqueue(async () => {
+      if (gen !== this.generation) throw new Error(IMPORT_STOPPED);
       await this.retryFailed();
       let result: CommitResult | null = null;
-      const { lib } = await this.transact((raw, journal) => {
-        result = commitPages(fold(raw, journal), pages, src);
-        return result.lib;
-      });
-      this.adopt(lib, gen);
+      try {
+        const { lib, present } = await this.transact((raw, journal) => {
+          const base = fold(raw, journal);
+          // Another tab Reset since this import began: stop instead of filling the library again.
+          if (epochOf(base) !== epoch) throw new Error(IMPORT_STOPPED);
+          result = commitPages(base, pages, src);
+          return result.lib;
+        });
+        this.adopt(lib, gen, present);
+      } catch (e) {
+        if (e instanceof Error && e.message === IMPORT_STOPPED) void this.refresh();
+        throw e;
+      }
       return { ...result!, lib: this.latest };
     });
   }
@@ -134,6 +164,10 @@ export class LibrarySync {
       await this.retryFailed();
       await this.foldNow();
     });
+  }
+
+  private fireReset() {
+    for (const cb of this.resetListeners) cb();
   }
 
   private key(seq: number) {
@@ -152,21 +186,16 @@ export class LibrarySync {
       this.flushQueued = false;
       if (!this.pending.length) return;
       // The put goes out now, ahead of anything queued, so it survives the page closing.
-      const deltas = this.pending.splice(0);
-      const key = this.key(this.seq++);
-      const gen = this.generation;
-      this.unfolded.set(key, deltas);
-      const put = this.storage.journal(key, deltas).then(
+      const entry: Own = { key: this.key(this.seq++), deltas: this.pending.splice(0), epoch: this.epoch, state: "inflight" };
+      this.own.set(entry.key, entry);
+      const put = this.storage.journal(entry.key, entry.deltas, entry.epoch).then(
         () => {
-          if (gen === this.generation) this.landed.add(key);
+          if (entry.state === "inflight") entry.state = "landed";
           return true;
         },
         (e) => {
           // Not on disk: it goes straight into the library next, keeping its place in line.
-          if (gen === this.generation) {
-            this.unfolded.delete(key);
-            this.failed.push({ key, deltas });
-          }
+          if (entry.state === "inflight") entry.state = "failed";
           this.onError(e);
           return false;
         },
@@ -179,95 +208,126 @@ export class LibrarySync {
   }
 
   /**
-   * Runs one storage transaction. Our own entries that had landed but are no longer in the journal
-   * were folded by another tab: they stop being replayed over what we read. Any write tells the
-   * other tabs to re-read.
+   * Runs one storage transaction and returns the journal keys it saw (those are in `lib`). Our own
+   * entries that had landed but are no longer in the journal were folded by another tab. Any write
+   * tells the other tabs to re-read.
    */
   private async transact(build: (raw: unknown, journal: JournalEntry[]) => Library | null) {
-    let retire: string[] = [];
+    let present = new Set<string>();
+    let foldedElsewhere: Own[] = [];
     let wrote = false;
     const out = await this.storage.modify((raw, journal) => {
-      const present = new Set(journal.map((e) => e.key));
-      retire = [...this.landed].filter((k) => !present.has(k));
+      present = new Set(journal.map((e) => e.key));
+      foldedElsewhere = [...this.own.values()].filter((e) => e.state === "landed" && !present.has(e.key));
       const next = build(raw, journal);
       wrote = next !== null;
       return next;
     });
-    for (const k of [...retire, ...out.folded]) {
-      this.unfolded.delete(k);
-      this.landed.delete(k);
+    for (const e of foldedElsewhere) e.state = "done";
+    for (const k of out.folded) {
+      const e = this.own.get(k);
+      if (e) e.state = "done";
     }
+    this.prune();
     if (wrote) this.channel?.post();
-    return out;
+    return { ...out, present };
   }
 
-  /** Changes whose journal put failed, folded in their original order among our other entries. */
-  private async retryFailed() {
-    if (!this.failed.length) return;
-    const failed = this.failed.splice(0);
-    const gen = this.generation;
-    try {
-      const { lib, folded } = await this.transact((raw, journal) => {
-        // Our entries are numbered in the order they were made; another tab's keep their place.
-        const out: JournalEntry[] = [];
-        const queue = [...failed].sort(byKey);
-        for (const e of journal) {
-          if (this.mine(e.key)) while (queue.length && queue[0].key < e.key) out.push(queue.shift()!);
-          out.push(e);
-        }
-        return fold(raw, [...out, ...queue]);
-      });
-      this.afterFold(lib, folded, gen);
-    } catch (e) {
-      if (gen === this.generation) this.failed.unshift(...failed);
-      throw e;
+  /** Changes leave the list once they, and every change made before them, are stored. */
+  private prune() {
+    for (const [k, e] of this.own) {
+      if (e.state !== "done") break;
+      this.own.delete(k);
     }
+  }
+
+  private firstFailed(): string | undefined {
+    for (const e of this.own.values()) if (e.state === "failed") return e.key;
+    return undefined;
+  }
+
+  /**
+   * A change whose put failed is written straight into the library, followed by every change this
+   * tab made after it (even ones another tab already folded), so an older change never undoes a
+   * newer one and an edit never lands before the record it edits.
+   */
+  private async retryFailed() {
+    const from = this.firstFailed();
+    if (from === undefined) return;
+    const gen = this.generation;
+    let retried: Own[] = [];
+    const { lib, folded, present } = await this.transact((raw, journal) => {
+      const base = fold(raw, journal);
+      retried = [...this.own.values()].filter((e) => e.key >= from && e.state !== "inflight");
+      return applyAll(
+        base,
+        retried.filter((e) => e.epoch === epochOf(base)),
+      );
+    });
+    for (const e of retried) if (e.state === "failed") e.state = "done";
+    this.prune();
+    this.afterFold(lib, folded, gen, present);
   }
 
   private async foldNow() {
     const gen = this.generation;
-    const { lib, folded } = await this.transact((raw, journal) => (journal.length ? fold(raw, journal) : null));
-    if (folded.length) this.afterFold(lib, folded, gen);
+    const { lib, folded, present } = await this.transact((raw, journal) => (journal.length ? fold(raw, journal) : null));
+    if (folded.length) this.afterFold(lib, folded, gen, present);
   }
 
   /** Our own folds need no re-render; another tab's entries (or a closed page's) do. */
-  private afterFold(lib: Library, folded: string[], gen: number) {
-    if (folded.some((k) => !this.mine(k))) this.adopt(lib, gen);
+  private afterFold(lib: Library, folded: string[], gen: number, present: Set<string>) {
+    if (folded.some((k) => !this.mine(k))) this.adopt(lib, gen, present);
   }
 
-  /** The stored library with any journal entries folded in. */
-  private async readFolded(): Promise<Library> {
+  /** The stored library with any journal entries folded in, and the entries it includes. */
+  private async readFolded(): Promise<{ lib: Library; present: Set<string> }> {
     try {
-      return (await this.transact((raw, journal) => (journal.length ? fold(raw, journal) : null))).lib;
+      const { lib, present } = await this.transact((raw, journal) => (journal.length ? fold(raw, journal) : null));
+      return { lib, present };
     } catch (e) {
       // The fold could not be written (storage full): show it anyway and keep the journal for later.
       this.onError(e);
       let view: Library | null = null;
-      await this.transact((raw, journal) => {
+      const { present } = await this.transact((raw, journal) => {
         view = fold(raw, journal);
         return null;
       });
-      return view!;
+      return { lib: view!, present };
     }
   }
 
-  /** Another tab wrote: re-read, then put our own unfolded changes back on top. */
+  /** Another tab wrote: re-read, then put our own changes that are not stored yet back on top. */
   private refresh(): Promise<void> {
     const gen = this.generation;
     return this.enqueue(async () => {
       try {
-        this.adopt(await this.readFolded(), gen);
+        const { lib, present } = await this.readFolded();
+        this.adopt(lib, gen, present);
       } catch (e) {
         this.onError(e);
       }
     });
   }
 
-  private adopt(stored: Library, gen: number) {
-    // Work queued before a Reset must not bring back what it cleared.
+  /** `present`: journal keys already folded into `stored`. */
+  private adopt(stored: Library, gen: number, present: Set<string>) {
+    // Work queued before a Reset here must not bring back what it cleared.
     if (gen !== this.generation) return;
-    const own = [...[...this.unfolded].map(([key, deltas]) => ({ key, deltas })), ...this.failed].sort(byKey);
-    this.latest = this.pending.reduce(applyDelta, applyAll(stored, own));
+    if (epochOf(stored) !== this.epoch) {
+      // Another tab Reset: what this tab changed before it is dropped, and its import stops.
+      this.generation++;
+      this.epoch = epochOf(stored);
+      this.pending = [];
+      this.own.clear();
+      this.latest = stored;
+      this.fireReset();
+      this.emit(stored);
+      return;
+    }
+    const from = this.firstFailed();
+    const replay = [...this.own.values()].filter((e) => (from !== undefined && e.key >= from) || !(e.state === "done" || present.has(e.key)));
+    this.latest = this.pending.reduce(applyDelta, applyAll(stored, replay));
     this.emit(this.latest);
   }
 

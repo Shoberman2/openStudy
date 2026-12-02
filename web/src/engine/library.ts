@@ -73,6 +73,7 @@ export function normalizeLibrary(raw: RawLibrary, now: Date = new Date()): Libra
 function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   if (!raw || typeof raw !== "object") return {};
   const src = (raw as { imports?: unknown }).imports;
+  const resetId = (raw as { resetId?: unknown }).resetId;
   const imports: Record<string, WebImport> = {};
   if (src && typeof src === "object")
     for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
@@ -80,7 +81,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       if (r && Array.isArray(r.pageIds) && r.pageIds.every((x) => typeof x === "string") && typeof r.at === "string")
         imports[k] = { pageIds: r.pageIds as string[], at: r.at, ...(r.partial === true ? { partial: true as const } : {}) };
     }
-  return { webStudy: { schema: 1, imports } };
+  return { webStudy: { schema: 1, imports, ...(typeof resetId === "string" ? { resetId } : {}) } };
 }
 
 export function nextColor(lib: Library): ProjectColor {

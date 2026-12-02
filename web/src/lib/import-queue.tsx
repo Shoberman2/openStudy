@@ -184,8 +184,10 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     async (files: File[]) => {
       if (!files.length) return;
       setInterrupted(null);
+      const mine = run.current;
       const imp = await getImporter();
-      if (!imp) return;
+      // Reset (or unmount) while the reader loaded: these files belong to the stopped run.
+      if (!imp || mine !== run.current) return;
       // A new batch starts once the last one is finished.
       if (logged.current) {
         names.current = [];

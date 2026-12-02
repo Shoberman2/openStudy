@@ -7,13 +7,12 @@ import { LibrarySync, type JournalEntry, type LibraryChannel, type LibraryStorag
 // One shared "IndexedDB" (the library record plus journal entries) and one broadcast bus, as tabs see them.
 function world(initial: Library = emptyLibrary()) {
   let stored: unknown = structuredClone(initial);
-  const journal = new Map<string, LibraryDelta[]>();
+  const journal = new Map<string, { deltas: LibraryDelta[]; epoch?: string }>();
   const fail = { modify: false, journal: false };
   const log: string[] = [];
   const listeners = new Set<() => void>();
   const storage: LibraryStorage = {
-    read: async () => structuredClone(stored),
-    journal: async (key, deltas) => {
+    journal: async (key, deltas, epoch) => {
       log.push(`journal ${key}`);
       if (fail.journal) {
         fail.journal = false;
@@ -21,11 +20,11 @@ function world(initial: Library = emptyLibrary()) {
         await new Promise((r) => setTimeout(r, 5));
         throw new Error("QuotaExceededError");
       }
-      journal.set(key, structuredClone(deltas));
+      journal.set(key, { deltas: structuredClone(deltas), epoch });
     },
     modify: async (fn) => {
       await Promise.resolve();
-      const entries: JournalEntry[] = [...journal].map(([key, deltas]) => ({ key, deltas: structuredClone(deltas) }));
+      const entries: JournalEntry[] = [...journal].map(([key, e]) => ({ key, deltas: structuredClone(e.deltas), epoch: e.epoch }));
       const out = fn(structuredClone(stored), entries);
       if (fail.modify) {
         fail.modify = false;
@@ -61,11 +60,11 @@ function world(initial: Library = emptyLibrary()) {
     failJournalOnce: () => (fail.journal = true),
     failModifyOnce: () => (fail.modify = true),
     /** A page closed after its journal put but before the fold. */
-    orphan: (key: string, deltas: LibraryDelta[]) => journal.set(key, deltas),
+    orphan: (key: string, deltas: LibraryDelta[]) => journal.set(key, { deltas }),
     /** Another tab folds every journal entry right now. */
     foldElsewhere: () => {
       let lib = structuredClone(stored) as Library;
-      for (const deltas of journal.values()) lib = deltas.reduce(applyDelta, lib);
+      for (const e of journal.values()) if (e.epoch === lib.webStudy?.resetId) lib = e.deltas.reduce(applyDelta, lib);
       stored = lib;
       journal.clear();
     },
@@ -219,7 +218,7 @@ describe("LibrarySync (spec 21)", () => {
     expect(w.journalSize()).toBe(0);
   });
 
-  it("an import saved just before Reset does not come back on screen after it", async () => {
+  it("an import queued before Reset stops instead of coming back after it", async () => {
     const w = world();
     const a = w.tab();
     await a.load();
@@ -228,7 +227,8 @@ describe("LibrarySync (spec 21)", () => {
     const saving = a.sync.commitImport([page("p1", "Counting sort tallies how often each key appears in the input.")]);
     const reset = a.sync.replace(emptyLibrary());
     expect(heard).toBe(1);
-    await Promise.all([saving, reset]);
+    await expect(saving).rejects.toThrow("Import stopped");
+    await reset;
     expect(a.sync.latest.pages).toHaveLength(0);
     expect(w.stored().pages).toHaveLength(0);
   });
@@ -275,5 +275,234 @@ describe("LibrarySync (spec 21)", () => {
     const lib = await w.tab().load();
     expect(lib.pages.map((p) => p.id)).toEqual(["p1", "p2"]);
     expect(w.journalSize()).toBe(1);
+  });
+});
+
+// Round-two review cases (GPT-6.2-Sol): a storage whose transactions and puts can be held open, to
+// interleave tabs, Reset and failures the way a real browser can.
+describe("LibrarySync under held transactions (spec 21)", () => {
+  const p = (id: string, heading = id): Page => ({
+    id,
+    heading,
+    projectId: null,
+    kind: "note",
+    text: `${id} descriptions of singular concepts keep these deterministic examples distinct.`,
+    createdAt: "2026-12-02T10:00:00.000Z",
+  });
+  const gate = () => {
+    let open!: () => void;
+    const ready = new Promise<void>((r) => (open = r));
+    return { ready, open };
+  };
+  function heldWorld(initial = emptyLibrary()) {
+    let lib: Library = initial;
+    const journal = new Map<string, JournalEntry>();
+    let putHook: ((e: JournalEntry) => Promise<void>) | undefined;
+    let beforeModify: (() => void) | undefined;
+    let afterModify: (() => Promise<void>) | undefined;
+    const storage: LibraryStorage = {
+      journal: async (key, deltas, epoch) => {
+        const entry = { key, deltas, epoch };
+        await putHook?.(entry);
+        journal.set(key, entry);
+      },
+      modify: async (fn) => {
+        const entries = [...journal.values()];
+        const before = structuredClone(lib);
+        beforeModify?.();
+        const next = fn(before, entries);
+        if (!next) return { lib: before, folded: [] };
+        lib = next;
+        for (const e of entries) journal.delete(e.key);
+        await afterModify?.();
+        return { lib: structuredClone(lib), folded: entries.map((e) => e.key) };
+      },
+    };
+    return {
+      tab: (emit: (l: Library) => void = () => undefined) => new LibrarySync(storage, emit),
+      add: (a: LibrarySync, page: Page) => a.update((l) => ({ ...l, pages: [...l.pages, page] })),
+      edit: (a: LibrarySync, id: string, heading: string) => a.update((l) => ({ ...l, pages: l.pages.map((x) => (x.id === id ? { ...x, heading } : x)) })),
+      stored: () => lib,
+      journal,
+      afterModify: (h: typeof afterModify) => (afterModify = h),
+      beforeModify: (h: typeof beforeModify) => (beforeModify = h),
+      putHook: (h: typeof putHook) => (putHook = h),
+    };
+  }
+  const listening = () => {
+    let fire!: () => void;
+    const ch: LibraryChannel = { post: () => undefined, listen: (cb) => ((fire = cb), () => undefined) };
+    return { ch, fire: () => fire() };
+  };
+
+  it("keeps a post-Reset add and edit while an import from before the Reset is still queued", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    await a.load();
+    const held = gate();
+    w.afterModify(() => held.ready);
+    const blocker = a.commitImport([p("holding operation")]);
+    await tick();
+    const saving = a.commitImport([p("old")]).catch((e: Error) => e.message);
+    const reset = a.replace(emptyLibrary());
+    w.add(a, p("new"));
+    await tick();
+    w.afterModify(undefined);
+    held.open();
+    await blocker;
+    expect(await saving).toBe("Import stopped");
+    await reset;
+    w.edit(a, "new", "new edited");
+    await a.settle();
+    expect(a.latest.pages.map((x) => x.heading)).toEqual(["new edited"]);
+    expect(w.stored().pages.map((x) => x.heading)).toEqual(["new edited"]);
+  });
+
+  it("keeps a post-Reset save when a refresh from before the Reset runs after it", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    const { ch, fire } = listening();
+    await a.load(ch);
+    const held = gate();
+    w.afterModify(() => held.ready);
+    const blocker = a.commitImport([p("holding operation")]);
+    await tick();
+    fire();
+    const reset = a.replace(emptyLibrary());
+    w.add(a, p("new"));
+    await tick();
+    w.afterModify(undefined);
+    held.open();
+    await Promise.all([blocker, reset]);
+    await a.settle();
+    expect(w.stored().pages.map((x) => x.id)).toEqual(["new"]);
+  });
+
+  it("keeps the newer edit when another tab folds it before the older put fails", async () => {
+    const w = heldWorld({ ...emptyLibrary(), pages: [p("p")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    const fail = gate();
+    w.putHook(async (e) => {
+      if (e.key.endsWith("0000000000")) {
+        await fail.ready;
+        throw new Error("put failed");
+      }
+    });
+    w.edit(a, "p", "older");
+    await tick();
+    w.edit(a, "p", "newer");
+    await tick();
+    await b.load();
+    expect(w.stored().pages[0].heading).toBe("newer");
+    fail.open();
+    await a.settle();
+    expect(w.stored().pages[0].heading).toBe("newer");
+    expect(a.latest.pages[0].heading).toBe("newer");
+  });
+
+  it("keeps an edit that another tab folded before the failed add it depends on was retried", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    const fail = gate();
+    w.putHook(async (e) => {
+      if (e.key.endsWith("0000000000")) {
+        await fail.ready;
+        throw new Error("put failed");
+      }
+    });
+    w.add(a, p("p", "created"));
+    await tick();
+    w.edit(a, "p", "edited");
+    await tick();
+    await b.load();
+    expect(w.journal.size).toBe(0);
+    fail.open();
+    await a.settle();
+    expect(w.stored().pages[0].heading).toBe("edited");
+  });
+
+  it("an import running in another tab stops after a Reset instead of filling the library again", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    let stopped = false;
+    b.onReset(() => (stopped = true));
+    await a.replace(emptyLibrary());
+    await expect(b.commitImport([p("pre-reset job finished after reset")])).rejects.toThrow("Import stopped");
+    await b.settle();
+    expect(stopped).toBe(true);
+    expect(w.stored().pages).toEqual([]);
+    // B's changes after it has seen the Reset are kept.
+    w.add(b, p("after"));
+    await b.settle();
+    expect(w.stored().pages.map((x) => x.id)).toEqual(["after"]);
+  });
+
+  it("a change another tab made before it saw a Reset is dropped when folded after it", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    await a.replace(emptyLibrary());
+    w.add(b, p("stale"));
+    await b.settle();
+    expect(w.stored().pages).toEqual([]);
+  });
+
+  it("does not replay its own folded change over a later removal when the fold cannot be written", async () => {
+    const before = { ...emptyLibrary(), pages: [p("p")] };
+    const w = heldWorld(before);
+    const shown: string[][] = [];
+    const a = w.tab((l) => shown.push(l.pages.map((x) => x.id)));
+    const { ch, fire } = listening();
+    await a.load(ch);
+    const held = gate();
+    w.afterModify(() => held.ready);
+    const blocker = a.commitImport([]);
+    await tick();
+    fire();
+    w.add(a, p("added"));
+    await tick();
+    const added = { ...before, pages: [...before.pages, p("added")] };
+    w.journal.set("peer", { key: "peer", deltas: [diffLibrary(added, before)!] });
+    w.beforeModify(() => {
+      w.beforeModify(undefined);
+      throw new Error("quota");
+    });
+    w.afterModify(undefined);
+    held.open();
+    await blocker;
+    shown.length = 0;
+    await a.settle();
+    expect(w.stored().pages.map((x) => x.id)).toEqual(["p"]);
+    expect(shown).not.toContainEqual(["p", "added"]);
+  });
+
+  it("reads a journal entry left in the first format", async () => {
+    const w = heldWorld({ ...emptyLibrary(), pages: [p("existing")] });
+    const old = { pages: { upsert: [p("orphan")], remove: [] } } as unknown as LibraryDelta;
+    w.journal.set("old:0000000000", { key: "old:0000000000", deltas: [old] });
+    const lib = await w.tab().load();
+    expect(lib.pages.map((x) => x.id)).toEqual(["existing", "orphan"]);
+  });
+
+  it("keeps dependent edits in order when both puts land", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    w.add(a, p("p", "created"));
+    await tick();
+    w.edit(a, "p", "edited");
+    await tick();
+    await b.load();
+    expect(w.stored().pages[0].heading).toBe("edited");
   });
 });

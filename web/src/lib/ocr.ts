@@ -77,6 +77,8 @@ export class OcrPool {
   private queue: Job[] = [];
   private idle: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
+  /** Disposed for good (the import stopped): nothing starts again. */
+  private closed = false;
 
   constructor(
     private concurrency = 2,
@@ -121,6 +123,7 @@ export class OcrPool {
   }
 
   recognize(canvas: HTMLCanvasElement, onProgress?: (p: number) => void): Promise<OcrOutput> {
+    if (this.closed) return Promise.reject(new Error("Import stopped"));
     return new Promise((resolve, reject) => {
       this.queue.push({ canvas, onProgress, resolve, reject });
       void this.pump();
@@ -170,7 +173,10 @@ export class OcrPool {
     this.busy = [];
     this.current = [];
     this.starting = null;
-    if (abort) for (const j of [...this.queue.splice(0), ...running]) j.reject(new Error("Import stopped"));
+    if (abort) {
+      this.closed = true;
+      for (const j of [...this.queue.splice(0), ...running]) j.reject(new Error("Import stopped"));
+    }
     await Promise.all(ws.map((w) => w.terminate().catch(() => undefined)));
   }
 }

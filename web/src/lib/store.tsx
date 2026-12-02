@@ -47,11 +47,10 @@ type Ctx = {
 
 const JOURNAL = "journal:";
 const journalRange = () => IDBKeyRange.bound(JOURNAL, `${JOURNAL}\uffff`);
-type StoredEntry = { at: number; deltas: LibraryDelta[] };
+type StoredEntry = { at: number; deltas: LibraryDelta[]; epoch?: string };
 
 const idbStorage: LibraryStorage = {
-  read: () => get(LIB_KEY, store()),
-  journal: (key, deltas) => set(`${JOURNAL}${key}`, { at: Date.now(), deltas } satisfies StoredEntry, store()),
+  journal: (key, deltas, epoch) => set(`${JOURNAL}${key}`, { at: Date.now(), deltas, ...(epoch ? { epoch } : {}) } satisfies StoredEntry, store()),
   // One transaction: read the library and the journal, write the result, delete the folded entries.
   modify: (fn) =>
     store()("readwrite", (os) => {
@@ -65,7 +64,7 @@ const idbStorage: LibraryStorage = {
         keysReq.onsuccess = () => {
           try {
             const entries = (entriesReq.result as StoredEntry[])
-              .map((e, i) => ({ at: e.at, deltas: e.deltas, key: String(keysReq.result[i]).slice(JOURNAL.length) }))
+              .map((e, i) => ({ at: e.at, deltas: e.deltas, epoch: e.epoch, key: String(keysReq.result[i]).slice(JOURNAL.length) }))
               .sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
             const out = fn(libReq.result, entries);
             if (out) {

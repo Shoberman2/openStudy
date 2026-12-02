@@ -3,7 +3,7 @@
 // One importer for every format (spec 8.2 / 21). Each file becomes one or more inbox pages that stay
 // together. A file counts as done only after its pages are saved; at most two files are read at once.
 import { fileKind, readDocx, readPptx, readTextFile, type FileKind, type PageDraft } from "@/engine/formats";
-import type { ImportSource } from "@/engine/imports";
+import { IMPORT_STOPPED, type ImportSource } from "@/engine/imports";
 import { cleanOcr, type OcrLine } from "@/engine/ocr-clean";
 import { wordCount } from "@/engine/text";
 import type { Page } from "@/engine/types";
@@ -29,7 +29,7 @@ export type FileStatus = {
 export const FINAL_STATUSES: FileStatus["status"][] = ["done", "empty", "skipped", "duplicate", "error"];
 export const isFinal = (s: FileStatus) => FINAL_STATUSES.includes(s.status);
 
-export type SaveResult = { added: Page[]; duplicates: number; already: boolean };
+export type SaveResult = { added: Page[]; duplicates: number; already: boolean; resumed?: number };
 
 type Callbacks = {
   onStatus: (s: FileStatus) => void;
@@ -41,7 +41,7 @@ type Callbacks = {
 };
 
 export const SAVE_FAILED = "Could not save. Storage may be full.";
-const STOPPED = "Import stopped";
+
 const PDF_CHUNK = 25;
 const MAX_HASH_BYTES = 64 * 1024 * 1024;
 
@@ -89,8 +89,8 @@ class FileJob {
   chunk = 0;
   saved = 0;
   duplicates = 0;
-  /** Pages an earlier attempt saved; a retry finds them again as duplicates, which are not news. */
-  carried = 0;
+  /** A retry: pages an earlier attempt saved count for this file again. */
+  retry = false;
   already = false;
   lostPicture = false;
   constructor(
@@ -126,6 +126,7 @@ export class Importer {
   }
 
   add(files: File[]): FileStatus[] {
+    if (this.stopped) return [];
     const added = files.map((file) => {
       const status: FileStatus = { id: newId(), name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: 0 };
       const job = new FileJob(file, status);
@@ -160,7 +161,8 @@ export class Importer {
       const before = this.jobs.get(id)?.saved ?? 0;
       const status: FileStatus = { id, name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: before };
       const job = new FileJob(file, status);
-      job.saved = job.carried = before;
+      job.saved = before;
+      job.retry = true;
       this.jobs.set(id, job);
       this.queue.push(job);
       this.cb.onStatus({ ...status });
@@ -201,7 +203,10 @@ export class Importer {
     this.update(s, { status: "reading" });
     try {
       job.hash = await fingerprintFile(job.file);
-      if (job.hash && this.cb.known?.(job.hash)) return this.update(s, { status: "duplicate", progress: 1, note: "Already added" });
+      if (job.hash && this.cb.known?.(job.hash)) {
+        job.already = true;
+        return this.finish(job);
+      }
       switch (s.kind) {
         case "image":
           await this.readImage(job);
@@ -282,22 +287,21 @@ export class Importer {
     // Reset (or leaving the app) stopped the import: nothing more is saved.
     if (this.stopped) {
       await dropImages(pages);
-      throw new Error(STOPPED);
+      throw new Error(IMPORT_STOPPED);
     }
     let r: SaveResult;
     try {
       r = await this.cb.commit(pages, { hash: job.hash, chunk: job.chunk, final });
-    } catch {
+    } catch (e) {
       await dropImages(pages);
-      throw new Error(SAVE_FAILED);
+      throw new Error(e instanceof Error && e.message === IMPORT_STOPPED ? IMPORT_STOPPED : SAVE_FAILED);
     }
     job.chunk++;
     const kept = new Set(r.added.map((p) => p.id));
     void dropImages(pages.filter((p) => !kept.has(p.id)));
     job.saved += r.added.length;
-    const known = Math.min(job.carried, r.duplicates);
-    job.carried -= known;
-    job.duplicates += r.duplicates - known;
+    // Positions an unfinished earlier import saved: already counted on a retry, otherwise not new.
+    job.duplicates += r.duplicates + (job.retry ? 0 : (r.resumed ?? 0));
     this.update(job.status, { pages: job.saved, duplicates: job.duplicates });
     if (r.already) {
       job.already = true;
@@ -332,6 +336,7 @@ export class Importer {
 
       // Smart organize reads handwriting and diagrams far better; local OCR is the fallback.
       const smart = await readImageSmart(canvas).catch(() => null);
+      if (this.stopped) throw new Error(IMPORT_STOPPED);
       if (smart && wordCount(smart.text) >= 5) {
         const wp = wordPage([smart.heading ?? "", smart.text].join("\n"));
         return this.save(job, [wp ?? { kind, text: smart.text, heading: smart.heading, sourceIndex: 1, image: thumb, imageHash: hash }]);
@@ -374,6 +379,7 @@ export class Importer {
       if (pg.scan) {
         scanned++;
         const smart = await readImageSmart(pg.scan).catch(() => null);
+        if (this.stopped) throw new Error(IMPORT_STOPPED);
         let text: string;
         let heading: string | undefined;
         if (smart) ({ text, heading } = smart);

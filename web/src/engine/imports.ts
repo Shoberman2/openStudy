@@ -18,31 +18,44 @@ export type ImportSource = {
   /** The file's last save: the import is complete. Single-save files pass true. */
   final?: boolean;
 };
-export type CommitResult = { lib: Library; added: Page[]; duplicates: number; already: boolean };
+export type CommitResult = {
+  lib: Library;
+  added: Page[];
+  duplicates: number;
+  already: boolean;
+  /** Pages skipped because an earlier, unfinished import of this file saved those positions. */
+  resumed: number;
+};
+
+/** Thrown when a Reset (in any tab) happened after an import started: it stops instead of saving. */
+export const IMPORT_STOPPED = "Import stopped";
 
 /**
  * Adds pages that are not duplicates of the library or of each other. A save is skipped whole when
- * the same bytes already finished importing (another tab got there first); the caller then stops
- * reading the file. Kept pages are recorded under the file's hash; the record stays partial until
- * the last save, so a retry of a half-read PDF reads the rest instead of reporting it as added.
+ * the same bytes already finished importing and their pages are still here (another tab got there
+ * first); the caller then stops reading the file. Kept pages are recorded under the file's hash; the
+ * record stays partial until the last save, and a later attempt at a half-read file skips the page
+ * positions already saved instead of saving them twice.
  */
 export function commitPages(lib: Library, pages: Page[], src: ImportSource = {}, now: Date = new Date()): CommitResult {
-  const { hash, chunk = 0, final = true } = src;
+  const { hash, final = true } = src;
   const text = pages.filter((p) => p.text.trim());
-  if (hash && chunk === 0 && alreadyImported(lib, hash)) return { lib, added: [], duplicates: text.length, already: true };
-  // A later save of a long PDF whose import another tab finished in the meantime adds nothing more.
-  const done = hash ? lib.webStudy?.imports?.[hash] : undefined;
-  if (hash && chunk > 0 && done && !done.partial) return { lib, added: [], duplicates: text.length, already: true };
-  const { fresh, duplicates } = dropDuplicates(lib.pages, text);
-  let next: Library = fresh.length ? { ...lib, pages: [...lib.pages, ...fresh] } : lib;
+  if (hash && alreadyImported(lib, hash)) return { lib, added: [], duplicates: text.length, already: true, resumed: 0 };
   const rec = hash ? lib.webStudy?.imports?.[hash] : undefined;
-  if (hash && (fresh.length || rec?.partial)) {
-    const live = new Set(next.pages.map((p) => p.id));
-    const pageIds = [...new Set([...(rec?.pageIds ?? []), ...fresh.map((p) => p.id)])].filter((id) => live.has(id));
+  // A finished record whose pages were all deleted is stale; an unfinished one is picked up.
+  const live = new Set(lib.pages.map((p) => p.id));
+  const prior = rec?.partial ? rec.pageIds.filter((id) => live.has(id)) : [];
+  const priorSet = new Set(prior);
+  const savedAt = new Set(lib.pages.filter((p) => priorSet.has(p.id) && p.sourceIndex !== undefined).map((p) => p.sourceIndex));
+  const incoming = text.filter((p) => p.sourceIndex === undefined || !savedAt.has(p.sourceIndex));
+  const { fresh, duplicates } = dropDuplicates(lib.pages, incoming);
+  let next: Library = fresh.length ? { ...lib, pages: [...lib.pages, ...fresh] } : lib;
+  const pageIds = [...new Set([...prior, ...fresh.map((p) => p.id)])];
+  if (hash && (pageIds.length || rec)) {
     const imports = { ...(next.webStudy?.imports ?? {}) };
     if (pageIds.length) imports[hash] = { pageIds, at: now.toISOString(), ...(final ? {} : { partial: true as const }) };
     else delete imports[hash];
     next = { ...next, webStudy: { schema: 1, ...(next.webStudy ?? {}), imports } };
   }
-  return { lib: next, added: fresh, duplicates, already: false };
+  return { lib: next, added: fresh, duplicates, already: false, resumed: text.length - incoming.length };
 }

@@ -58,10 +58,11 @@ function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined
   return { add, change, remove, ...(reordered || insertedAhead ? { order: next.map((x) => x.id) } : {}) };
 }
 
-function applyColl<T extends Rec>(list: T[], d: CollDelta<T>): T[] {
-  const gone = new Set(d.remove);
-  const edits = new Map(d.change.map((x) => [x.id, x]));
-  const adds = new Map(d.add.map((x) => [x.id, x]));
+function applyColl<T extends Rec>(list: T[], d: CollDelta<T> & { upsert?: T[] }): T[] {
+  const gone = new Set(d.remove ?? []);
+  const edits = new Map((d.change ?? []).map((x) => [x.id, x]));
+  // `upsert` is the first journal format (add or replace), still readable if one was left behind.
+  const adds = new Map([...(d.add ?? []), ...(d.upsert ?? [])].map((x) => [x.id, x]));
   const out: T[] = [];
   for (const x of list) {
     if (gone.has(x.id)) continue;
@@ -143,8 +144,8 @@ export function applyDelta(lib: Library, d: LibraryDelta): Library {
   }
   if (d.events) out.events = applyEvents(lib.events, d.events);
   if (d.imports) {
-    const imports = { ...(lib.webStudy?.imports ?? {}), ...d.imports.upsert };
-    for (const k of d.imports.remove) delete imports[k];
+    const imports = { ...(lib.webStudy?.imports ?? {}), ...(d.imports.upsert ?? {}) };
+    for (const k of d.imports.remove ?? []) delete imports[k];
     out.webStudy = { schema: 1, ...(lib.webStudy ?? {}), imports };
   }
   return out;
