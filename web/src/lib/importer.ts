@@ -1,35 +1,62 @@
 "use client";
 
-// One importer for every format (spec 8.2). Each file becomes one or more inbox pages that stay together.
+// One importer for every format (spec 8.2 / 21). Each file becomes one or more inbox pages that stay
+// together. A file counts as done only after its pages are saved; at most two files are read at once.
 import { fileKind, readDocx, readPptx, readTextFile, type FileKind, type PageDraft } from "@/engine/formats";
+import type { ImportSource } from "@/engine/imports";
 import { cleanOcr, type OcrLine } from "@/engine/ocr-clean";
 import { wordCount } from "@/engine/text";
 import type { Page } from "@/engine/types";
 import { newId } from "@/engine/util";
 import { readImageSmart } from "./ai";
-import { imageHash, makeThumbnail, saveImage } from "./images";
+import { deleteImage, imageHash, makeThumbnail, saveImage } from "./images";
 import { parseWordList, wordListText } from "@/engine/words";
-import { OcrPool, toCanvas } from "./ocr";
+import { OcrPool, releaseCanvas, toCanvas } from "./ocr";
 
 export type FileStatus = {
   id: string;
   name: string;
   kind: FileKind;
-  status: "queued" | "reading" | "done" | "empty" | "skipped" | "error";
+  status: "queued" | "reading" | "done" | "empty" | "skipped" | "duplicate" | "error";
   progress: number;
+  /** Pages saved from this file. */
   pages: number;
+  /** Pages from this file that were already in the library. */
+  duplicates?: number;
   note?: string;
-  previewUrl?: string;
 };
+
+export const FINAL_STATUSES: FileStatus["status"][] = ["done", "empty", "skipped", "duplicate", "error"];
+export const isFinal = (s: FileStatus) => FINAL_STATUSES.includes(s.status);
+
+export type SaveResult = { added: Page[]; duplicates: number; already: boolean };
 
 type Callbacks = {
   onStatus: (s: FileStatus) => void;
-  onPages: (pages: Page[]) => void;
+  /** Saves pages against what is stored now; rejects when storage fails. */
+  commit: (pages: Page[], src: ImportSource) => Promise<SaveResult>;
+  /** The same bytes were imported before and their pages are still there. */
+  known?: (hash: string) => boolean;
   onWorker?: (s: string) => void;
 };
 
+export const SAVE_FAILED = "Could not save. Storage may be full.";
+const PDF_CHUNK = 25;
+const MAX_HASH_BYTES = 64 * 1024 * 1024;
+
 /** Phone-shaped portrait screenshots get the Apple Books header/footer rules (spec 3.1). */
 const isPhoneScreenshot = (w: number, h: number) => h / w >= 1.85;
+
+/** SHA-256 of the file's bytes (spec 21), or undefined when it cannot be hashed. */
+export async function fingerprintFile(file: Blob): Promise<string | undefined> {
+  if (typeof crypto === "undefined" || !crypto.subtle || file.size > MAX_HASH_BYTES) return undefined;
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
+}
 
 function photoText(lines: OcrLine[]): { text: string; heading?: string } {
   // Keep line structure (bullets on a whiteboard); a big vertical gap starts a new paragraph.
@@ -50,28 +77,51 @@ function photoText(lines: OcrLine[]): { text: string; heading?: string } {
   return { text: body.join("\n").replace(/\n{3,}/g, "\n\n").trim(), heading };
 }
 
+type Draft = PageDraft & { image?: Blob };
+
+/** One file's reading: its hash, saves so far and what it found. */
+class FileJob {
+  hash?: string;
+  chunk = 0;
+  saved = 0;
+  duplicates = 0;
+  already = false;
+  lostPicture = false;
+  constructor(
+    readonly file: File,
+    readonly status: FileStatus,
+  ) {}
+}
+
 export class Importer {
   private pool: OcrPool;
-  private queue: { file: File; status: FileStatus }[] = [];
+  private queue: FileJob[] = [];
+  private files = new Map<string, File>();
   private running = 0;
+  private paused = false;
+  private lastEmit = new Map<string, { at: number; progress: number }>();
 
-  constructor(private cb: Callbacks, private concurrency = 2) {
+  constructor(
+    private cb: Callbacks,
+    private concurrency = 2,
+  ) {
     this.pool = new OcrPool(2, cb.onWorker);
+  }
+
+  get isPaused() {
+    return this.paused;
+  }
+
+  /** Files still waiting or being read. */
+  get active() {
+    return this.queue.length + this.running;
   }
 
   add(files: File[]): FileStatus[] {
     const added = files.map((file) => {
-      const kind = fileKind(file.name, file.type);
-      const status: FileStatus = {
-        id: newId(),
-        name: file.name,
-        kind,
-        status: "queued",
-        progress: 0,
-        pages: 0,
-        previewUrl: kind === "image" ? URL.createObjectURL(file) : undefined,
-      };
-      this.queue.push({ file, status });
+      const status: FileStatus = { id: newId(), name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: 0 };
+      this.files.set(status.id, file);
+      this.queue.push(new FileJob(file, status));
       this.cb.onStatus({ ...status });
       return status;
     });
@@ -79,11 +129,38 @@ export class Importer {
     return added;
   }
 
+  /** Files already started finish; nothing new starts until resume. */
+  pause() {
+    this.paused = true;
+  }
+
+  resume() {
+    this.paused = false;
+    this.pump();
+  }
+
+  /** Reads failed files again (they stay in memory for this). */
+  retry(ids: string[]) {
+    for (const id of ids) {
+      const file = this.files.get(id);
+      if (!file) continue;
+      const status: FileStatus = { id, name: file.name, kind: fileKind(file.name, file.type), status: "queued", progress: 0, pages: 0 };
+      this.queue.push(new FileJob(file, status));
+      this.cb.onStatus({ ...status });
+    }
+    this.pump();
+  }
+
+  /** The original file, for a preview row or a retry. */
+  file(id: string): File | undefined {
+    return this.files.get(id);
+  }
+
   private pump() {
-    while (this.running < this.concurrency && this.queue.length) {
+    while (!this.paused && this.running < this.concurrency && this.queue.length) {
       const job = this.queue.shift()!;
       this.running++;
-      void this.run(job.file, job.status).finally(() => {
+      void this.run(job).finally(() => {
         this.running--;
         this.pump();
       });
@@ -92,19 +169,63 @@ export class Importer {
 
   private update(s: FileStatus, patch: Partial<FileStatus>) {
     Object.assign(s, patch);
+    // Progress ticks are rate-limited; every other change goes out at once.
+    const now = Date.now();
+    const last = this.lastEmit.get(s.id);
+    const progressOnly = Object.keys(patch).every((k) => k === "progress");
+    if (progressOnly && last && now - last.at < 200 && Math.abs(s.progress - last.progress) < 0.1) return;
+    this.lastEmit.set(s.id, { at: now, progress: s.progress });
     this.cb.onStatus({ ...s });
   }
 
-  private emit(file: File, drafts: (PageDraft & { image?: Blob })[], sourceTitle?: string): number {
+  private async run(job: FileJob) {
+    const s = job.status;
+    this.update(s, { status: "reading" });
+    try {
+      job.hash = await fingerprintFile(job.file);
+      if (job.hash && this.cb.known?.(job.hash)) return this.update(s, { status: "duplicate", progress: 1, note: "Already added" });
+      switch (s.kind) {
+        case "image":
+          await this.readImage(job);
+          break;
+        case "pdf":
+          await this.readPdfFile(job);
+          break;
+        case "pptx": {
+          const r = await readPptx(await job.file.arrayBuffer());
+          await this.save(job, r.pages, r.sourceTitle);
+          break;
+        }
+        case "docx": {
+          const r = await readDocx(await job.file.arrayBuffer());
+          await this.save(job, r.pages, r.sourceTitle);
+          break;
+        }
+        case "text": {
+          const r = readTextFile(job.file.name, await job.file.text());
+          await this.save(job, r.pages);
+          break;
+        }
+        default:
+          return this.update(s, { status: "error", progress: 1, note: "Not a supported file" });
+      }
+      if (s.status === "reading") this.finish(job);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      this.update(s, { status: "error", progress: 1, note: msg === SAVE_FAILED || (msg && msg.length < 70) ? msg : "Could not read this file" });
+    } finally {
+      this.lastEmit.delete(s.id);
+    }
+  }
+
+  /** Saves a chunk of a file: pictures first, then the pages in one step. Only saved pages count. */
+  private async save(job: FileJob, drafts: Draft[], sourceTitle?: string, final = true) {
+    // An empty last save of a chunked file still marks its import complete.
+    if (!drafts.length && !(final && job.chunk > 0 && job.hash)) return;
     const now = new Date().toISOString();
-    const photoTime = new Date(file.lastModified || Date.now()).toISOString();
+    const photoTime = new Date(job.file.lastModified || Date.now()).toISOString();
     const pages: Page[] = drafts.map((d) => {
       const id = newId();
-      let image: string | undefined;
-      if (d.image) {
-        image = `img:${id}`;
-        void saveImage(image, d.image);
-      }
       return {
         id,
         projectId: null,
@@ -112,7 +233,7 @@ export class Importer {
         text: d.text,
         heading: d.heading,
         header: d.kind === "screenshot" ? d.heading : undefined,
-        sourceName: d.kind === "screenshot" ? undefined : file.name,
+        sourceName: d.kind === "screenshot" ? undefined : job.file.name,
         sourceIndex: d.sourceIndex,
         sourceTitle,
         verbatim: d.verbatim,
@@ -121,92 +242,107 @@ export class Importer {
         words: d.words,
         pageNumber: d.pageNumber,
         imageHash: d.imageHash,
-        image,
+        image: d.image ? `img:${id}` : undefined,
         createdAt: d.kind === "photo" ? photoTime : now,
       };
     });
-    if (pages.length) this.cb.onPages(pages);
-    return pages.length;
-  }
-
-  private async run(file: File, s: FileStatus) {
-    this.update(s, { status: "reading" });
+    await Promise.all(
+      pages.map(async (p, i) => {
+        const blob = drafts[i].image;
+        if (!blob || !p.image) return;
+        try {
+          await saveImage(p.image, blob);
+        } catch {
+          // Keep the text; the row says the picture was not saved.
+          job.lostPicture = true;
+          delete p.image;
+        }
+      }),
+    );
+    let r: SaveResult;
     try {
-      switch (s.kind) {
-        case "image":
-          return await this.readImage(file, s);
-        case "pdf":
-          return await this.readPdfFile(file, s);
-        case "pptx": {
-          const r = await readPptx(await file.arrayBuffer());
-          return this.finish(s, this.emit(file, r.pages, r.sourceTitle));
-        }
-        case "docx": {
-          const r = await readDocx(await file.arrayBuffer());
-          return this.finish(s, this.emit(file, r.pages, r.sourceTitle));
-        }
-        case "text": {
-          const r = readTextFile(file.name, await file.text());
-          return this.finish(s, this.emit(file, r.pages));
-        }
-        default:
-          this.update(s, { status: "error", progress: 1, note: "Not a supported file" });
+      r = await this.cb.commit(pages, { hash: job.hash, chunk: job.chunk, final });
+    } catch {
+      for (const p of pages) if (p.image) void deleteImage(p.image);
+      throw new Error(SAVE_FAILED);
+    }
+    job.chunk++;
+    const kept = new Set(r.added.map((p) => p.id));
+    for (const p of pages) if (p.image && !kept.has(p.id)) void deleteImage(p.image);
+    job.saved += r.added.length;
+    job.duplicates += r.duplicates;
+    job.already ||= r.already;
+    this.update(job.status, { pages: job.saved, duplicates: job.duplicates });
+  }
+
+  private finish(job: FileJob, note?: string) {
+    const s = job.status;
+    const dup = job.duplicates ? `${job.duplicates} already in your library` : "";
+    if (job.saved)
+      return this.update(s, { status: "done", progress: 1, pages: job.saved, note: [job.lostPicture ? "Saved without the picture" : "", note ?? "", dup].filter(Boolean).join(", ") || undefined });
+    if (job.already || job.duplicates) return this.update(s, { status: "duplicate", progress: 1, pages: 0, note: job.already ? "Already added" : "Already in your library" });
+    this.update(s, { status: "empty", progress: 1, pages: 0, note: "No readable text" });
+  }
+
+  private async readImage(job: FileJob) {
+    const s = job.status;
+    const canvas = await toCanvas(job.file);
+    try {
+      const bitmap = await createImageBitmap(canvas);
+      const thumb = await makeThumbnail(bitmap);
+      bitmap.close();
+      const phone = isPhoneScreenshot(canvas.width, canvas.height);
+      const hash = imageHash(canvas);
+      const kind = phone ? "screenshot" : "photo";
+      // A photo of a vocabulary list is one word-list page (spec 10.2).
+      const wordPage = (text: string) => {
+        const wl = parseWordList(text, job.file.name);
+        return wl.isWordList ? ({ kind, text: wordListText(text), words: wl.words, heading: "Words", sourceIndex: 1, image: thumb, imageHash: hash } as const) : null;
+      };
+
+      // Smart organize reads handwriting and diagrams far better; local OCR is the fallback.
+      const smart = await readImageSmart(canvas).catch(() => null);
+      if (smart && wordCount(smart.text) >= 5) {
+        const wp = wordPage([smart.heading ?? "", smart.text].join("\n"));
+        return this.save(job, [wp ?? { kind, text: smart.text, heading: smart.heading, sourceIndex: 1, image: thumb, imageHash: hash }]);
       }
-    } catch (e) {
-      this.update(s, { status: "error", progress: 1, note: e instanceof Error && e.message.length < 60 ? e.message : "Could not read this file" });
+
+      const out = await this.pool.recognize(canvas, (p) => this.update(s, { progress: p }));
+      if (phone) {
+        const cleaned = cleanOcr(out.lines, out.height);
+        const wp = wordPage(cleaned.lines.join("\n"));
+        if (wp) return this.save(job, [wp]);
+        if (!cleaned.skipped)
+          return this.save(job, [{ kind: "screenshot", text: cleaned.text, heading: cleaned.header, sourceIndex: 1, image: thumb, imageHash: hash, pageNumber: cleaned.pageNumber }]);
+        return this.update(s, { status: "skipped", progress: 1, note: "Not a book page" });
+      }
+      const p = photoText(out.lines);
+      const wp = wordPage([p.heading ?? "", p.text].join("\n"));
+      if (wp) return this.save(job, [wp]);
+      if (wordCount([p.heading ?? "", p.text].join(" ")) < 5) return this.update(s, { status: "empty", progress: 1, note: "No readable text" });
+      return this.save(job, [{ kind: "photo", text: p.text || p.heading || "", heading: p.text ? p.heading : undefined, sourceIndex: 1, image: thumb, imageHash: hash }]);
+    } finally {
+      releaseCanvas(canvas);
     }
   }
 
-  private finish(s: FileStatus, n: number) {
-    this.update(s, n ? { status: "done", progress: 1, pages: n } : { status: "empty", progress: 1, pages: 0, note: "No readable text" });
-  }
-
-  private async readImage(file: File, s: FileStatus) {
-    const canvas = await toCanvas(file);
-    const bitmap = await createImageBitmap(canvas);
-    const thumb = await makeThumbnail(bitmap);
-    bitmap.close();
-    const phone = isPhoneScreenshot(canvas.width, canvas.height);
-    const hash = imageHash(canvas);
-    const kind = phone ? "screenshot" : "photo";
-    // A photo of a vocabulary list is one word-list page (spec 10.2).
-    const wordPage = (text: string) => {
-      const wl = parseWordList(text, file.name);
-      return wl.isWordList ? { kind, text: wordListText(text), words: wl.words, heading: "Words", sourceIndex: 1, image: thumb, imageHash: hash } as const : null;
-    };
-
-    // Smart organize reads handwriting and diagrams far better; local OCR is the fallback.
-    const smart = await readImageSmart(canvas).catch(() => null);
-    if (smart && wordCount(smart.text) >= 5) {
-      const wp = wordPage([smart.heading ?? "", smart.text].join("\n"));
-      return this.finish(s, this.emit(file, [wp ?? { kind, text: smart.text, heading: smart.heading, sourceIndex: 1, image: thumb, imageHash: hash }]));
-    }
-
-    const out = await this.pool.recognize(canvas, (p) => this.update(s, { progress: p }));
-    if (phone) {
-      const cleaned = cleanOcr(out.lines, out.height);
-      const wp = wordPage(cleaned.lines.join("\n"));
-      if (wp) return this.finish(s, this.emit(file, [wp]));
-      if (!cleaned.skipped)
-        return this.finish(s, this.emit(file, [{ kind: "screenshot", text: cleaned.text, heading: cleaned.header, sourceIndex: 1, image: thumb, imageHash: hash, pageNumber: cleaned.pageNumber }]));
-      return this.update(s, { status: "skipped", progress: 1, note: "Not a book page" });
-    }
-    const p = photoText(out.lines);
-    const wp = wordPage([p.heading ?? "", p.text].join("\n"));
-    if (wp) return this.finish(s, this.emit(file, [wp]));
-    if (wordCount([p.heading ?? "", p.text].join(" ")) < 5) return this.update(s, { status: "empty", progress: 1, note: "No readable text" });
-    return this.finish(s, this.emit(file, [{ kind: "photo", text: p.text || p.heading || "", heading: p.text ? p.heading : undefined, sourceIndex: 1, image: thumb, imageHash: hash }]));
-  }
-
-  private async readPdfFile(file: File, s: FileStatus) {
-    const { readPdf } = await import("./pdf");
-    const { title, pages } = await readPdf(await file.arrayBuffer(), (i, n) => this.update(s, { progress: (i - 1) / n, note: `Page ${i} of ${n}` }));
-    const drafts: (PageDraft & { image?: Blob })[] = [];
+  private async readPdfFile(job: FileJob) {
+    const s = job.status;
+    const { readPdfPages } = await import("./pdf");
+    let drafts: Draft[] = [];
     let scanned = 0;
-    for (const pg of pages) {
+    let title: string | undefined;
+    // Long PDFs save every 25 pages, so a reload keeps what was read.
+    const flush = async (final: boolean) => {
+      const chunk = drafts;
+      drafts = [];
+      await this.save(job, chunk, title, final);
+    };
+    await readPdfPages(await job.file.arrayBuffer(), async (pg, n, t) => {
+      title = t;
+      this.update(s, { progress: (pg.index - 1) / n, note: pg.scan ? `Reading scanned page ${pg.index}` : `Page ${pg.index} of ${n}` });
       if (pg.scan) {
         scanned++;
-        this.update(s, { note: `Reading scanned page ${pg.index}` });
         const smart = await readImageSmart(pg.scan).catch(() => null);
         let text: string;
         let heading: string | undefined;
@@ -220,12 +356,15 @@ export class Importer {
         bitmap.close();
         if (wordCount([heading ?? "", text].join(" ")) >= 5) drafts.push({ kind: "pdf", text, heading, sourceIndex: pg.index, image: thumb });
       } else if (wordCount(pg.text) >= 3) drafts.push({ kind: "pdf", text: pg.text, heading: pg.heading, sourceIndex: pg.index });
-    }
-    const n = this.emit(file, drafts, title);
-    this.update(s, n ? { status: "done", progress: 1, pages: n, note: scanned ? `${scanned} scanned page${scanned === 1 ? "" : "s"} read` : undefined } : { status: "empty", progress: 1, note: "No readable text" });
+      if (drafts.length >= PDF_CHUNK) await flush(false);
+    });
+    await flush(true);
+    this.finish(job, scanned ? `${scanned} scanned page${scanned === 1 ? "" : "s"} read` : undefined);
   }
 
   async dispose() {
+    this.queue = [];
+    this.paused = true;
     await this.pool.dispose();
   }
 }

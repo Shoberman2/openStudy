@@ -14,6 +14,7 @@ import {
   type Page,
   type Project,
   type ProjectColor,
+  type WebImport,
 } from "./types";
 import { addDays, localDay, newId } from "./util";
 
@@ -64,7 +65,22 @@ export function normalizeLibrary(raw: RawLibrary, now: Date = new Date()): Libra
     lessons: raw.lessons ?? [],
     cards: (raw.cards ?? []).map((c) => ({ ...c, srs: c.srs ?? newSrs(now) })),
     events: raw.events ?? [],
+    ...normalizeWebStudy((raw as { webStudy?: unknown }).webStudy),
   };
+}
+
+/** Keeps valid device-only import records (spec 21); anything malformed is dropped. */
+function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
+  if (!raw || typeof raw !== "object") return {};
+  const src = (raw as { imports?: unknown }).imports;
+  const imports: Record<string, WebImport> = {};
+  if (src && typeof src === "object")
+    for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+      const r = v as { pageIds?: unknown; at?: unknown; partial?: unknown } | null;
+      if (r && Array.isArray(r.pageIds) && r.pageIds.every((x) => typeof x === "string") && typeof r.at === "string")
+        imports[k] = { pageIds: r.pageIds as string[], at: r.at, ...(r.partial === true ? { partial: true as const } : {}) };
+    }
+  return { webStudy: { schema: 1, imports } };
 }
 
 export function nextColor(lib: Library): ProjectColor {
@@ -128,8 +144,11 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
 
 /** Export form: strips local image keys (not portable). */
 export function exportLibrary(lib: Library): Library {
+  // Device-only web state (spec 21) stays on the device.
+  const { webStudy: _local, ...portable } = lib;
+  void _local;
   return {
-    ...lib,
+    ...portable,
     pages: lib.pages.map((p) => {
       const copy = { ...p };
       delete copy.image;

@@ -401,6 +401,11 @@ try {
   const sortTitles = await page.locator("input").evaluateAll((els) => els.map((e) => e.value));
   check("Sort groups excerpts by their book", sortTitles.includes("The Sign of the Four") && sortTitles.includes("Grokking Algorithms"), sortTitles.filter(Boolean).join(", "));
 
+  // 8e. Bulk import that holds up (spec 21), in its own browser profile: 300 files, leaving the screen
+  // mid-import, a stale second tab writing meanwhile, the same files again, a reload mid-import,
+  // blocked network, and real OCR on a screenshot and a scanned PDF.
+  await bulkImport();
+
   // 9. Pages that must always load.
   for (const p of ["/app/excerpt", "/app/remember", "/app/plan", "/app/practice", "/app/profile", "/app/settings", "/app/import", "/privacy", "/terms"]) {
     const r = await page.goto(`${BASE}${p}`);
@@ -421,6 +426,148 @@ try {
   console.log(`  at ${page.url()}\n  screen: /tmp/openstudy-e2e-fail-${stamp}.png\n  text: ${text.replace(/\s+/g, " ").slice(0, 400)}`);
 } finally {
   await browser.close();
+}
+
+async function bulkImport() {
+  const bctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await bctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const watch = (p) => {
+    p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    p.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    return p;
+  };
+  const a = watch(await bctx.newPage());
+  const stored = (p) =>
+    p.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open("openstudy");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const req = db.transaction("library", "readonly").objectStore("library").get("library-v1");
+          req.onsuccess = () => {
+            const lib = req.result ?? { pages: [], projects: [], cards: [] };
+            resolve({ bulk: lib.pages.filter((x) => /^bulk-/.test(x.sourceName ?? "")).length, pages: lib.pages.length, facts: lib.cards.filter((c) => c.projectId === "lookedup").length });
+          };
+          req.onerror = () => reject(req.error);
+        });
+      } finally {
+        db.close();
+      }
+    });
+  const files = (from, to) =>
+    Array.from({ length: to - from }, (_, k) => {
+      const i = from + k;
+      return { name: `bulk-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from(`Note ${i}: idea ${i} explains why a sorted list of ${i} items needs about ${Math.ceil(Math.log2(i + 2))} binary search steps.`) };
+    });
+  const summary = (p) => p.getByTestId("import-summary").innerText({ timeout: 180_000 });
+
+  try {
+    // Onboard, which lands on Add notes.
+    await a.goto(`${BASE}/app`);
+    await a.waitForURL(/\/app\/welcome/);
+    await a.getByRole("button", { name: /^Classes/ }).click();
+    await a.getByRole("button", { name: "Continue", exact: true }).click();
+    await a.getByRole("button", { name: /^10 minutes a day/ }).click();
+    await a.getByRole("button", { name: "Continue", exact: true }).click();
+    await a.getByRole("button", { name: /^Upload files/ }).click();
+    await a.waitForURL(/\/app\/import/);
+
+    // A second tab opened before the import, which writes while the import runs.
+    const b = watch(await bctx.newPage());
+    await b.goto(`${BASE}/app/remember`);
+    await b.getByLabel("What did you look up?").waitFor();
+
+    let peak = 0;
+    const sampler = setInterval(() => {
+      a.locator('[data-status="reading"]').count().then((n) => (peak = Math.max(peak, n)), () => undefined);
+    }, 50);
+    const t0 = Date.now();
+    await a.locator('input[type="file"]').setInputFiles(files(0, 300));
+    await a.getByText(/^Reading \d+ of 300$/).waitFor({ timeout: 10_000 });
+
+    // Leave for Home mid-import: the import keeps going and Home says so.
+    await a.getByRole("link", { name: "Back" }).click();
+    await a.waitForURL((u) => new URL(u).pathname === "/app");
+    const line = a.getByTestId("import-status-line");
+    await line.waitFor({ timeout: 10_000 });
+    check("an import keeps running on Home with a status line", /Reading \d+ of 300/.test(await line.innerText()));
+
+    await b.getByLabel("What did you look up?").fill("How many bones are in the human body?");
+    await b.getByLabel("The answer").fill("206");
+    await b.getByRole("button", { name: "Remember" }).click();
+    await b.getByText("Saved. First quiz tomorrow.").waitFor();
+
+    await line.getByRole("link", { name: "View" }).click();
+    await a.waitForURL(/\/app\/import/);
+    const first = await summary(a);
+    clearInterval(sampler);
+    const s1 = await stored(a);
+    check("300 files import with every page saved", /^Added 300 pages from 300 files\./.test(first) && s1.bulk === 300, `${first} · ${s1.bulk} stored · ${Date.now() - t0} ms`);
+    check("no more than two files are read at once", peak > 0 && peak <= 2, `peak ${peak}`);
+    check("a stale second tab's write does not drop imported pages", s1.facts === 1 && s1.bulk === 300, JSON.stringify(s1));
+
+    // The same 300 files again: skipped by their bytes, nothing added.
+    const t1 = Date.now();
+    await a.locator('input[type="file"]').setInputFiles(files(0, 300));
+    await a.getByText(/^Reading \d+ of 300$/).waitFor({ timeout: 10_000 });
+    const again = await summary(a);
+    const s2 = await stored(a);
+    await a.getByRole("button", { name: "Show all 300 files" }).click();
+    const skippedRows = await a.locator('[data-status="duplicate"]').count();
+    check("choosing the same files again adds nothing", /^Added 0 pages from 300 files\./.test(again) && s2.bulk === 300 && skippedRows === 300, `${again} · ${skippedRows} rows read Already added · ${Date.now() - t1} ms`);
+
+    // A reload mid-import: what was saved stays, the screen says so, and choosing the files again finishes the rest.
+    await a.locator('input[type="file"]').setInputFiles(files(300, 340));
+    await a.getByText(/^Reading ([5-9]|[1-3]\d) of 40$/).waitFor({ timeout: 30_000 });
+    await a.reload();
+    await a.getByTestId("import-interrupted").waitFor({ timeout: 10_000 });
+    check("a reload mid-import says it stopped", /Import stopped before it finished/.test(await a.getByTestId("import-interrupted").innerText()));
+    const mid = (await stored(a)).bulk;
+    await a.locator('input[type="file"]').setInputFiles(files(300, 340));
+    const after = await summary(a);
+    const s3 = await stored(a);
+    check("choosing them again finishes without duplicates", s3.bulk === 340 && mid > 300 && mid < 340, `${mid - 300} saved before the reload · ${after}`);
+
+    // Text files still import with the server and CDNs unreachable.
+    await bctx.route(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/, (r) => r.abort());
+    await a.locator('input[type="file"]').setInputFiles(files(340, 345));
+    const offline = await summary(a);
+    check("files import with the network blocked", /^Added 5 pages from 5 files\./.test(offline), offline);
+    await bctx.unroute(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/);
+
+    // Real OCR: a phone-shaped book screenshot, then the same picture as a scanned (image-only) PDF.
+    const maker = await bctx.newPage();
+    await maker.setViewportSize({ width: 390, height: 844 });
+    await maker.setContent(`<body style="margin:0;font:19px/1.6 Georgia,serif;color:#111;background:#fff;padding:70px 28px">
+      <p style="text-align:center;font:14px system-ui;color:#666">Grokking Algorithms</p>
+      <p>Binary search is an algorithm that takes a sorted list of elements as input. If the element you are looking for is in that list, binary search returns the position where it is located.</p>
+      <p>With binary search, you guess the middle number and eliminate half the remaining numbers every time. For a list of one hundred numbers, it takes at most seven steps.</p>
+      <p style="text-align:center;font:14px system-ui;color:#666">32 of 256</p></body>`);
+    const png = await maker.screenshot({ scale: "device" });
+    await maker.setContent(`<body style="margin:0"><img src="data:image/png;base64,${png.toString("base64")}" style="width:100%"></body>`);
+    await maker.emulateMedia({ media: "screen" });
+    const scanned = await maker.pdf({ width: "390px", height: "844px", printBackground: true });
+    await maker.close();
+    await a.locator('input[type="file"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
+    const shotSummary = await summary(a);
+    check("a book screenshot is read with OCR and saved", /^Added 1 page from 1 file\./.test(shotSummary), shotSummary);
+    await a.locator('input[type="file"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
+    await a.getByText("Already added").waitFor({ timeout: 30_000 });
+    check("the same screenshot again is skipped", true);
+    await a.locator('input[type="file"]').setInputFiles({ name: "scanned-chapter.pdf", mimeType: "application/pdf", buffer: scanned });
+    const pdfSummary = await summary(a);
+    const pdfRow = await a.locator('[data-testid="import-item"]').first().innerText();
+    check("a scanned PDF page is read with OCR", /scanned pages? read/.test(pdfRow) || /already in your library/i.test(pdfRow), `${pdfSummary} · ${pdfRow.replace(/\s+/g, " ")}`);
+    await b.close();
+  } finally {
+    await bctx.close();
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;

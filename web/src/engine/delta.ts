@@ -1,0 +1,138 @@
+// Record-level library changes (spec 21). The web app writes what changed on top of what is
+// stored, so a second tab (or an import finishing in the background) never overwrites another
+// writer's pages, sets, lessons or cards with a stale copy.
+import type { Card, LibEvent, Lesson, Library, Page, Project, WebImport } from "./types";
+
+type Rec = { id: string };
+export type CollDelta<T extends Rec> = { upsert: T[]; remove: string[]; order?: string[] };
+export type LibraryDelta = {
+  profile?: Library["profile"];
+  stats?: Library["stats"];
+  projects?: CollDelta<Project>;
+  pages?: CollDelta<Page>;
+  lessons?: CollDelta<Lesson>;
+  cards?: CollDelta<Card>;
+  /** New events at the end, or (after a restore re-sorted them) the whole list. */
+  events?: { append: LibEvent[] } | { all: LibEvent[] };
+  imports?: { upsert: Record<string, WebImport>; remove: string[] };
+};
+
+const COLLECTIONS = ["projects", "pages", "lessons", "cards"] as const;
+
+/** Same keys with identical values: a copy that changed nothing is not a change. */
+function shallowEqual(a: object, b: object): boolean {
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+}
+
+const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+type CollKey = (typeof COLLECTIONS)[number];
+
+function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined {
+  if (prev === next) return undefined;
+  const before = new Map(prev.map((x) => [x.id, x]));
+  const after = new Set<string>();
+  const upsert: T[] = [];
+  for (const x of next) {
+    after.add(x.id);
+    const was = before.get(x.id);
+    if (was !== x && !(was && shallowEqual(was, x))) upsert.push(x);
+  }
+  const remove = prev.filter((x) => !after.has(x.id)).map((x) => x.id);
+  // A reorder of records both sides have (rare) is carried as the full order.
+  const common = next.filter((x) => before.has(x.id)).map((x) => x.id);
+  const prevCommon = prev.filter((x) => after.has(x.id)).map((x) => x.id);
+  const reordered = common.some((id, i) => id !== prevCommon[i]);
+  if (!upsert.length && !remove.length && !reordered) return undefined;
+  return { upsert, remove, ...(reordered ? { order: next.map((x) => x.id) } : {}) };
+}
+
+function applyColl<T extends Rec>(list: T[], d: CollDelta<T>): T[] {
+  const gone = new Set(d.remove);
+  const incoming = new Map(d.upsert.map((x) => [x.id, x]));
+  const out: T[] = [];
+  for (const x of list) {
+    if (gone.has(x.id)) continue;
+    const u = incoming.get(x.id);
+    out.push(u ?? x);
+    if (u) incoming.delete(x.id);
+  }
+  out.push(...incoming.values());
+  const order = d.order;
+  if (!order) return out;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  // Records only the stored side has keep their place after the ordered ones.
+  return out
+    .map((x, i) => ({ x, k: rank.get(x.id) ?? order.length + i }))
+    .sort((a, b) => a.k - b.k)
+    .map((r) => r.x);
+}
+
+function diffEvents(prev: LibEvent[], next: LibEvent[]): LibraryDelta["events"] {
+  if (prev === next) return undefined;
+  const prefix = prev.length <= next.length && prev.every((e, i) => next[i] === e);
+  if (prefix) return next.length > prev.length ? { append: next.slice(prev.length) } : undefined;
+  return { all: next };
+}
+
+const eventKey = (e: LibEvent) => `${e.t}|${e.name}|${e.props ? JSON.stringify(e.props) : ""}`;
+
+function applyEvents(list: LibEvent[], d: NonNullable<LibraryDelta["events"]>): LibEvent[] {
+  if ("append" in d) {
+    // Applying the same change twice (a journal folded by two tabs) adds nothing.
+    const recent = new Set(list.slice(-Math.max(200, d.append.length * 2)).map(eventKey));
+    const fresh = d.append.filter((e) => !recent.has(eventKey(e)));
+    return fresh.length ? [...list, ...fresh] : list;
+  }
+  // Keep events another writer added that the replacing list does not have.
+  const keys = new Set(d.all.map(eventKey));
+  const extra = list.filter((e) => !keys.has(eventKey(e)));
+  return extra.length ? [...d.all, ...extra].sort((a, b) => a.t.localeCompare(b.t)) : d.all;
+}
+
+function diffImports(prev?: Record<string, WebImport>, next?: Record<string, WebImport>): LibraryDelta["imports"] {
+  if (prev === next) return undefined;
+  const a = prev ?? {};
+  const b = next ?? {};
+  const upsert: Record<string, WebImport> = {};
+  for (const [k, v] of Object.entries(b)) if (a[k] !== v) upsert[k] = v;
+  const remove = Object.keys(a).filter((k) => !(k in b));
+  if (!Object.keys(upsert).length && !remove.length) return undefined;
+  return { upsert, remove };
+}
+
+/** What changed from `prev` to `next`, by record. Unchanged records keep their object identity. */
+export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
+  if (prev === next) return null;
+  const d: LibraryDelta = {};
+  if (!sameValue(prev.profile, next.profile)) d.profile = next.profile;
+  if (!sameValue(prev.stats, next.stats)) d.stats = next.stats;
+  for (const k of COLLECTIONS) {
+    const c = diffColl<Rec>(prev[k] as Rec[], next[k] as Rec[]);
+    if (c) (d as Record<CollKey, CollDelta<Rec>>)[k] = c;
+  }
+  const ev = diffEvents(prev.events, next.events);
+  if (ev) d.events = ev;
+  const im = diffImports(prev.webStudy?.imports, next.webStudy?.imports);
+  if (im) d.imports = im;
+  return Object.keys(d).length ? d : null;
+}
+
+/** Apply a change on top of a (possibly newer) stored library. */
+export function applyDelta(lib: Library, d: LibraryDelta): Library {
+  const out: Library = { ...lib };
+  if (d.profile) out.profile = d.profile;
+  if (d.stats) out.stats = d.stats;
+  for (const k of COLLECTIONS) {
+    const c = d[k] as CollDelta<Rec> | undefined;
+    if (c) (out as unknown as Record<CollKey, Rec[]>)[k] = applyColl(lib[k] as Rec[], c);
+  }
+  if (d.events) out.events = applyEvents(lib.events, d.events);
+  if (d.imports) {
+    const imports = { ...(lib.webStudy?.imports ?? {}), ...d.imports.upsert };
+    for (const k of d.imports.remove) delete imports[k];
+    out.webStudy = { schema: 1, ...(lib.webStudy ?? {}), imports };
+  }
+  return out;
+}
