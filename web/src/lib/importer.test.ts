@@ -164,3 +164,32 @@ it("a retry of a half-saved PDF with short pages does not save the same pages tw
   expect(lib.pages).toHaveLength(26);
   expect(status).toMatchObject({ status: "done", pages: 26 });
 });
+
+it("a retry after one of the file's saved pages was deleted counts the pages as they stand", async () => {
+  hooks.pages = 26;
+  hooks.short = true;
+  let lib = emptyLibrary();
+  let status!: FileStatus;
+  let failed = false;
+  const imp = new Importer({
+    onStatus: (s) => (status = s),
+    commit: async (pages, src) => {
+      if (src.final && !failed) {
+        failed = true;
+        throw new Error("quota");
+      }
+      const r = commitPages(lib, pages, src);
+      lib = r.lib;
+      return r;
+    },
+  });
+  const [job] = imp.add([pdf()]);
+  await idle(imp);
+  lib = { ...lib, pages: lib.pages.slice(1) };
+  imp.retry([job.id]);
+  await idle(imp);
+  await imp.dispose();
+  expect(lib.pages).toHaveLength(26);
+  expect(status).toMatchObject({ status: "done", pages: 26 });
+});
+

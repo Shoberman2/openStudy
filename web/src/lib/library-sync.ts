@@ -5,7 +5,7 @@
 // that closed before folding is folded in by the next tab to read. When one tab writes, the others
 // re-read. Reset stamps the library with a new reset id; entries and imports begun under an older
 // one are dropped, in every tab.
-import { applyDelta, diffLibrary, type LibraryDelta } from "@/engine/delta";
+import { applyDelta, diffLibrary, restrictDelta, touchedBy, type LibraryDelta } from "@/engine/delta";
 import { commitPages, IMPORT_STOPPED, type CommitResult, type ImportSource } from "@/engine/imports";
 import { emptyLibrary, normalizeLibrary, type RawLibrary } from "@/engine/library";
 import type { Library, Page } from "@/engine/types";
@@ -58,6 +58,8 @@ export class LibrarySync {
   private generation = 0;
   /** The stored library's reset id as this tab last saw it. */
   private epoch: string | undefined;
+  /** A Reset whose write failed: the next transaction writes it first. */
+  private unwritten: Library | null = null;
   private resetListeners = new Set<() => void>();
   private chain: Promise<void> = Promise.resolve();
   private flushQueued = false;
@@ -121,9 +123,13 @@ export class LibrarySync {
     this.latest = next;
     this.pending = [];
     this.own.clear();
+    this.unwritten = next;
     this.fireReset();
     this.emit(next);
-    const write = this.transact(() => next).then(() => undefined);
+    const write = this.transact(() => next).then(
+      () => undefined,
+      (e) => this.onError(e),
+    );
     this.chain = Promise.all([this.chain, write]).then(
       () => undefined,
       () => undefined,
@@ -201,8 +207,10 @@ export class LibrarySync {
         },
       );
       void this.enqueue(async () => {
-        if (await put) await this.foldNow();
-        else await this.retryFailed();
+        await put;
+        // Any change whose put failed (this one, or an earlier one still waiting) goes in first.
+        await this.retryFailed().catch((e) => this.onError(e));
+        await this.foldNow();
       }).catch((e) => this.onError(e));
     });
   }
@@ -216,13 +224,17 @@ export class LibrarySync {
     let present = new Set<string>();
     let foldedElsewhere: Own[] = [];
     let wrote = false;
+    const reset = this.unwritten;
     const out = await this.storage.modify((raw, journal) => {
       present = new Set(journal.map((e) => e.key));
       foldedElsewhere = [...this.own.values()].filter((e) => e.state === "landed" && !present.has(e.key));
-      const next = build(raw, journal);
+      // A Reset that has not been written yet is the base, and is written now in any case.
+      let next = build(reset ?? raw, journal);
+      if (!next && reset) next = fold(reset, journal);
       wrote = next !== null;
       return next;
     });
+    if (reset && this.unwritten === reset) this.unwritten = null;
     for (const e of foldedElsewhere) e.state = "done";
     for (const k of out.folded) {
       const e = this.own.get(k);
@@ -247,10 +259,17 @@ export class LibrarySync {
   }
 
   /**
-   * A change whose put failed is written straight into the library, followed by every change this
-   * tab made after it (even ones another tab already folded), so an older change never undoes a
-   * newer one and an edit never lands before the record it edits.
+   * What to put back on top after a failed put: the failed changes, then this tab's later changes
+   * limited to the records the failed ones touch. So an older change never undoes this tab's newer
+   * edit of the same record and an edit never lands before its add, while another tab's newer edits
+   * and deletions of other records are left alone.
    */
+  private recovery(entries: Own[], whole: (e: Own) => boolean = (e) => e.state === "failed"): JournalEntry[] {
+    const touched = touchedBy(entries.filter((e) => e.state === "failed").flatMap((e) => e.deltas));
+    return entries.map((e) => (whole(e) ? e : { ...e, deltas: e.deltas.map((d) => restrictDelta(d, touched)).filter((d): d is LibraryDelta => d !== null) }));
+  }
+
+  /** A change whose put failed is written straight into the library (see `recovery`). */
   private async retryFailed() {
     const from = this.firstFailed();
     if (from === undefined) return;
@@ -261,7 +280,7 @@ export class LibrarySync {
       retried = [...this.own.values()].filter((e) => e.key >= from && e.state !== "inflight");
       return applyAll(
         base,
-        retried.filter((e) => e.epoch === epochOf(base)),
+        this.recovery(retried).filter((e) => e.epoch === epochOf(base)),
       );
     });
     for (const e of retried) if (e.state === "failed") e.state = "done";
@@ -325,8 +344,15 @@ export class LibrarySync {
       this.emit(stored);
       return;
     }
+    // Changes not yet in what was read go back on top whole; from a failed put on, the changes
+    // already stored are limited as in `recovery`.
     const from = this.firstFailed();
-    const replay = [...this.own.values()].filter((e) => (from !== undefined && e.key >= from) || !(e.state === "done" || present.has(e.key)));
+    const missing = (e: Own) => !(e.state === "done" || present.has(e.key));
+    const own = [...this.own.values()];
+    const replay = [
+      ...own.filter((e) => (from === undefined || e.key < from) && missing(e)),
+      ...(from === undefined ? [] : this.recovery(own.filter((e) => e.key >= from), missing)),
+    ];
     this.latest = this.pending.reduce(applyDelta, applyAll(stored, replay));
     this.emit(this.latest);
   }

@@ -29,7 +29,7 @@ export type FileStatus = {
 export const FINAL_STATUSES: FileStatus["status"][] = ["done", "empty", "skipped", "duplicate", "error"];
 export const isFinal = (s: FileStatus) => FINAL_STATUSES.includes(s.status);
 
-export type SaveResult = { added: Page[]; duplicates: number; already: boolean; resumed?: number };
+export type SaveResult = { added: Page[]; duplicates: number; already: boolean; resumed?: number; recorded?: number };
 
 type Callbacks = {
   onStatus: (s: FileStatus) => void;
@@ -203,6 +203,7 @@ export class Importer {
     this.update(s, { status: "reading" });
     try {
       job.hash = await fingerprintFile(job.file);
+      if (this.stopped) throw new Error(IMPORT_STOPPED);
       if (job.hash && this.cb.known?.(job.hash)) {
         job.already = true;
         return this.finish(job);
@@ -299,7 +300,8 @@ export class Importer {
     job.chunk++;
     const kept = new Set(r.added.map((p) => p.id));
     void dropImages(pages.filter((p) => !kept.has(p.id)));
-    job.saved += r.added.length;
+    // A retry counts the file's pages as they now stand (some may have been deleted meanwhile).
+    job.saved = job.retry && job.hash && r.recorded !== undefined ? r.recorded : job.saved + r.added.length;
     // Positions an unfinished earlier import saved: already counted on a retry, otherwise not new.
     job.duplicates += r.duplicates + (job.retry ? 0 : (r.resumed ?? 0));
     this.update(job.status, { pages: job.saved, duplicates: job.duplicates });
@@ -374,6 +376,7 @@ export class Importer {
       await this.save(job, chunk, title, final);
     };
     await readPdfPages(await job.file.arrayBuffer(), async (pg, n, t) => {
+      if (this.stopped) throw new Error(IMPORT_STOPPED);
       title = t;
       this.update(s, { progress: (pg.index - 1) / n, note: pg.scan ? `Reading scanned page ${pg.index}` : `Page ${pg.index} of ${n}` });
       if (pg.scan) {

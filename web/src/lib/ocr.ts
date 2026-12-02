@@ -94,6 +94,8 @@ export class OcrPool {
       this.onStatus?.("Loading the text reader");
       try {
         const { createWorker } = await import("tesseract.js");
+        // Closed while the reader loaded (the import stopped): start nothing.
+        if (gen !== this.generation) throw new Error(READER_FAILED);
         const made = await Promise.allSettled(
           Array.from({ length: this.concurrency }, (_, wi) =>
             startWorker(createWorker, this.startMs, (m) => {
@@ -110,7 +112,7 @@ export class OcrPool {
         this.busy = ok.map(() => false);
         this.current = ok.map(() => null);
       } finally {
-        this.onStatus?.("");
+        if (gen === this.generation) this.onStatus?.("");
       }
     })();
     this.starting = starting;

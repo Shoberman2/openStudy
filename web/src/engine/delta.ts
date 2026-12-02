@@ -150,3 +150,46 @@ export function applyDelta(lib: Library, d: LibraryDelta): Library {
   }
   return out;
 }
+
+/** The records a set of changes touches. */
+export type Touched = { profile: boolean; stats: boolean; ids: Record<CollKey, Set<string>>; imports: Set<string> };
+
+export function touchedBy(ds: LibraryDelta[]): Touched {
+  const t: Touched = { profile: false, stats: false, ids: { projects: new Set(), pages: new Set(), lessons: new Set(), cards: new Set() }, imports: new Set() };
+  for (const d of ds) {
+    if (d.profile) t.profile = true;
+    if (d.stats) t.stats = true;
+    for (const k of COLLECTIONS) {
+      const c = d[k] as (CollDelta<Rec> & { upsert?: Rec[] }) | undefined;
+      if (!c) continue;
+      for (const x of [...(c.add ?? []), ...(c.change ?? []), ...(c.upsert ?? [])]) t.ids[k].add(x.id);
+      for (const id of c.remove ?? []) t.ids[k].add(id);
+    }
+    if (d.imports) {
+      for (const h of Object.keys(d.imports.upsert ?? {})) t.imports.add(h);
+      for (const h of d.imports.remove ?? []) t.imports.add(h);
+    }
+  }
+  return t;
+}
+
+/** Only the parts of a change that touch the given records (no events, no reorders). */
+export function restrictDelta(d: LibraryDelta, t: Touched): LibraryDelta | null {
+  const out: LibraryDelta = {};
+  if (d.profile && t.profile) out.profile = d.profile;
+  if (d.stats && t.stats) out.stats = d.stats;
+  for (const k of COLLECTIONS) {
+    const c = d[k] as (CollDelta<Rec> & { upsert?: Rec[] }) | undefined;
+    if (!c) continue;
+    const keep = (x: Rec) => t.ids[k].has(x.id);
+    const r: CollDelta<Rec> = { add: [...(c.add ?? []), ...(c.upsert ?? [])].filter(keep), change: (c.change ?? []).filter(keep), remove: (c.remove ?? []).filter((id) => t.ids[k].has(id)) };
+    if (r.add.length || r.change.length || r.remove.length) (out as Record<CollKey, CollDelta<Rec>>)[k] = r;
+  }
+  if (d.imports) {
+    const upsert = Object.fromEntries(Object.entries(d.imports.upsert ?? {}).filter(([h]) => t.imports.has(h)));
+    const remove = (d.imports.remove ?? []).filter((h) => t.imports.has(h));
+    if (Object.keys(upsert).length || remove.length) out.imports = { upsert, remove };
+  }
+  return Object.keys(out).length ? out : null;
+}
+

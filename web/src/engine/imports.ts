@@ -25,6 +25,8 @@ export type CommitResult = {
   already: boolean;
   /** Pages skipped because an earlier, unfinished import of this file saved those positions. */
   resumed: number;
+  /** This file's pages in the library after the save (0 without a hash). */
+  recorded: number;
 };
 
 /** Thrown when a Reset (in any tab) happened after an import started: it stops instead of saving. */
@@ -40,7 +42,7 @@ export const IMPORT_STOPPED = "Import stopped";
 export function commitPages(lib: Library, pages: Page[], src: ImportSource = {}, now: Date = new Date()): CommitResult {
   const { hash, final = true } = src;
   const text = pages.filter((p) => p.text.trim());
-  if (hash && alreadyImported(lib, hash)) return { lib, added: [], duplicates: text.length, already: true, resumed: 0 };
+  if (hash && alreadyImported(lib, hash)) return { lib, added: [], duplicates: text.length, already: true, resumed: 0, recorded: 0 };
   const rec = hash ? lib.webStudy?.imports?.[hash] : undefined;
   // A finished record whose pages were all deleted is stale; an unfinished one is picked up.
   const live = new Set(lib.pages.map((p) => p.id));
@@ -57,5 +59,5 @@ export function commitPages(lib: Library, pages: Page[], src: ImportSource = {},
     else delete imports[hash];
     next = { ...next, webStudy: { schema: 1, ...(next.webStudy ?? {}), imports } };
   }
-  return { lib: next, added: fresh, duplicates, already: false, resumed: text.length - incoming.length };
+  return { lib: next, added: fresh, duplicates, already: false, resumed: text.length - incoming.length, recorded: hash ? pageIds.length : 0 };
 }

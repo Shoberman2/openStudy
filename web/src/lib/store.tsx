@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { createStore, get, set, del } from "idb-keyval";
+import { createStore, get, set, del, promisifyRequest } from "idb-keyval";
 import { emptyLibrary, logEvent, normalizeLibrary } from "@/engine/library";
 import type { CommitResult, ImportSource } from "@/engine/imports";
 import type { LibraryDelta } from "@/engine/delta";
@@ -50,7 +50,14 @@ const journalRange = () => IDBKeyRange.bound(JOURNAL, `${JOURNAL}\uffff`);
 type StoredEntry = { at: number; deltas: LibraryDelta[]; epoch?: string };
 
 const idbStorage: LibraryStorage = {
-  journal: (key, deltas, epoch) => set(`${JOURNAL}${key}`, { at: Date.now(), deltas, ...(epoch ? { epoch } : {}) } satisfies StoredEntry, store()),
+  // commit() sends the transaction at once instead of after a round trip to this page, so a
+  // change made just before a navigation is still written.
+  journal: (key, deltas, epoch) =>
+    store()("readwrite", (os) => {
+      os.put({ at: Date.now(), deltas, ...(epoch ? { epoch } : {}) } satisfies StoredEntry, `${JOURNAL}${key}`);
+      commitNow(os.transaction);
+      return promisifyRequest(os.transaction);
+    }),
   // One transaction: read the library and the journal, write the result, delete the folded entries.
   modify: (fn) =>
     store()("readwrite", (os) => {
@@ -73,6 +80,7 @@ const idbStorage: LibraryStorage = {
               lib = out;
               folded = entries.map((e) => e.key);
             } else lib = libReq.result ? normalizeLibrary(libReq.result) : emptyLibrary();
+            commitNow(os.transaction);
           } catch (e) {
             reject(e);
             os.transaction.abort();
@@ -83,6 +91,15 @@ const idbStorage: LibraryStorage = {
       });
     }),
 };
+
+/** Browsers without IDBTransaction.commit (older Safari) commit when the requests finish, as before. */
+function commitNow(tx: IDBTransaction) {
+  try {
+    tx.commit?.();
+  } catch {
+    /* already committing */
+  }
+}
 
 /** Other tabs re-read when one writes (spec 21). */
 function browserChannel(): LibraryChannel | null {

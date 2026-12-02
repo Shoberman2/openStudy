@@ -505,4 +505,96 @@ describe("LibrarySync under held transactions (spec 21)", () => {
     await b.load();
     expect(w.stored().pages[0].heading).toBe("edited");
   });
+
+  // Round three.
+  const failNext = (w: ReturnType<typeof heldWorld>) =>
+    w.beforeModify(() => {
+      w.beforeModify(undefined);
+      throw new Error("QuotaExceededError");
+    });
+
+  it("a Reset whose write failed is written by the next save, and that save is kept", async () => {
+    const w = heldWorld({ ...emptyLibrary(), pages: [p("old")] });
+    const a = w.tab();
+    await a.load();
+    failNext(w);
+    await a.replace(emptyLibrary());
+    expect(w.stored().pages.map((x) => x.id)).toEqual(["old"]);
+    w.add(a, p("after"));
+    await a.settle();
+    expect(w.stored().pages.map((x) => x.id)).toEqual(["after"]);
+    expect(a.latest.pages.map((x) => x.id)).toEqual(["after"]);
+  });
+
+  it("a failed change whose first retry also failed is written once storage works again", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    await a.load();
+    w.putHook(async (e) => {
+      if (e.key.endsWith("0000000000")) throw new Error("put failed");
+    });
+    failNext(w);
+    w.add(a, p("first"));
+    await tick();
+    await tick();
+    w.putHook(undefined);
+    const healthy = Array.from({ length: 12 }, (_, i) => `healthy${i}`);
+    for (const id of healthy) {
+      w.add(a, p(id));
+      await tick();
+    }
+    // No settle(): the page could close now, so the later saves must already have written it.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(w.stored().pages.map((x) => x.id).sort()).toEqual(["first", ...healthy].sort());
+  });
+
+  it("recovering a failed change does not undo another tab's newer edit of a different record", async () => {
+    const w = heldWorld({ ...emptyLibrary(), pages: [p("P", "orig")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    const fail = gate();
+    w.putHook(async (e) => {
+      if (e.key === `${a.id}:0000000000`) {
+        await fail.ready;
+        throw new Error("put failed");
+      }
+    });
+    w.add(a, p("Q"));
+    await tick();
+    w.edit(a, "P", "A");
+    await tick();
+    await b.load();
+    w.edit(b, "P", "B");
+    await b.settle();
+    fail.open();
+    await a.settle();
+    expect(w.stored().pages.find((x) => x.id === "P")!.heading).toBe("B");
+    expect(w.stored().pages.some((x) => x.id === "Q")).toBe(true);
+  });
+
+  it("recovering a failed change does not bring back a record another tab deleted", async () => {
+    const w = heldWorld();
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    const fail = gate();
+    w.putHook(async (e) => {
+      if (e.key === `${a.id}:0000000000`) {
+        await fail.ready;
+        throw new Error("put failed");
+      }
+    });
+    w.add(a, p("Q"));
+    await tick();
+    w.add(a, p("P"));
+    await tick();
+    await b.load();
+    b.update((l) => ({ ...l, pages: l.pages.filter((x) => x.id !== "P") }));
+    await b.settle();
+    fail.open();
+    await a.settle();
+    expect(w.stored().pages.map((x) => x.id)).toEqual(["Q"]);
+  });
 });
+
