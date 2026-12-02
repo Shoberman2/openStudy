@@ -66,9 +66,9 @@ const idbStorage: LibraryStorage = {
       return promisifyRequest(os.transaction);
     }),
   // One transaction: read the library and the journal, write the result, delete the folded entries.
-  modify: (fn, opts) =>
+  modify: (fn) =>
     store()("readwrite", (os) => {
-      const libReq = opts?.skipLibrary ? null : os.get(LIB_KEY);
+      const libReq = os.get(LIB_KEY);
       const range = journalRange();
       const entriesReq = os.getAll(range);
       const keysReq = os.getAllKeys(range);
@@ -80,13 +80,13 @@ const idbStorage: LibraryStorage = {
             const entries = (entriesReq.result as StoredEntry[])
               .map((e, i) => ({ at: e.at, deltas: e.deltas, epoch: e.epoch, key: String(keysReq.result[i]).slice(JOURNAL.length) }))
               .sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
-            const out = fn(libReq?.result, entries);
+            const out = fn(libReq.result, entries);
             if (out) {
               os.put(out, LIB_KEY);
               for (const k of keysReq.result) os.delete(k);
               lib = out;
               folded = entries.map((e) => e.key);
-            } else lib = libReq?.result ? normalizeLibrary(libReq.result) : emptyLibrary();
+            } else lib = libReq.result ? normalizeLibrary(libReq.result) : emptyLibrary();
             commitNow(os.transaction);
           } catch (e) {
             reject(e);

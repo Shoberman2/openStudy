@@ -488,24 +488,31 @@ async function bulkImport() {
       a.locator('[data-status="reading"]').count().then((n) => (peak = Math.max(peak, n)), () => undefined);
     }, 50);
     const t0 = Date.now();
+    // Paused part way (this page runs slower until then), so the other tab's save lands in the middle
+    // of this import: 300 small files can otherwise finish in under a second.
+    const cdp = await a.context().newCDPSession(a);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
     await a.locator('input[type="file"]').setInputFiles(files(0, 300));
     await a.getByText(/^Reading \d+ of 300$/).waitFor({ timeout: 10_000 });
+    await a.getByRole("button", { name: "Pause import" }).click();
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 
-    // Leave for Home mid-import: the import keeps going and Home says so.
+    // Leave for Home mid-import: the import is kept and Home says so.
     await a.getByRole("link", { name: "Back" }).click();
     await a.waitForURL((u) => new URL(u).pathname === "/app");
     const line = a.getByTestId("import-status-line");
     await line.waitFor({ timeout: 10_000 });
-    check("an import keeps running on Home with a status line", /Reading \d+ of 300/.test(await line.innerText()));
-    // Back to the import from the line at once: it goes away when the reading ends, and 300 small
-    // files can finish in under a second. If it already has, go back (a reload would lose the summary).
-    await line.getByRole("link", { name: "View" }).click({ timeout: 2_000 }).catch(() => a.goBack());
-    await a.waitForURL(/\/app\/import/);
+    const lineText = await line.innerText();
+    check("an import in progress shows on Home with a status line", /Import paused at \d+ of 300/.test(lineText), lineText.split("\n")[0]);
 
     await b.getByLabel("What did you look up?").fill("How many bones are in the human body?");
     await b.getByLabel("The answer").fill("206");
     await b.getByRole("button", { name: "Remember" }).click();
     await b.getByText("Saved. First quiz tomorrow.").waitFor();
+
+    await line.getByRole("link", { name: "View" }).click();
+    await a.waitForURL(/\/app\/import/);
+    await a.getByRole("button", { name: "Resume import" }).click();
     const first = await summary(a);
     clearInterval(sampler);
     // The other tab's save is journaled at once and folded into the stored library just after.
@@ -530,9 +537,13 @@ async function bulkImport() {
     check("choosing the same files again adds nothing", /^Added 0 pages from 300 files\./.test(again) && s2.bulk === 300 && skippedRows === 300, `${again} · ${skippedRows} rows read Already added · ${Date.now() - t1} ms`);
 
     // A reload mid-import: what was saved stays, the screen says so, and choosing the files again finishes the rest.
+    // This page runs 20 times slower here, so the reload lands while files are still being read (40
+    // small files otherwise finish between two looks at the screen).
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     await a.locator('input[type="file"]').setInputFiles(files(300, 340));
     await a.getByText(/^Reading ([5-9]|[1-3]\d) of 40$/).waitFor({ timeout: 30_000 });
     await a.reload();
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     await a.getByTestId("import-interrupted").waitFor({ timeout: 10_000 });
     check("a reload mid-import says it stopped", /Import stopped before it finished/.test(await a.getByTestId("import-interrupted").innerText()));
     const mid = (await stored(a)).bulk;

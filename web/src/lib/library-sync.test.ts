@@ -624,5 +624,57 @@ describe("LibrarySync under held transactions (spec 21)", () => {
     await a.settle();
     expect(w.stored().pages.map((x) => x.id)).toEqual(["Q"]);
   });
-});
 
+  // Round five: IndexedDB runs this tab's Reset, then another tab's Reset and save, then a fold this
+  // tab asked for while its Reset was still being written.
+  it("a fold asked for during this tab's Reset does not write it again over another tab's later Reset", async () => {
+    let stored: Library = emptyLibrary();
+    const journal = new Map<string, JournalEntry>();
+    let hold: Promise<void> | null = null;
+    let putHold: Promise<void> | null = null;
+    const resetWrite = gate();
+    const storage: LibraryStorage = {
+      journal: async (key, deltas, epoch) => {
+        if (putHold) await putHold;
+        journal.set(key, { key, deltas, epoch });
+      },
+      modify: async (fn) => {
+        if (hold) await hold;
+        const entries = [...journal.values()];
+        const next = fn(structuredClone(stored), entries);
+        if (!next) return { lib: stored, folded: [] };
+        stored = next;
+        for (const e of entries) journal.delete(e.key);
+        return { lib: next, folded: entries.map((e) => e.key) };
+      },
+      reset: async (lib) => {
+        stored = lib;
+        journal.clear();
+        await resetWrite.ready;
+      },
+    };
+    const a = new LibrarySync(storage, () => undefined);
+    await a.load();
+    const fold = gate();
+    const put = gate();
+    hold = fold.ready;
+    putHold = put.ready;
+    // A save is under way (its put not done yet) when this tab Resets; it then asks for a fold.
+    a.update((l) => ({ ...l, pages: [p("before")] }));
+    await tick();
+    const reset = a.replace(emptyLibrary());
+    put.open();
+    await tick();
+    // The other tab's Reset and its save land next.
+    const theirs: Library = { ...emptyLibrary(), webStudy: { schema: 1, resetId: "theirs" } };
+    stored = theirs;
+    const d = diffLibrary(theirs, { ...theirs, pages: [p("after their reset")] })!;
+    journal.set("other:0000000000", { key: "other:0000000000", deltas: [d], epoch: "theirs" });
+    resetWrite.open();
+    await reset;
+    fold.open();
+    await a.settle();
+    expect(stored.webStudy?.resetId).toBe("theirs");
+    expect(stored.pages.map((x) => x.id)).toEqual(["after their reset"]);
+  });
+});

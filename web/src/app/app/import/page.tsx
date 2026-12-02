@@ -153,36 +153,40 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
   const [showAll, setShowAll] = useState(false);
 
   const [notesMsg, setNotesMsg] = useState("");
-  // Files chosen before a Reset (here or in another tab) are not added after it (spec 21).
   const { onReset } = useLibrary();
-  const resets = useRef(0);
-  useEffect(() => onReset(() => void resets.current++), [onReset]);
   const addFiles = async (all: File[]) => {
-    const chosenAt = resets.current;
-    // apple-notes.json from scripts/export-notes.mjs is read here, not by the file importer.
-    const json = all.filter((f) => /\.json$/i.test(f.name) || f.type === "application/json");
-    const files = all.filter((f) => !json.includes(f));
-    for (const f of json) {
-      let data: unknown = null;
-      try {
-        data = JSON.parse(await f.text());
-      } catch {
-        /* not JSON */
+    // Files chosen before a Reset (here or in another tab) are not added after it, even when this
+    // screen has closed while they were read (spec 21).
+    const chosen = { reset: false };
+    const off = onReset(() => void (chosen.reset = true));
+    try {
+      // apple-notes.json from scripts/export-notes.mjs is read here, not by the file importer.
+      const json = all.filter((f) => /\.json$/i.test(f.name) || f.type === "application/json");
+      const files = all.filter((f) => !json.includes(f));
+      for (const f of json) {
+        let data: unknown = null;
+        try {
+          data = JSON.parse(await f.text());
+        } catch {
+          /* not JSON */
+        }
+        if (chosen.reset) return;
+        if (!isNotesExport(data)) {
+          setNotesMsg(`${f.name} is not an Apple Notes export.`);
+          continue;
+        }
+        let text = "";
+        update((l) => {
+          const r = addNotes(l, data.notes, "notes");
+          text = r.summary;
+          return r.lib;
+        });
+        setNotesMsg(text);
       }
-      if (resets.current !== chosenAt) return;
-      if (!isNotesExport(data)) {
-        setNotesMsg(`${f.name} is not an Apple Notes export.`);
-        continue;
-      }
-      let text = "";
-      update((l) => {
-        const r = addNotes(l, data.notes, "notes");
-        text = r.summary;
-        return r.lib;
-      });
-      setNotesMsg(text);
+      if (files.length && !chosen.reset) await queue.add(files);
+    } finally {
+      off();
     }
-    if (files.length && resets.current === chosenAt) await queue.add(files);
   };
 
   const { finished, pages, attention, failed, duplicates } = counts;

@@ -17,10 +17,9 @@ export type JournalEntry = { key: string; deltas: LibraryDelta[]; epoch?: string
 export type LibraryStorage = {
   /**
    * One transaction: `fn` gets the stored library and every journal entry (oldest first); what it
-   * returns is written and those entries are deleted. Returning null writes nothing. `skipLibrary`:
-   * the stored library is not needed (a Reset not yet written replaces it), so it is not read.
+   * returns is written and those entries are deleted. Returning null writes nothing.
    */
-  modify(fn: (raw: unknown, journal: JournalEntry[]) => Library | null, opts?: { skipLibrary?: boolean }): Promise<{ lib: Library; folded: string[] }>;
+  modify(fn: (raw: unknown, journal: JournalEntry[]) => Library | null): Promise<{ lib: Library; folded: string[] }>;
   /** A blind put of one change under its own key. */
   journal(key: string, deltas: LibraryDelta[], epoch?: string): Promise<void>;
   /**
@@ -234,19 +233,19 @@ export class LibrarySync {
     let present = new Set<string>();
     let foldedElsewhere: Own[] = [];
     let wrote = false;
-    const reset = this.unwritten;
-    const out = await this.storage.modify(
-      (raw, journal) => {
-        present = new Set(journal.map((e) => e.key));
-        foldedElsewhere = [...this.own.values()].filter((e) => e.state === "landed" && !present.has(e.key));
-        // A Reset that has not been written yet is the base, and is written now in any case.
-        let next = build(reset ?? raw, journal);
-        if (!next && reset) next = fold(reset, journal);
-        wrote = next !== null;
-        return next;
-      },
-      { skipLibrary: !!reset },
-    );
+    let reset: Library | null = null;
+    const out = await this.storage.modify((raw, journal) => {
+      // Checked when the transaction runs, not when it was asked for: a Reset written before it has
+      // been cleared by then, so it is not written again over another tab's later Reset.
+      reset = this.unwritten;
+      present = new Set(journal.map((e) => e.key));
+      foldedElsewhere = [...this.own.values()].filter((e) => e.state === "landed" && !present.has(e.key));
+      // A Reset whose write failed is the base, and is written now in any case.
+      let next = build(reset ?? raw, journal);
+      if (!next && reset) next = fold(reset, journal);
+      wrote = next !== null;
+      return next;
+    });
     if (reset && this.unwritten === reset) this.unwritten = null;
     for (const e of foldedElsewhere) e.state = "done";
     for (const k of out.folded) {
