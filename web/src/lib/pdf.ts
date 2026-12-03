@@ -75,12 +75,22 @@ async function readPage(page: PdfJsPage, i: number): Promise<PdfPage> {
     await page.render({ canvasContext: ctx, viewport, canvas }).promise;
     return { index: i, text: "", scan: canvas };
   }
-  // Heading: the largest-font line when it stands out, else the first short line.
+  const { heading, body } = splitHeading(lines);
+  return { index: i, text: body, heading };
+}
+
+/**
+ * Heading: the largest-font line when it stands out, else the first short line. Only that line
+ * leaves the body; a later line with the same words stays.
+ */
+export function splitHeading(lines: { size: number; text: string }[]): { heading?: string; body: string } {
+  const text = lines.map((l) => l.text).join("\n");
   const sizes = lines.map((l) => l.size).sort((a, b) => a - b);
   const median = sizes[Math.floor(sizes.length / 2)] ?? 0;
   const big = lines.filter((l) => l.size >= median * 1.25 && l.text.length < 80).sort((a, b) => b.size - a.size)[0];
   const short = lines.find((l) => l.text.length < 80 && !/[.]$/.test(l.text));
-  const heading = (big ?? short)?.text;
-  const body = heading ? lines.filter((l) => l.text !== heading).map((l) => l.text).join("\n") : text;
-  return { index: i, text: body || text, heading };
+  const line = big ?? short;
+  if (!line) return { body: text };
+  const body = lines.filter((l) => l !== line).map((l) => l.text).join("\n");
+  return { heading: line.text, body: body || text };
 }

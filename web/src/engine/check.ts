@@ -37,6 +37,35 @@ export function quantity(s: string): { n: number; unit: string } | null {
   return Number.isFinite(n) ? { n, unit } : null;
 }
 
+/** Short and long names of the same unit ("12 in" and "12 inches", "10 km" and "10 kilometers", "25%" and "25 percent"). */
+const UNIT_NAMES: Record<string, string> = {
+  "%": "percent", pct: "percent",
+  mi: "mile", km: "kilometer", kilometre: "kilometer", m: "meter", metre: "meter",
+  cm: "centimeter", centimetre: "centimeter", mm: "millimeter", millimetre: "millimeter",
+  in: "inch", ft: "foot", feet: "foot", yd: "yard",
+  kg: "kilogram", kilo: "kilogram", g: "gram", gm: "gram", mg: "milligram", lb: "pound", oz: "ounce",
+  l: "liter", litre: "liter", ml: "milliliter", millilitre: "milliliter", gal: "gallon",
+  ms: "millisecond", s: "second", sec: "second", min: "minute", h: "hour", hr: "hour", yr: "year",
+  kb: "kilobyte", mb: "megabyte", gb: "gigabyte", tb: "terabyte",
+};
+
+/** The forms a typed unit can stand for: itself, its singular, and the full name of a short form. */
+function unitForms(unit: string): Set<string> {
+  const u = unit.trim().toLowerCase().replace(/\.$/, "");
+  if (/^(miles?|mi) per (hour|hr|h)$/.test(u) || u === "mph") return new Set(["mph"]);
+  if (/^(kilomet(er|re)s?|km) per (hour|hr|h)$/.test(u) || u === "kph" || u === "kmh") return new Set(["kph"]);
+  const w = u.split(/\s+/)[0];
+  const forms = [w];
+  if (/[^s]s$/.test(w)) forms.push(w.slice(0, -1));
+  if (/(s|x|z|ch|sh)es$/.test(w)) forms.push(w.slice(0, -2));
+  return new Set(forms.flatMap((f) => (UNIT_NAMES[f] ? [f, UNIT_NAMES[f]] : [f])));
+}
+
+const sameUnit = (a: string, b: string) => {
+  const fa = unitForms(a);
+  return [...unitForms(b)].some((f) => fa.has(f));
+};
+
 /** Typed numbers for a quantity: within 2% is right, within 10% is close. A different unit is wrong. */
 function checkQuantity(input: string, target: { n: number; unit: string }): Verdict | null {
   const m = input.trim().match(QUANTITY);
@@ -44,7 +73,7 @@ function checkQuantity(input: string, target: { n: number; unit: string }): Verd
   const n = parseFloat(m[1].replace(/,/g, "")) * (MAGNITUDE[(m[2] ?? "").toLowerCase()] ?? 1);
   if (!Number.isFinite(n)) return null;
   const unit = (m[3] ?? "").trim().toLowerCase();
-  if (unit && target.unit && unit.split(/\s+/)[0].replace(/s$/, "") !== target.unit.split(/\s+/)[0].replace(/s$/, "")) return "wrong";
+  if (unit && target.unit && !sameUnit(unit, target.unit)) return "wrong";
   const off = target.n === 0 ? Math.abs(n) : Math.abs(n - target.n) / Math.abs(target.n);
   return off <= 0.02 ? "correct" : off <= 0.1 ? "close" : "wrong";
 }
@@ -54,7 +83,9 @@ export function checkTyped(input: string, accepted: string | string[]): Verdict 
   if (!user && !input.trim()) return "wrong";
   let best: Verdict = "wrong";
   for (const a of Array.isArray(accepted) ? accepted : [accepted]) {
-    if (isCode(a)) {
+    // A number with a unit is a quantity even with a "%" in it ("25%"), not code.
+    const q = quantity(a);
+    if (!q && isCode(a)) {
       const u = typedCodeTokens(input);
       const t = typedCodeTokens(a);
       if (!u.length || u.length !== t.length) continue;
@@ -63,7 +94,6 @@ export function checkTyped(input: string, accepted: string | string[]): Verdict 
       if (t.length === 1 && u[0].toLowerCase() === t[0].toLowerCase()) best = "close";
       continue;
     }
-    const q = quantity(a);
     const qv = q ? checkQuantity(input, q) : null;
     if (qv === "correct") return "correct";
     if (qv) {
@@ -73,8 +103,10 @@ export function checkTyped(input: string, accepted: string | string[]): Verdict 
     const target = normalizeAnswer(a);
     if (!target || !user) continue;
     if (user === target) return "correct";
-    const tol = Math.max(1, Math.floor(target.length * 0.15));
-    if (levenshtein(user, target) <= tol) best = "close";
+    // A typo is forgiven from 4 characters up. A shorter answer must be exact: one changed letter
+    // turns "DNA" into "RNA".
+    const tol = target.length < 4 ? 0 : Math.max(1, Math.floor(target.length * 0.15));
+    if (tol && levenshtein(user, target) <= tol) best = "close";
   }
   return best;
 }
