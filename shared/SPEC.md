@@ -666,3 +666,12 @@ Step 2 of the plan in section 18, built by Claude (2026-12-02). Spencer has hund
 - **Reload**: if the page closes mid-import, Add notes says "Import stopped before it finished." and "<n> of <m> files were done. Choose the files again to finish; ones already added are skipped." with "Dismiss".
 - **Text reader start**: if the OCR reader or its English data cannot load (offline on first use), the files that need it read "Could not load the text reader. Check your connection, then retry." within 90 seconds instead of staying on Reading.
 - **Not in this step**: overlap masks for scrolling screenshots, new near-duplicate rules, ranking off the main thread, bundling the OCR files for offline use (they still load from the CDN and stay cached), sweeping out a picture left behind when the page closes between storing it and saving its page, and clearing stored pictures on Reset (Reset never cleared them; their pages go).
+
+## 22. v16 (web): grading fixes (OVERRIDES 5.3's "close" rule and 19's typed quantities where they conflict)
+
+Found in an outside review (2026-12-03) and confirmed in the code. iOS is not changed.
+
+- **Short typed answers** (`checkTyped`): a typo is forgiven ("close", which counts as correct) only for answers of 4 or more characters after normalizing, within `max(1, floor(len * 0.15))` edits as before. An answer of 1 to 3 characters must match exactly: "x" for "R" or "RNA" for "DNA" is wrong.
+- **Units** (`check.ts`): a typed unit matches the answer's unit by its short form, plural or full name: in/inch/inches, mi/miles, km/kilometers/kilometres, %/percent, lb/lbs/pounds, hr/hrs/hours, mph/miles per hour, and the other common length, mass, volume, time and data units. A different unit is still wrong.
+- **Percentages**: an answer that is a number with a unit or size word is checked as a quantity before the code check, so "25%" takes 24.8% as right and 26% as close instead of needing the exact characters.
+- **PDF headings** (`splitHeading` in `lib/pdf.ts`): only the line picked as a page's heading leaves its text; a later line with the same words stays.
