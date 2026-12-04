@@ -163,7 +163,8 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     const book = bookOf(c);
     const t = squash(c.text);
     if (c.type === "note") {
-      const key = `${book}\u0000${t}\u0000${c.location?.[0] ?? ""}`;
+      // The same note at another location, or on another printed page, is another note.
+      const key = `${book}\u0000${t}\u0000${c.location?.[0] ?? ""}\u0000${c.page ?? ""}`;
       if (!noteKeys.has(key)) {
         noteKeys.add(key);
         notes.push(c);

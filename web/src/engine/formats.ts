@@ -331,7 +331,8 @@ export function readRMarkdown(content: string): FileResult {
     if (lines.length) paras.push({ text: lines.join("\n"), heading: false });
   };
   for (const raw of text.split("\n")) {
-    const fence = raw.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    // A fence is indented at most 3 spaces (CommonMark); "    ```" inside a chunk is code, not its end.
+    const fence = raw.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
     if (chunk) {
       const close = raw.trim();
       if (fence && close.length >= opened.length && [...close].every((c) => c === opened[0])) {

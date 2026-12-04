@@ -46,6 +46,8 @@ type DupPage = {
   kindleLocation?: [number, number];
   /** The file the page came from. */
   sourceName?: string;
+  /** The printed page number. */
+  pageNumber?: number;
   /** The book as its source named it at import (see `bookOf`), kept when Sort renames the group. */
   sourceBook?: string;
 };
@@ -127,6 +129,27 @@ const bucketsOf = (loc: [number, number]) => {
 };
 const overlaps = (a: [number, number], b: [number, number]) => a[0] <= b[1] && b[0] <= a[1];
 const located = (p: DupPage) => (Array.isArray(p.kindleLocation) ? p.kindleLocation : undefined);
+const printed = (p: DupPage) => (typeof p.pageNumber === "number" ? p.pageNumber : undefined);
+/**
+ * Keys a saved book page is found under, `said` being its book, voice and words: anywhere ("said"),
+ * with no location ("u", then "u:-" with no printed page or "u:p:N" with one), and by printed page
+ * ("p:N", or "nopage").
+ */
+const placeKeys = (said: string, p: DupPage): string[] => {
+  const page = printed(p);
+  const out = [said, page === undefined ? `${said}\u0002nopage` : `${said}\u0002p:${page}`];
+  if (!located(p)) out.push(`${said}\u0002u`, page === undefined ? `${said}\u0002u:-` : `${said}\u0002u:p:${page}`);
+  return out;
+};
+/**
+ * Where an incoming page's twin (the same words, nothing saying it is elsewhere) would be found. Located
+ * pages are also compared by overlapping location, below. Two printed pages, or two locations, are two places.
+ */
+const twinKeys = (said: string, p: DupPage): string[] => {
+  const page = printed(p);
+  if (!located(p)) return page === undefined ? [said] : [`${said}\u0002p:${page}`, `${said}\u0002nopage`];
+  return page === undefined ? [`${said}\u0002u`] : [`${said}\u0002u:-`, `${said}\u0002u:p:${page}`];
+};
 
 export type Extension<T> = { id: string; page: T };
 
@@ -151,7 +174,6 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   const keys = new Set<string>();
   const hashed: DupPage[] = [];
   type Spot = { id?: string; t: string; loc: [number, number]; inbox: boolean };
-  // "book|voice|text": that text in that book, wherever it is; with "|-": a page of it with no location.
   const spots = new Map<string, Spot[]>();
   const place = (book: string, q: Spot) => {
     for (const b of bucketsOf(q.loc)) {
@@ -164,10 +186,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   const remember = (p: DupPage, book: string | null, existingPage: boolean) => {
     if (wordCount(p.text) >= 8) keys.add(longKey(p));
     const loc = located(p);
-    if (book) {
-      keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`);
-      if (!loc) keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}\u0002-`);
-    }
+    if (book) for (const k of placeKeys(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`, p)) keys.add(k);
     if (p.imageHash) hashed.push(p);
     if (book && loc) place(`${book}\u0002${voice(p)}`, { id: p.id, t: exact(p.text), loc, inbox: existingPage && !p.projectId && !!p.id && voice(p) === "quote" });
   };
@@ -189,9 +208,9 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     const t = exact(p.text);
     const loc = located(p);
     const said = `${book}\u0002${voice(p)}\u0002${t}`;
-    // The same words at another location are another highlight ("Never give up." on pages 12 and 65);
-    // a page that says nothing about where it is matches the same words anywhere in the book.
-    if (keys.has(loc ? `${said}\u0002-` : said)) {
+    // The same words at another location or on another printed page are another highlight ("Never give
+    // up." on pages 12 and 65); a page that says nothing about where it is matches them anywhere in the book.
+    if (twinKeys(said, p).some((k) => keys.has(k))) {
       duplicates++;
       continue;
     }
@@ -206,7 +225,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
       const host = voice(p) === "quote" ? near.find((q) => q.inbox && q.t.length < t.length && holdsWords(t, q.t)) : undefined;
       if (host) {
         extended.push({ id: host.id!, page: p });
-        keys.add(said);
+        for (const k of placeKeys(said, p)) keys.add(k);
         if (wordCount(p.text) >= 8) keys.add(longKey(p));
         host.t = t;
         host.loc = [Math.min(host.loc[0], loc[0]), Math.max(host.loc[1], loc[1])];

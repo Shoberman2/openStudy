@@ -349,6 +349,26 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     expect(dropDuplicates(notes, notes).fresh).toHaveLength(0);
   });
 
+  it("review round 9: in a PDF's clippings (pages, no locations) the same words on two pages are two highlights, and two notes", () => {
+    const book = "Field Guide (Ann Reader)";
+    const hl = (page: number) => entry(book, `- Your Highlight on page ${page} | Added on Monday, 3 June 2024 08:15:02`, "Never give up.");
+    const nt = (page: number) => entry(book, `- Your Note on page ${page} | Added on Monday, 3 June 2024 08:16:02`, "Review this");
+    const file = hl(12) + nt(12) + hl(65) + nt(65);
+    const pages = clippingsToPages(parseKindleClippings(file));
+    expect(pages.map((p) => [p.text, p.pageNumber])).toEqual([
+      ["Never give up.", 12],
+      ["Never give up.", 65],
+      ["Review this", 12],
+      ["Review this", 65],
+    ]);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(4);
+    const lib = commitPages(emptyLibrary(), saved(pages, "a"), { hash: "1" }).lib;
+    expect(lib.pages).toHaveLength(4);
+    // The same file again adds nothing; a third page adds one.
+    expect(commitPages(lib, saved(clippingsToPages(parseKindleClippings(file)), "b"), { hash: "2" }).added).toEqual([]);
+    expect(commitPages(lib, saved(clippingsToPages(parseKindleClippings(file + hl(80))), "c"), { hash: "3" }).added.map((p) => p.pageNumber)).toEqual([80]);
+  });
+
   it("review round 8: a titled note of your own keeps the 8-word rule; a Kindle note without a location is still a book page", () => {
     const lab = (rest: string) => ({ text: `Repeat the control run. ${rest}`, suggestedTitle: "Lab Notes", sourceName: "notes.txt" });
     const short = [{ ...lab(""), text: "Repeat the control run." }];
@@ -521,6 +541,14 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(pages).toHaveLength(2);
     expect(dropDuplicates([], pages).fresh).toHaveLength(2);
     expect(dropDuplicates(pages, readRScript(script.replace(/\n/g, "\r\n")).pages).fresh).toHaveLength(0);
+  });
+
+  it("review round 9: a fence indented four spaces inside a chunk is code, not the chunk's end", () => {
+    const qmd = ["## Template", "", "```python", 'doc = """', "    ```", "    indented line", '"""', "```", "", "# Results", "", "The template renders."].join("\n");
+    const pages = readRMarkdown(qmd).pages;
+    expect(pages.map((p) => p.heading)).toEqual(["Template", "Results"]);
+    expect(pages[0].text).toContain('doc = """\n    ```\n    indented line\n"""');
+    expect(pages[1].text).toContain("The template renders.");
   });
 
   it("review round 8: an R file's page keeps trailing spaces inside a multiline string", () => {
