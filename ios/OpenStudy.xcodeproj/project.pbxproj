@@ -82,6 +82,7 @@
 		9E5A5B6E03602400D3C19A6E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 89056B0B2B4168B3118EB46E /* Assets.xcassets */; };
 		9EF82AF6AD2047E60A900ECB /* V6Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FDE16B43AEAB5776BDA132 /* V6Tests.swift */; };
 		A01A55D9DB28D3CD511A3668 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4348EF172D52E635E76F3EA7 /* Session.swift */; };
+		A0D95195C705890839A7E479 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F5529BA3E44699EDA975A6FF /* PrivacyInfo.xcprivacy */; };
 		A3660F74DA1B71A200E95136 /* Dedupe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E01D1ABD64458DFE97FD47 /* Dedupe.swift */; };
 		A415A819E203625CBF10888B /* LibraryOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = B129FDB91560CB3F7E866E28 /* LibraryOps.swift */; };
 		A5AB41BF05B7C374F1DD6ED8 /* v4-cases.json in Resources */ = {isa = PBXBuildFile; fileRef = 72C2D9BBC4F8B54D0AF658A7 /* v4-cases.json */; };
@@ -252,6 +253,7 @@
 		F18C08816D01FDDC31DA98BD /* ImportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportViews.swift; sourceTree = "<group>"; };
 		F1C2DFE739951FE9B3030792 /* LibraryWriterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryWriterTests.swift; sourceTree = "<group>"; };
 		F1CD1233C6E508631959EC00 /* StoreKitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitTests.swift; sourceTree = "<group>"; };
+		F5529BA3E44699EDA975A6FF /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		FAB2320EA3D39CFE909FC093 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		FFAAB1B34C4C6127808F4B74 /* AIRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIRules.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -284,6 +286,7 @@
 			children = (
 				89056B0B2B4168B3118EB46E /* Assets.xcassets */,
 				E830C47FD2D1DE9765967FD9 /* categories.json */,
+				F5529BA3E44699EDA975A6FF /* PrivacyInfo.xcprivacy */,
 				132E11FDB9E0110E283EAFB7 /* sample-library.json */,
 			);
 			path = Resources;
@@ -612,7 +615,7 @@
 						DevelopmentTeam = "";
 					};
 					9370631493A436ACE5494336 = {
-						DevelopmentTeam = WRLL777P3U;
+						DevelopmentTeam = 772YSVJ4U7;
 						ProvisioningStyle = Automatic;
 					};
 					F72162266F857D1EF9A21B6B = {
@@ -684,6 +687,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9E5A5B6E03602400D3C19A6E /* Assets.xcassets in Resources */,
+				A0D95195C705890839A7E479 /* PrivacyInfo.xcprivacy in Resources */,
 				E34FD024ECE7627472AE9148 /* categories.json in Resources */,
 				7E9B06327D2574A660FCDDFC /* sample-library.json in Resources */,
 			);
@@ -936,7 +940,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = WRLL777P3U;
+				DEVELOPMENT_TEAM = 772YSVJ4U7;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = OpenStudy/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -991,7 +995,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = WRLL777P3U;
+				DEVELOPMENT_TEAM = 772YSVJ4U7;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = OpenStudy/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
