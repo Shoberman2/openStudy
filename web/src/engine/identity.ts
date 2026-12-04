@@ -17,8 +17,9 @@ export function baseTitle(raw: string): string {
   return cut.trim() || raw.trim();
 }
 
+/** "C++" and "C#" name other things than "C": the signs are kept as words before punctuation goes. */
 export function normalizeTitle(raw: string): string {
-  return normalizeLookup(raw.replace(/&/g, " and ")).replace(/^(the|a|an)\s+/, "").trim();
+  return normalizeLookup(raw.replace(/&/g, " and ").replace(/(\p{L})\+\+/gu, "$1pp").replace(/(\p{L})#/gu, "$1sharp")).replace(/^(the|a|an)\s+/, "").trim();
 }
 
 export function similarity(a: string, b: string): number {
@@ -42,6 +43,9 @@ export function titlesMatch(a: string, b: string): boolean {
   const tb = nb.split(" ");
   const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
   if (short.join("").length >= 5 && short.every((t, i) => long[i] === t)) return true;
+  // Different main titles over one subtitle ("C: The Complete Reference", "C++: The Complete Reference") are two books.
+  const fuzzy = (x: string, y: string) => x.length >= 6 && y.length >= 6 && similarity(x, y) >= 0.85;
+  if (ba && bb && ba !== na && bb !== nb && ba !== bb && !fuzzy(ba, bb)) return false;
   for (const [x, y] of [
     [na, nb],
     [ba, bb],

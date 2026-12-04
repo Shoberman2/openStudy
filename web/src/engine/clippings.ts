@@ -172,6 +172,8 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
   const books = new Map<string, BookIndex>();
   const notes: Clipping[] = [];
   const noteKeys = new Set<string>();
+  // Shorter highlights that a longer one made later holds, beyond the one it replaced.
+  const gone = new Set<number>();
   for (const c of clippings) {
     if (c.type === "bookmark" || !c.text || KINDLE_MESSAGE.test(c.text.trim())) continue;
     const book = bookOf(c);
@@ -194,11 +196,23 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
       // Extended (one holds the other) where the locations overlap, or with no locations, on one printed
       // page. With neither, nothing says where it is, so only the exact same text is the same highlight.
       const candidates = c.location ? [...new Set(bucketsOf(c.location).flatMap((b) => idx!.near.get(b) ?? []))] : page !== undefined ? (idx.byPage.get(page) ?? []) : [];
-      i = candidates.find((j) => {
+      const here = candidates.filter((j) => {
         const h = highlights[j];
-        const k = squashed[j];
-        return (holdsWords(k, t) || holdsWords(t, k)) && ((overlaps(h.location, c.location) && pageAgrees(h, c)) || (!h.location && !c.location && page !== undefined && h.page === page));
+        return !gone.has(j) && ((overlaps(h.location, c.location) && pageAgrees(h, c)) || (!h.location && !c.location && page !== undefined && h.page === page));
       });
+      // Already held by a saved highlight; otherwise it may hold several shorter ones (two separate
+      // highlights, then one selection over both): it replaces the first and the others go.
+      i = here.find((j) => holdsWords(squashed[j], t));
+      if (i === undefined) {
+        const held = here.filter((j) => holdsWords(t, squashed[j])).sort((a, b) => a - b);
+        i = held[0];
+        for (const j of held.slice(1)) {
+          gone.add(j);
+          const rest = (idx.exact.get(squashed[j]) ?? []).filter((x) => x !== j);
+          if (rest.length) idx.exact.set(squashed[j], rest);
+          else idx.exact.delete(squashed[j]);
+        }
+      }
     }
     if (i === undefined) {
       i = highlights.push(c) - 1;
@@ -217,7 +231,8 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     if (c.location) for (const b of bucketsOf(c.location)) addTo(idx.near, b, i);
     else if (page !== undefined) addTo(idx.byPage, page, i);
   }
-  // Each note goes after the first highlight of its book whose locations hold it.
+  // Each note goes after the first highlight of its book whose locations hold it, or with no locations
+  // (a PDF), the first highlight on its printed page.
   const after = new Map<number, Clipping[]>();
   const loose: Clipping[] = [];
   for (const n of notes) {
@@ -228,15 +243,19 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
         ? (idx.near.get(Math.floor(at / BUCKET)) ?? [])
             .filter((j) => {
               const loc = highlights[j].location;
-              return !!loc && at >= loc[0] && at <= loc[1] && pageAgrees(highlights[j], n);
+              return !gone.has(j) && !!loc && at >= loc[0] && at <= loc[1] && pageAgrees(highlights[j], n);
             })
             .sort((a, b) => a - b)[0]
-        : undefined;
+        : idx && n.page !== undefined
+          ? (idx.byPage.get(n.page) ?? []).filter((j) => !gone.has(j) && !highlights[j].location).sort((a, b) => a - b)[0]
+          : undefined;
     if (host === undefined) loose.push(n);
     else after.set(host, [...(after.get(host) ?? []), n]);
   }
   const ordered: Clipping[] = [];
-  highlights.forEach((h, i) => ordered.push(h, ...(after.get(i) ?? [])));
+  highlights.forEach((h, i) => {
+    if (!gone.has(i)) ordered.push(h, ...(after.get(i) ?? []));
+  });
   ordered.push(...loose);
   return ordered.map((c, i) => ({
     kind: "note",

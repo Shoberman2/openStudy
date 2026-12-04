@@ -370,10 +370,11 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     const nt = (page: number) => entry(book, `- Your Note on page ${page} | Added on Monday, 3 June 2024 08:16:02`, "Review this");
     const file = hl(12) + nt(12) + hl(65) + nt(65);
     const pages = clippingsToPages(parseKindleClippings(file));
+    // Each note follows the highlight on its own page (review round 12).
     expect(pages.map((p) => [p.text, p.pageNumber])).toEqual([
       ["Never give up.", 12],
-      ["Never give up.", 65],
       ["Review this", 12],
+      ["Never give up.", 65],
       ["Review this", 65],
     ]);
     expect(dropDuplicates([], pages).fresh).toHaveLength(4);
@@ -680,5 +681,29 @@ describe("Kindle and R import: review round 11 (spec 25)", () => {
       ["Fear is the mind-killer.", 13],
       ["Litany.", 13],
     ]);
+  });
+});
+
+describe("Kindle import: review round 12 (spec 25)", () => {
+  const meta = (kind: string, page: number, loc?: string) => `- Your ${kind} on page ${page}${loc ? ` | Location ${loc}` : ""} | Added on Monday, 3 June 2024 08:15:02`;
+  const book = "Dune (Frank Herbert)";
+
+  it("one selection over two earlier highlights keeps only the selection", () => {
+    const file =
+      entry(book, meta("Highlight", 12, "345-348"), "Fear is the mind-killer.") +
+      entry(book, meta("Highlight", 12, "351-355"), "I will face my fear.") +
+      entry(book, meta("Highlight", 12, "345-355"), "Fear is the mind-killer. Fear is the little-death. I will face my fear.");
+    expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(["Fear is the mind-killer. Fear is the little-death. I will face my fear."]);
+  });
+
+  it("a PDF note (no locations) follows the first highlight on its printed page", () => {
+    const file = entry(book, meta("Highlight", 12), "Fear is the mind-killer.") + entry(book, meta("Note", 12), "Litany.") + entry(book, meta("Highlight", 13), "I will face my fear.");
+    expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(["Fear is the mind-killer.", "Litany.", "I will face my fear."]);
+  });
+
+  it("books whose titles differ only by ++ or # are two groups on Sort", () => {
+    const file = entry("C: The Complete Reference (Schildt, Herbert)", meta("Highlight", 3, "10-11"), "Pointers hold addresses.") + entry("C++: The Complete Reference (Schildt, Herbert)", meta("Highlight", 3, "10-11"), "Classes bundle data and code.");
+    const pages = clippingsToPages(parseKindleClippings(file)).map((p, i) => ({ id: `k${i}`, ...p }));
+    expect(groupPages(pages).map((g) => g.title).sort()).toEqual(["C++: The Complete Reference", "C: The Complete Reference"]);
   });
 });

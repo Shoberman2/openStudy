@@ -32,9 +32,15 @@ export function normalizeKey(s?: string): string {
   return (s ?? "").toLowerCase().replace(/[\d\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Title key: like normalizeKey but keeps digits, so "BIO 101" and "BIO 102" stay apart. */
+/** Title key: like normalizeKey but keeps digits, so "BIO 101" and "BIO 102" stay apart, and "C++" and "C#" stay apart from "C". */
 function titleKey(s?: string): string {
-  return (s ?? "").toLowerCase().replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
+  return (s ?? "")
+    .toLowerCase()
+    .replace(/(\p{L})\+\+/gu, "$1pp")
+    .replace(/(\p{L})#/gu, "$1sharp")
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function mostCommon(values: string[]): string | undefined {
