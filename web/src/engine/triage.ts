@@ -111,11 +111,16 @@ export const ideaPage = (key: string) => key.slice(0, key.indexOf(":"));
 
 const web = (lib: Library): WebStudy => lib.webStudy ?? { schema: 1 };
 
+/** Maps keyed by page id read and write own entries only: "constructor" or "__proto__" is an id like any other. */
+const has = (m: object | undefined, k: string) => !!m && Object.prototype.hasOwnProperty.call(m, k);
+const get = <V>(m: Record<string, V> | undefined, k: string): V | undefined => (has(m, k) ? m![k] : undefined);
+const put = <V>(m: Record<string, V>, k: string, v: V) => Object.defineProperty(m, k, { value: v, enumerable: true, writable: true, configurable: true });
+
 /** Star, Skip or clear (Undo) an idea. Never touches a card or its schedule. */
 export function decideIdea(lib: Library, key: string, d: IdeaChoice["d"] | null, now: Date = new Date()): Library {
   const choices = { ...(web(lib).choices ?? {}) };
-  if (d) choices[key] = { d, at: now.toISOString() };
-  else if (key in choices) delete choices[key];
+  if (d) put(choices, key, { d, at: now.toISOString() });
+  else if (has(choices, key)) delete choices[key];
   else return lib;
   return { ...lib, webStudy: { ...web(lib), schema: 1, choices } };
 }
@@ -128,11 +133,11 @@ export function laterPageIds(lib: Library): Set<string> {
 /** Save inbox pages for later. Pages already filed into a set are left alone. */
 export function saveForLater(lib: Library, pageIds: string[], now: Date = new Date()): Library {
   const inbox = new Set(lib.pages.filter((p) => p.projectId === null).map((p) => p.id));
-  const add = pageIds.filter((id) => inbox.has(id) && !web(lib).later?.[id]);
+  const add = pageIds.filter((id) => inbox.has(id) && !has(web(lib).later, id));
   if (!add.length) return lib;
   const hold: LaterHold = { at: now.toISOString() };
   const later = { ...(web(lib).later ?? {}) };
-  for (const id of add) later[id] = hold;
+  for (const id of add) put(later, id, hold);
   return { ...lib, webStudy: { ...web(lib), schema: 1, later } };
 }
 
@@ -143,7 +148,7 @@ export function restoreToInbox(lib: Library, pageIds?: string[]): Library {
   const later = { ...current };
   let changed = false;
   for (const id of keys)
-    if (id in later) {
+    if (has(later, id)) {
       delete later[id];
       changed = true;
     }
@@ -153,26 +158,26 @@ export function restoreToInbox(lib: Library, pageIds?: string[]): Library {
 /** Inbox pages still to sort: unassigned and not saved for later. */
 export function sortablePages(lib: Library) {
   const later = web(lib).later ?? {};
-  return lib.pages.filter((p) => p.projectId === null && !later[p.id]);
+  return lib.pages.filter((p) => p.projectId === null && !has(later, p.id));
 }
 
 /** Saved-for-later pages that are still in the inbox. */
 export function savedPages(lib: Library) {
   const later = web(lib).later ?? {};
-  return lib.pages.filter((p) => p.projectId === null && !!later[p.id]);
+  return lib.pages.filter((p) => p.projectId === null && has(later, p.id));
 }
 
 /** Filed pages a set has not been built from yet (spec 23): its next bites. */
 export function unbuiltPageIds(lib: Library, projectId: string): string[] {
   const waiting = web(lib).unbuilt ?? {};
-  return lib.pages.filter((p) => p.projectId === projectId && waiting[p.id]?.projectId === projectId).map((p) => p.id);
+  return lib.pages.filter((p) => p.projectId === projectId && get(waiting, p.id)?.projectId === projectId).map((p) => p.id);
 }
 
 /** Records the pages a set was filed with but not built from. */
 export function markUnbuilt(lib: Library, projectId: string, pageIds: string[], now: Date = new Date()): Library {
   if (!pageIds.length) return lib;
   const unbuilt = { ...(web(lib).unbuilt ?? {}) };
-  for (const id of pageIds) unbuilt[id] = { projectId, at: now.toISOString() };
+  for (const id of pageIds) put(unbuilt, id, { projectId, at: now.toISOString() });
   return { ...lib, webStudy: { ...web(lib), schema: 1, unbuilt } };
 }
 
@@ -182,7 +187,7 @@ export function markBuilt(lib: Library, pageIds: string[]): Library {
   const unbuilt = { ...current };
   let changed = false;
   for (const id of pageIds)
-    if (id in unbuilt) {
+    if (has(unbuilt, id)) {
       delete unbuilt[id];
       changed = true;
     }
@@ -215,6 +220,17 @@ export function restrictBuild(result: BuildResult, keep: Set<string>, whole: boo
       .filter((l) => l.cards.length || l.pictures?.length),
     quotes: result.quotes.filter((q) => ok(q.pageId)),
   };
+}
+
+/** The pages a build has anything from: cards, pictures or quotes. */
+export function pagesUsed(result: BuildResult): Set<string> {
+  const ids = new Set<string>();
+  for (const l of result.lessons) {
+    for (const c of l.cards) if (c.pageId) ids.add(c.pageId);
+    for (const p of l.pictures ?? []) if (p.pageId) ids.add(p.pageId);
+  }
+  for (const q of result.quotes) if (q.pageId) ids.add(q.pageId);
+  return ids;
 }
 
 /** Reading order for a set's waiting pages: by file and its page order, then printed page number, then time added. */

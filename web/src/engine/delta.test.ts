@@ -79,6 +79,15 @@ describe("diffLibrary / applyDelta (spec 21)", () => {
     ]);
     const c = { ...a, pages: [{ ...a.pages[0], heading: "Mine" }, a.pages[1]] };
     expect(applyDelta(a, diffLibrary(a, c)!).pages[0].heading).toBe("Mine");
+    // Clearing a field on a record called "__proto__", through a stored (cloned) entry.
+    const p = withPages(emptyLibrary(), page("__proto__", undefined, { heading: "Old" }));
+    const { heading: _h, ...bare } = p.pages[0];
+    void _h;
+    const d = structuredClone(diffLibrary(p, { ...p, pages: [bare] })!);
+    expect("heading" in applyDelta(p, d).pages[0]).toBe(false);
+    // A web map entry keyed "__proto__" is an entry.
+    const m = { ...p, webStudy: { schema: 1 as const, later: Object.defineProperty({}, "__proto__", { value: { at: "t" }, enumerable: true, writable: true, configurable: true }) } };
+    expect(Object.keys(applyDelta(p, diffLibrary(p, m)!).webStudy!.later!)).toEqual(["__proto__"]);
   });
 
   it("appends new events and keeps another writer's events after a restore re-sorts them", () => {

@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { withoutSkipped } from "@/engine/salience";
 import { appendPilotEvent } from "@/engine/pilot";
-import { markBuilt, nextBite, readingOrder, restrictBuild, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
+import { markBuilt, nextBite, pagesUsed, readingOrder, restrictBuild, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
 import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { buildLessons } from "@/lib/ai";
 import { buildProject } from "@/engine/classbuilder";
@@ -75,11 +75,17 @@ export default function ProjectPage() {
         const still = new Set(set ? unbuiltPageIds(l, set.id) : []);
         const ok = new Set(ids.filter((id) => still.has(id)));
         if (!set || !ok.size) return l;
+        const whole = ok.size === ids.length;
+        const restricted = restrictBuild(result, ok, whole);
+        // Part of the bite was built elsewhere meanwhile, and the topics for the rest may have gone with
+        // it: only pages that still gave something count as built, and the others wait for the next bite.
+        const done = whole ? [...ok] : [...ok].filter((id) => pagesUsed(restricted).has(id));
+        if (!done.length) return l;
         // Ideas skipped on the shortlist stay out, whichever builder wrote them.
-        const kept = withoutSkipped(restrictBuild(result, ok, ok.size === ids.length), l.webStudy?.choices);
+        const kept = withoutSkipped(restricted, l.webStudy?.choices);
         const hasQuotes = l.lessons.some((x) => x.projectId === set.id && x.kind === "quotes");
-        const next = markBuilt(extendProject(l, set.id, [], kept, hasQuotes || set.focus === "ideas+quotes" ? kept.quotes : []), [...ok]);
-        const props = { pages: ok.size, built: next.lessons.length - l.lessons.length };
+        const next = markBuilt(extendProject(l, set.id, [], kept, hasQuotes || set.focus === "ideas+quotes" ? kept.quotes : []), done);
+        const props = { pages: done.length, built: next.lessons.length - l.lessons.length };
         return appendPilotEvent(logEvent(next, "more_ideas_built", props), "more_ideas_built", props);
       }, since);
     } catch (e) {

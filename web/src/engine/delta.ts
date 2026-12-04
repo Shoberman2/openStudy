@@ -25,6 +25,8 @@ export type CollDelta<T extends Rec> = {
 
 /** A record's own entry in a map keyed by record id ("constructor" is an id like any other). */
 const own = <V>(m: Record<string, V> | undefined, id: string): V | undefined => (m && Object.prototype.hasOwnProperty.call(m, id) ? m[id] : undefined);
+/** Sets an own entry, even for the key "__proto__". */
+const put = <V>(m: Record<string, V>, k: string, v: V) => Object.defineProperty(m, k, { value: v, enumerable: true, writable: true, configurable: true });
 export type LibraryDelta = {
   profile?: Library["profile"];
   stats?: Library["stats"];
@@ -67,7 +69,7 @@ function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined
       const edit = editOf(was, x);
       if (!edit) continue;
       change.push(edit.set);
-      if (edit.unset.length) unset[x.id] = edit.unset;
+      if (edit.unset.length) put(unset, x.id, edit.unset);
     }
   }
   const remove = prev.filter((x) => !after.has(x.id)).map((x) => x.id);
@@ -171,7 +173,7 @@ function diffMap<V>(prev?: Record<string, V>, next?: Record<string, V>): { upser
   const a = prev ?? {};
   const b = next ?? {};
   const upsert: Record<string, V> = {};
-  for (const [k, v] of Object.entries(b)) if (a[k] !== v) upsert[k] = v;
+  for (const [k, v] of Object.entries(b)) if (own(a, k) !== v || !Object.prototype.hasOwnProperty.call(a, k)) put(upsert, k, v);
   const remove = Object.keys(a).filter((k) => !Object.prototype.hasOwnProperty.call(b, k));
   if (!Object.keys(upsert).length && !remove.length) return undefined;
   return { upsert, remove };

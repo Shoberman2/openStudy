@@ -13,6 +13,7 @@ import {
   markUnbuilt,
   nameGroupPages,
   nextBite,
+  pagesUsed,
   restoreToInbox,
   restrictBuild,
   saveForLater,
@@ -327,6 +328,33 @@ describe("skipped ideas stay out of later builds (spec 23)", () => {
     };
     const kept = withoutSkipped(result, { "p1:head(df)": { d: "skip", at: "2026-12-04T10:00:00.000Z" } });
     expect(kept.lessons[0].cards.map((c) => c.concept)).toEqual(["tail(df)"]);
+  });
+});
+
+describe("page ids are only ids (spec 23)", () => {
+  it("a page called 'constructor' or '__proto__' is sorted, saved, restored and waits like any other", () => {
+    let lib = libWith(page("constructor"), page("__proto__"));
+    expect(sortablePages(lib).map((p) => p.id)).toEqual(["constructor", "__proto__"]);
+    lib = saveForLater(lib, ["constructor", "__proto__"]);
+    expect(savedPages(lib).map((p) => p.id)).toEqual(["constructor", "__proto__"]);
+    expect(Object.keys(lib.webStudy!.later!)).toEqual(["constructor", "__proto__"]);
+    lib = restoreToInbox(lib);
+    expect(sortablePages(lib)).toHaveLength(2);
+    let filed = libWith(page("constructor", { projectId: "s" }), page("__proto__", { projectId: "s" }));
+    expect(unbuiltPageIds(filed, "s")).toEqual([]);
+    filed = markUnbuilt(filed, "s", ["__proto__"]);
+    expect(unbuiltPageIds(filed, "s")).toEqual(["__proto__"]);
+    expect(unbuiltPageIds(markBuilt(filed, ["__proto__"]), "s")).toEqual([]);
+  });
+});
+
+describe("what a build came from (spec 23)", () => {
+  it("lists the pages with cards, pictures or quotes in it", () => {
+    const r: BuildResult = {
+      lessons: [{ title: "T", summary: "", cards: [{ pageId: "a", statement: "s", cloze: "c", question: "q", answer: "a", distractors: [], falseStatement: "f" }], pictures: [{ pageId: "b" } as never] }],
+      quotes: [{ pageId: "c", text: "q" }],
+    };
+    expect([...pagesUsed(r)].sort()).toEqual(["a", "b", "c"]);
   });
 });
 

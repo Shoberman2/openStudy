@@ -72,16 +72,21 @@ function addProject(
 /**
  * Fill missing word definitions with smart organize before building, and save them on the pages (spec
  * 10.2). Only words still without a definition in what every tab has stored get one, so a slow answer
- * never puts back an older copy of a page or replaces a definition the learner wrote meanwhile.
+ * never puts back an older copy of a page or replaces a definition the learner wrote meanwhile, and
+ * the build uses the pages as stored after that (a learner's definition wins). `save` returns the
+ * stored library, or null when nothing could be saved (a Reset since the build began, or storage
+ * failing); the build then goes on with the definitions found.
  */
-async function withDefinitions(pages: LibPage[], save: (fn: (l: Library) => Library) => Promise<unknown>): Promise<LibPage[]> {
+async function withDefinitions(pages: LibPage[], save: (fn: (l: Library) => Library) => Promise<Library | null>): Promise<LibPage[]> {
   const { pages: out, count } = await smartDefine(pages);
   if (!count) return pages;
-  await save((l) => {
+  const stored = await save((l) => {
     const r = fillDefinitions(l, out);
     return r.count ? logEvent(r.lib, "word_defined", { source: "smart", count: r.count }) : l;
-  });
-  return out;
+  }).catch(() => null);
+  if (!stored) return out;
+  const byId = new Map(stored.pages.map((p) => [p.id, p]));
+  return out.map((p) => byId.get(p.id) ?? p);
 }
 
 type Filed = { sets: number; pages: number; waiting: number; at: number };
@@ -318,10 +323,15 @@ export default function SortPage() {
     setFiled(null);
   };
 
-  /** A change against what every tab has stored; after a Reset it is dropped (spec 23). */
-  const saveStored = (fn: (l: Library) => Library) => commitChange(fn, resetEpoch()).catch((e) => {
-    if (!(e instanceof Error && e.message === CHANGE_STOPPED)) throw e;
-  });
+  /**
+   * A change against what every tab has stored (spec 23), for work that began at reset id `since`:
+   * dropped (null) if the library was Reset after that.
+   */
+  const saveStored = (since: string | undefined) => (fn: (l: Library) => Library) =>
+    commitChange(fn, since).catch((e): null => {
+      if (e instanceof Error && e.message === CHANGE_STOPPED) return null;
+      throw e;
+    });
 
   /**
    * Files a set's pages (spec 23), as one change against what every tab has stored: only pages still
@@ -376,7 +386,7 @@ export default function SortPage() {
     for (const [i, g] of list.entries()) {
       progress({ i: i + 1, n: list.length, title: g.title.trim() });
       const starter = starterPageIds(g.pageIds, starredIn(g));
-      const ready = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored);
+      const ready = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored(since));
       const match = matchingProject(projects, g.title.trim(), g.author);
       const { result, smart } = await buildLessons(
         { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
@@ -417,7 +427,7 @@ export default function SortPage() {
   const addToExisting = async (g: Group, project: Project) => {
     const since = resetEpoch();
     const starter = starterPageIds(g.pageIds, starredIn(g));
-    const pages = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored);
+    const pages = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored(since));
     const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(pages), lib.profile);
     const r = await fileInto(g, starter, result, { match: project, projectId: project.id }, since, { quotes: [], quotesAsked: true });
     if (r && r !== "stopped") router.push(`/app/p/${project.id}`);
@@ -809,7 +819,7 @@ export default function SortPage() {
           pages={creating.starter.map((id) => byId.get(id)!).filter(Boolean)}
           lib={lib}
           onClose={() => setCreating(null)}
-          onUpdate={saveStored}
+          onUpdate={saveStored(creating.since)}
           onCreate={async (c) => {
             const { g, starter, since } = creating;
             const r = await fileInto(g, starter, c.result, { projectId: c.projectId }, since, { quotes: c.quotes, focus: c.focus, quotesAsked: c.quotesAsked, after: c.after });
@@ -840,7 +850,7 @@ function CreateFlow({
   /** The built set (from the starter bite): the page files it against what is stored. */
   onCreate: (c: { projectId: string; result: BuildResult; quotes: QuoteDraft[]; focus: Project["focus"]; quotesAsked: boolean; after?: (l: Library) => Library }) => void;
   /** A change made against what every tab has stored (spec 23). */
-  onUpdate: (fn: (l: Library) => Library) => Promise<unknown>;
+  onUpdate: (fn: (l: Library) => Library) => Promise<Library | null>;
 }) {
   const [step, setStep] = useState<"focus" | "building" | "quotes">(group.type === "book" ? "focus" : "building");
   const [focus, setFocus] = useState<Project["focus"] | null>(null);
