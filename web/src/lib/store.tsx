@@ -43,6 +43,10 @@ type Ctx = {
   commitImport: (pages: Page[], src?: ImportSource) => Promise<CommitResult>;
   /** Runs synchronously when Reset replaces the library (an import in progress stops). */
   onReset: (cb: () => void) => () => void;
+  /** The reset id now; read it when slow work begins and pass it to `commitChange`. */
+  resetEpoch: () => string | undefined;
+  /** A change against what every tab has stored (spec 23); rejects with CHANGE_STOPPED after a Reset. */
+  commitChange: (fn: Updater, since: string | undefined) => Promise<Library>;
 };
 
 const JOURNAL = "journal:";
@@ -148,6 +152,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const replace = useCallback((l: Library) => void sync.replace(l), [sync]);
   const commitImport = useCallback((pages: Page[], src?: ImportSource) => sync.commitImport(pages, src), [sync]);
   const onReset = useCallback((cb: () => void) => sync.onReset(cb), [sync]);
+  const resetEpoch = useCallback(() => sync.resetEpoch, [sync]);
+  const commitChange = useCallback((fn: Updater, since: string | undefined) => sync.commitChange(fn, since), [sync]);
 
   // Usage data (spec 12.3): one app_open per page load, then events go out 3 seconds after they are
   // logged and when the tab is hidden.
@@ -168,7 +174,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", hidden);
   }, [sync]);
 
-  return <LibraryContext.Provider value={{ lib, ready, update, replace, commitImport, onReset }}>{children}</LibraryContext.Provider>;
+  return <LibraryContext.Provider value={{ lib, ready, update, replace, commitImport, onReset, resetEpoch, commitChange }}>{children}</LibraryContext.Provider>;
 }
 
 export function useLibrary(): Ctx {

@@ -53,10 +53,10 @@ page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 
 // E2E_SHOTS=<dir> saves a screenshot of each key screen, for the design check at 390 and 1440 px.
-const shot = async (name) => {
+const shot = async (name, pg = page) => {
   if (!process.env.E2E_SHOTS) return;
-  await page.waitForTimeout(250);
-  await page.screenshot({ path: `${process.env.E2E_SHOTS}/${WIDTH}-${name}.png`, fullPage: true });
+  await pg.waitForTimeout(250);
+  await pg.screenshot({ path: `${process.env.E2E_SHOTS}/${WIDTH}-${name}.png`, fullPage: true });
 };
 const click = (name) => page.getByRole("button", { name, exact: true }).click();
 const textOf = async () => (await page.locator("body").innerText()).replace(/\s+/g, " ");
@@ -109,6 +109,19 @@ const fixture = (projectId, makeReady = false) => page.evaluate(async ({ project
     db.close();
   }
 }, { projectId, makeReady });
+
+// E2E_ONLY=triage runs just the triage journey, for its screenshots at each width and theme.
+if (process.env.E2E_ONLY === "triage") {
+  try {
+    await triageJourney();
+  } catch (e) {
+    check("triage journey finished without an exception", false, String(e).split("\n")[0]);
+  }
+  await browser.close();
+  const failedOnly = results.filter((r) => !r.ok).length;
+  console.log(`\n${results.length - failedOnly} passed, ${failedOnly} failed`);
+  process.exit(failedOnly ? 1 : 0);
+}
 
 try {
   // 1. Landing.
@@ -410,6 +423,10 @@ try {
   // download. The download holds counts and opaque ids only, and nothing is uploaded.
   await pilotJourney();
 
+  // 8g. Triage (spec 23), in its own browser profile: Star, Skip and Undo on the shortlist, Save for
+  // later, File suggested sets with a starter bite, Inbox clear, Restore, and Find more ideas.
+  await triageJourney();
+
   // 9. Pages that must always load.
   for (const p of ["/app/excerpt", "/app/remember", "/app/plan", "/app/practice", "/app/profile", "/app/settings", "/app/import", "/privacy", "/terms"]) {
     const r = await page.goto(`${BASE}${p}`);
@@ -599,6 +616,142 @@ async function bulkImport() {
     await b.close();
   } finally {
     await bctx.close();
+  }
+}
+
+async function triageJourney() {
+  // E2E_SCHEME=dark checks the triage screens with dark mode chosen in Settings (kept on the device).
+  const scheme = process.env.E2E_SCHEME === "dark" ? "dark" : "light";
+  const tctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
+  if (scheme === "dark") await tctx.addInitScript(() => localStorage.setItem("openstudy.theme", "dark"));
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await tctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const p = await tctx.newPage();
+  p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  p.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const pText = async () => (await p.locator("body").innerText()).replace(/\s+/g, " ");
+  const topics = [
+    ["Binary search", "Binary search checks the middle item of a sorted list and halves the range each step."],
+    ["Merge sort", "Merge sort splits a list in half, sorts each half, and merges the sorted halves."],
+    ["Quicksort", "Quicksort picks a pivot and partitions the list into smaller and larger items."],
+    ["Selection sort", "Selection sort finds the smallest remaining item and moves it to the front on each pass."],
+    ["Insertion sort", "Insertion sort builds a sorted prefix by inserting each new item into its place."],
+    ["Hash tables", "A hash table maps keys to buckets with a hash function for constant time lookups."],
+    ["Breadth-first search", "Breadth-first search explores a graph level by level using a queue."],
+    ["Depth-first search", "Depth-first search follows one path as deep as it can go using a stack."],
+    ["Dijkstra", "Dijkstra's algorithm finds shortest paths in graphs with nonnegative edge weights."],
+    ["Big O notation", "Big O notation describes how running time grows as the input size grows."],
+    ["Recursion", "Recursion solves a problem by calling the same function on a smaller input until a base case."],
+    ["Stacks", "A stack is a last in, first out structure with push and pop operations."],
+    ["Queues", "A queue is a first in, first out structure with enqueue and dequeue operations."],
+    ["Linked lists", "A linked list stores items in nodes where each node points to the next node."],
+    ["Greedy algorithms", "A greedy algorithm picks the locally best choice at each step and never looks back."],
+    ["Dynamic programming", "Dynamic programming solves overlapping subproblems once and stores their answers in a table."],
+  ];
+  const course = topics.map(([t, line]) => `# ${t}\n\n${line}\n${t} appears on the algorithms midterm outline.`).join("\n\n");
+  try {
+    await p.goto(`${BASE}/app`);
+    await p.waitForURL(/\/app\/welcome/);
+    await p.getByRole("button", { name: /^Classes/ }).click();
+    await p.getByRole("button", { name: "Continue", exact: true }).click();
+    await p.getByRole("button", { name: /^10 minutes a day/ }).click();
+    await p.getByRole("button", { name: "Continue", exact: true }).click();
+    await p.getByRole("button", { name: /^Upload files/ }).click();
+    await p.waitForURL(/\/app\/import/);
+    await p.locator('input[type="file"]').setInputFiles([
+      { name: "algorithms-course.md", mimeType: "text/markdown", buffer: Buffer.from(course) },
+      { name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) },
+    ]);
+    await p.getByText(/Added \d+ pages? from 2 files/).first().waitFor({ timeout: 30_000 });
+    await p.getByRole("tab", { name: "Paste text" }).click();
+    await p.getByLabel("Pasted notes").fill("Pick up the dry cleaning and call the dentist about Friday.");
+    await p.getByRole("button", { name: /^Add 1 excerpt/ }).click();
+    await p.goto(`${BASE}/app/sort`);
+    const triage = p.getByTestId("triage");
+    await triage.waitFor({ timeout: 20_000 });
+    const tri = (await triage.innerText()).replace(/\s+/g, " ");
+    check("triage separates sets named by their source from ones that need a look", /2 study sets named by their source/.test(tri) && /1 needs a look/.test(tri), tri.slice(0, 160));
+    await shot(`triage-${scheme}`, p);
+
+    // Star, Skip and Undo.
+    const list = p.getByTestId("shortlist");
+    await list.waitFor({ timeout: 15_000 });
+    const titles = async () => (await list.getByTestId("shortlist-idea").allInnerTexts()).map((t) => t.split("\n")[0].trim());
+    const before = await titles();
+    await list.getByRole("button", { name: `Skip ${before[0]}`, exact: true }).click();
+    await p.getByText(`Skipped ${before[0]}.`).waitFor();
+    const skipped = await titles();
+    check("Skip takes an idea off the shortlist and the next one fills in", !skipped.includes(before[0]) && skipped.length === before.length, skipped.join(" | "));
+    await p.getByRole("button", { name: "Undo", exact: true }).click();
+    await p.waitForFunction((t) => document.querySelector('[data-testid="shortlist"]')?.textContent?.includes(t), before[0]);
+    check("Undo brings the skipped idea back", (await titles()).includes(before[0]));
+    const last = before[before.length - 1];
+    await list.getByRole("button", { name: `Star ${last}`, exact: true }).click();
+    await list.getByRole("button", { name: `Starred: ${last}`, exact: true }).waitFor();
+    check("a starred idea moves to the top", (await titles())[0] === last, (await titles()).join(" | "));
+    await list.getByRole("button", { name: "View source" }).first().click();
+    const sheet = p.getByRole("dialog", { name: "Source page" });
+    await sheet.waitFor();
+    check("View source opens the page the idea came from", (await sheet.innerText()).length > 40);
+    await p.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+
+    // Save the uncertain set for later, then file the sure ones.
+    await triage.getByRole("button", { name: "Save it for later" }).click();
+    await p.getByTestId("saved-for-later").waitFor();
+    check("Save for later moves the set out of the inbox", !(await triage.innerText()).includes("needs a look"));
+    await triage.getByRole("button", { name: "File 2 suggested sets" }).click();
+    const clear = p.getByTestId("inbox-clear");
+    await clear.waitFor({ timeout: 60_000 });
+    const clearText = (await clear.innerText()).replace(/\s+/g, " ");
+    check("filing both sets leaves the inbox clear with the saved page waiting", /Filed 18 pages into 2 study sets/.test(clearText) && /1 page saved for later/.test(clearText), clearText);
+    await shot(`inbox-clear-${scheme}`, p);
+    await p.goto(`${BASE}/app`);
+    await p.locator('a[href^="/app/p/"]').first().waitFor();
+    check("Home does not count saved pages as pages to sort", !/to sort/.test(await pText()));
+    await p.goto(`${BASE}/app/sort`);
+    await clear.waitFor({ timeout: 20_000 });
+    check("Inbox clear survives a reload", true);
+    await clear.getByRole("button", { name: "Restore to inbox" }).click();
+    await p.getByTestId("sort-group").first().waitFor({ timeout: 20_000 });
+    check("Restore to inbox brings the saved page back to sort", (await p.getByTestId("sort-group").count()) === 1 && /1 needs a look/.test(await p.getByTestId("triage").innerText()));
+
+    // Find more ideas on the big set.
+    await p.goto(`${BASE}/app`);
+    const setLink = p.locator('a[href^="/app/p/"]').filter({ hasText: /lgorithms/ }).first();
+    await setLink.waitFor();
+    await setLink.click();
+    const more = p.getByTestId("more-ideas");
+    await more.waitFor({ timeout: 15_000 });
+    const moreText = (await more.innerText()).replace(/\s+/g, " ");
+    const topicButtons = p.locator('ul[aria-label="Topics"] > li > button');
+    const topicsBefore = await topicButtons.count();
+    check("a big set starts with 12 pages and keeps the rest for later", /^4 pages not in a topic yet/.test(moreText) && topicsBefore > 0, `${moreText.slice(0, 40)}; ${topicsBefore} topics`);
+    await shot(`more-ideas-${scheme}`, p);
+    await more.getByRole("button", { name: "Find more ideas" }).click();
+    await more.waitFor({ state: "detached", timeout: 30_000 });
+    const topicsAfter = await topicButtons.count();
+    check("Find more ideas builds topics from the waiting pages", topicsAfter > topicsBefore, `${topicsBefore} -> ${topicsAfter}`);
+
+    // A set whose first 12 pages are too thin for a topic still opens with one: its starter bite grows.
+    const notes =
+      "Photosynthesis turns light energy into chemical energy stored in glucose. It takes place in the chloroplasts of plant cells. " +
+      "Chlorophyll absorbs red and blue light and reflects green light. The light reactions split water and release oxygen as a by-product. " +
+      "The Calvin cycle uses carbon dioxide, ATP and NADPH to build sugars. Plants grow faster when light, water and carbon dioxide are plentiful.";
+    const thin = [...Array.from({ length: 12 }, (_, i) => `# Unit ${i + 1}\n\nRead unit ${i + 1}.`), `# Unit 13\n\n${notes}`].join("\n\n");
+    await p.goto(`${BASE}/app/import`);
+    await p.locator('input[type="file"]').setInputFiles({ name: "plant-biology.md", mimeType: "text/markdown", buffer: Buffer.from(thin) });
+    await p.getByText(/Added 13 pages from 1 file/).first().waitFor({ timeout: 30_000 });
+    await p.goto(`${BASE}/app/sort`);
+    const plants = p.getByTestId("sort-group").filter({ hasText: /lant/ }).first();
+    await plants.waitFor({ timeout: 20_000 });
+    await plants.getByRole("button", { name: "Create study set", exact: true }).click();
+    await p.waitForURL(/\/app\/(learn|p)\//, { timeout: 30_000 });
+    check("a set whose first 12 pages are thin still opens with a topic", /\/app\/learn\//.test(p.url()), p.url().replace(BASE, ""));
+  } finally {
+    await tctx.close();
   }
 }
 

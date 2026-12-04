@@ -4,11 +4,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { currentLesson, inboxPages, projectLessons } from "@/engine/library";
+import { currentLesson, projectLessons } from "@/engine/library";
 import { LOOKED_UP_ID, lookedUpFacts } from "@/engine/lookup";
 import { buildPlan } from "@/engine/plan";
 import { buildPractice } from "@/engine/session";
 import { useLibrary } from "@/lib/store";
+import { sortablePages } from "@/engine/triage";
 import { AppHeader, Loading, Page } from "@/components/app/AppChrome";
 import { FeasibilityNotice, PlanRow, itemHref } from "@/components/app/PlanRows";
 
@@ -28,7 +29,7 @@ export default function Home() {
   if (!ready || !lib.profile.onboarded) return <Loading />;
 
   const now = new Date();
-  const inbox = inboxPages(lib).length;
+  const inbox = sortablePages(lib).length;
   const projects = lib.projects.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const plan = projects.length ? buildPlan(lib, now) : null;
   const today = plan?.days[0];

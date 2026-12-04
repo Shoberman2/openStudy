@@ -52,7 +52,7 @@ export const LOOSE_NOTES = "Loose notes";
 export const WORDS_TITLE = "Words";
 export const WORDS_CATEGORY = "Vocabulary";
 export const COURSE_CODE = /\b([A-Z]{2,5})\s?-?(\d{2,4}[A-Z]?)\b/g;
-const FILE_KINDS = new Set<PageKind>(["pdf", "slides", "doc"]);
+export const FILE_KINDS = new Set<PageKind>(["pdf", "slides", "doc"]);
 const LECTURE_NAME = /\b(lecture|lec\s?\d|week\s?\d|slides|syllabus|midterm|final exam|seminar|tutorial|lab\s?\d)\b/i;
 const THREE_HOURS = 3 * 3600 * 1000;
 /** Words that name a session, not the course ("BIO 101 Lecture 5" is titled "BIO 101"). */
@@ -102,6 +102,13 @@ export function cleanNoteTitle(raw: string): { title: string; author?: string } 
   return m ? { title: m[1].trim(), author: m[2].trim() } : { title: t };
 }
 
+/** The author a page names: its own, or the one in its Apple Note's title ("X by Author"), as grouping reads it. */
+export function pageAuthor(p: GroupPage): string | undefined {
+  const own = p.suggestedAuthor?.trim();
+  if (own) return own;
+  return p.noteId ? cleanNoteTitle(p.sourceName || p.heading || "Note").author : undefined;
+}
+
 type G = { titles: string[]; authors: string[]; ids: string[]; course?: boolean; book?: boolean; category?: string; units?: number; type?: ProjectType };
 const SMALL_NOTE_PAGES = 4;
 const ATTACH_COSINE = 0.2;
@@ -129,7 +136,8 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
       continue;
     }
     if (k === "unsorted") add("unsorted", p.id, UNSORTED);
-    else if (k) add("t:" + k, p.id, p.suggestedTitle!.trim(), p.suggestedAuthor);
+    // A renamed Apple Note keeps the author its title named.
+    else if (k) add("t:" + k, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
     else rest.push(p);
   }
 

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { hasBridgeMarker, importNotes, isNotesExport, notesSummary, parseBridgeText, type AppleNote } from "@/engine/applenotes";
-import { inboxPages, logEvent } from "@/engine/library";
+import { logEvent } from "@/engine/library";
 import { parseNotes, stripHtml } from "@/engine/notes";
 import { dropDuplicates } from "@/engine/dedupe";
 import { parseWordList, wordListText } from "@/engine/words";
@@ -17,6 +17,7 @@ import type { FileStatus } from "@/lib/importer";
 import { useImportQueue } from "@/lib/import-queue";
 import { fetchLocalNotes, localNotesOn } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
+import { sortablePages } from "@/engine/triage";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { ProgressBar } from "@/components/ui/basics";
 
@@ -54,7 +55,7 @@ function ImportInner() {
   const [mode, setMode] = useState<Mode>(params.get("mode") === "notes" ? "notes" : "files");
 
   if (!ready) return <Loading />;
-  const inbox = inboxPages(lib).length;
+  const inbox = sortablePages(lib).length;
 
   return (
     <>

@@ -56,14 +56,27 @@ public enum Identity {
         return normalizeLookup(raw.replacingOccurrences(of: "^by\\s+", with: "", options: [.regularExpression, .caseInsensitive]))
     }
 
-    /// "James Clear" vs "Clear, James" vs "J. Clear".
+    /// With one surname shared, the first given names agree (or one is the other's initial, or one has none).
+    static func givenNamesFit(_ na: String, _ nb: String, surname: String) -> Bool {
+        let ga = na.split(separator: " ").map(String.init).filter { $0 != surname }
+        let gb = nb.split(separator: " ").map(String.init).filter { $0 != surname }
+        guard let x = ga.first, let y = gb.first else { return true }
+        return x == y || (x.count == 1 && y.hasPrefix(x)) || (y.count == 1 && x.hasPrefix(y))
+    }
+
+    /// "James Clear" vs "Clear, James" vs "J. Clear"; "Alice Smith" and "Mary Smith" are different people.
     public static func sameAuthor(_ a: String?, _ b: String?) -> Bool {
         let na = normalizeAuthor(a), nb = normalizeAuthor(b)
         guard !na.isEmpty, !nb.isEmpty else { return false }
         if na == nb { return true }
         let ta = na.split(separator: " ").map(String.init).filter { $0.count > 1 }
         let tb = nb.split(separator: " ").map(String.init).filter { $0.count > 1 }
-        if let la = ta.last, tb.contains(la) || (tb.last.map { ta.contains($0) } ?? false) { return true }
+        let shared: String? = {
+            if let la = ta.last, tb.contains(la) { return la }
+            if let lb = tb.last, ta.contains(lb) { return lb }
+            return nil
+        }()
+        if let s = shared, givenNamesFit(na, nb, surname: s) { return true }
         return similarity(na, nb) >= 0.85
     }
 

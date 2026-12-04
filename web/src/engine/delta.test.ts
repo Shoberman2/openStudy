@@ -44,6 +44,52 @@ describe("diffLibrary / applyDelta (spec 21)", () => {
     expect(merged.pages[0].heading).toBe("Renamed");
   });
 
+  it("an edit carries only the fields it changed, so another writer's newer fields stay", () => {
+    const base = withPages(emptyLibrary(), page("p1", undefined, { heading: "Old", suggestedAuthor: "Ann Lee" }));
+    // Tab A filed p1; tab B (stale) renamed it and cleared its author.
+    const stored = { ...base, pages: [{ ...base.pages[0], projectId: "set-1" }] };
+    const { suggestedAuthor: _gone, ...rest } = base.pages[0];
+    void _gone;
+    const tabB = { ...base, pages: [{ ...rest, heading: "New" }] };
+    const d = diffLibrary(base, tabB)!;
+    expect(d.pages!.change).toEqual([{ id: "p1", heading: "New" }]);
+    expect(d.pages!.unset).toEqual({ p1: ["suggestedAuthor"] });
+    const out = applyDelta(stored, d).pages[0];
+    expect(out).toMatchObject({ projectId: "set-1", heading: "New" });
+    expect("suggestedAuthor" in out).toBe(false);
+  });
+
+  it("still applies a whole record left in the journal before edits were field-level, as a whole record", () => {
+    const base = withPages(emptyLibrary(), page("p1", undefined, { heading: "Old", suggestedAuthor: "Ann Lee" }));
+    const { suggestedAuthor: _gone, ...rest } = base.pages[0];
+    void _gone;
+    const old = { pages: { add: [], change: [{ ...rest, heading: "Whole" }], remove: [] } };
+    const out = applyDelta(base, old).pages[0];
+    expect(out).toMatchObject({ id: "p1", heading: "Whole", text: base.pages[0].text });
+    expect("suggestedAuthor" in out).toBe(false);
+  });
+
+  it("a record whose id is a built-in name ('constructor') is a record like any other", () => {
+    const a = withPages(emptyLibrary(), page("constructor"), page("p2"));
+    const b = { ...a, pages: [a.pages[0], { ...a.pages[1], heading: "Edited" }] };
+    const out = applyDelta(a, diffLibrary(a, b)!);
+    expect(out.pages.map((p) => [p.id, p.heading])).toEqual([
+      ["constructor", undefined],
+      ["p2", "Edited"],
+    ]);
+    const c = { ...a, pages: [{ ...a.pages[0], heading: "Mine" }, a.pages[1]] };
+    expect(applyDelta(a, diffLibrary(a, c)!).pages[0].heading).toBe("Mine");
+    // Clearing a field on a record called "__proto__", through a stored (cloned) entry.
+    const p = withPages(emptyLibrary(), page("__proto__", undefined, { heading: "Old" }));
+    const { heading: _h, ...bare } = p.pages[0];
+    void _h;
+    const d = structuredClone(diffLibrary(p, { ...p, pages: [bare] })!);
+    expect("heading" in applyDelta(p, d).pages[0]).toBe(false);
+    // A web map entry keyed "__proto__" is an entry.
+    const m = { ...p, webStudy: { schema: 1 as const, later: Object.defineProperty({}, "__proto__", { value: { at: "t" }, enumerable: true, writable: true, configurable: true }) } };
+    expect(Object.keys(applyDelta(p, diffLibrary(p, m)!).webStudy!.later!)).toEqual(["__proto__"]);
+  });
+
   it("appends new events and keeps another writer's events after a restore re-sorts them", () => {
     const a = logEvent(emptyLibrary(), "app_open", undefined, new Date("2026-12-01T00:00:00Z"));
     const b = logEvent(a, "import", { count: 2 }, new Date("2026-12-02T00:00:00Z"));

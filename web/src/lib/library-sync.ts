@@ -47,7 +47,10 @@ const fold = (raw: unknown, journal: JournalEntry[]): Library => {
  * One of this tab's changes. `inflight`: being put. `landed`: in the journal. `failed`: the put
  * failed, so it is written straight into the library. `done`: in the stored library.
  */
-type Own = JournalEntry & { state: "inflight" | "landed" | "failed" | "done" };
+type Own = JournalEntry & { state: "inflight" | "landed" | "failed" | "done"; put?: Promise<boolean> };
+
+/** Thrown by `commitChange` when the library was Reset (here or in another tab) since the work began. */
+export const CHANGE_STOPPED = "change_stopped";
 
 export class LibrarySync {
   latest: Library = emptyLibrary();
@@ -152,6 +155,7 @@ export class LibrarySync {
     const epoch = this.epoch;
     return this.enqueue(async () => {
       if (gen !== this.generation) throw new Error(IMPORT_STOPPED);
+      await this.putsSettled();
       await this.retryFailed();
       let result: CommitResult | null = null;
       try {
@@ -168,6 +172,41 @@ export class LibrarySync {
         throw e;
       }
       return { ...result!, lib: this.latest };
+    });
+  }
+
+  /** The reset id this tab is on: pass it to `commitChange` when slow work (a build) begins. */
+  get resetEpoch(): string | undefined {
+    return this.epoch;
+  }
+
+  /**
+   * A change that must see what every tab has stored, not this tab's copy (spec 23: filing pages into
+   * sets, Find more ideas). `fn` runs on the stored library inside one storage transaction, so two
+   * tabs filing the same pages cannot both file them; it returns its input to change nothing. Throws
+   * CHANGE_STOPPED when a Reset happened after `since` (the epoch read when the work began).
+   */
+  commitChange(fn: (stored: Library) => Library, since: string | undefined): Promise<Library> {
+    const gen = this.generation;
+    return this.enqueue(async () => {
+      if (gen !== this.generation || since !== this.epoch) throw new Error(CHANGE_STOPPED);
+      // This tab's earlier changes are known to be in the journal, or written first if their put failed,
+      // so a failed put is never replayed over this change afterwards.
+      await this.putsSettled();
+      await this.retryFailed();
+      try {
+        const { lib, present } = await this.transact((raw, journal) => {
+          const base = fold(raw, journal);
+          if (epochOf(base) !== since) throw new Error(CHANGE_STOPPED);
+          const next = fn(base);
+          return next === base && !journal.length ? null : next;
+        });
+        this.adopt(lib, gen, present);
+      } catch (e) {
+        if (e instanceof Error && e.message === CHANGE_STOPPED) void this.refresh();
+        throw e;
+      }
+      return this.latest;
     });
   }
 
@@ -215,6 +254,7 @@ export class LibrarySync {
           return false;
         },
       );
+      entry.put = put;
       void this.enqueue(async () => {
         await put;
         // Any change whose put failed (this one, or an earlier one still waiting) goes in first.
@@ -263,6 +303,11 @@ export class LibrarySync {
       if (e.state !== "done") break;
       this.own.delete(k);
     }
+  }
+
+  /** Waits for this tab's journal puts already sent (they never reject; a failure marks the entry). */
+  private async putsSettled() {
+    await Promise.all([...this.own.values()].map((e) => e.put));
   }
 
   private firstFailed(): string | undefined {

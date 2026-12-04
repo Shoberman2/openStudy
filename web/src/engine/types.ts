@@ -143,6 +143,9 @@ export type IdeaChoice = { d: "star" | "skip"; at: string };
 /** An inbox page put aside with Save for later (spec 23). It stays an ordinary inbox page everywhere else. */
 export type LaterHold = { at: string };
 
+/** A page filed into a set that the set has not been built from yet (spec 23); Find more ideas builds it. */
+export type Unbuilt = { projectId: string; at: string };
+
 /** One pilot recording on this device (spec 23). Written once; stopping and truncation are marker events. */
 export type PilotRun = { startedAt: string };
 
@@ -167,6 +170,8 @@ export type WebStudy = {
   choices?: Record<string, IdeaChoice>;
   /** Inbox pages saved for later, by page id. */
   later?: Record<string, LaterHold>;
+  /** Filed pages waiting for Find more ideas, by page id. */
+  unbuilt?: Record<string, Unbuilt>;
   /** Qualifying answers per finished drill, keyed `<YYYY-MM-DD>|<session>`, kept for the last 60 days. */
   activity?: Record<string, number>;
   /** Pilot recordings, by run id. */
@@ -176,7 +181,7 @@ export type WebStudy = {
 };
 
 /** WebStudy fields that are maps of independent entries, so two tabs can each add entries without losing the other's. */
-export const WEB_MAPS = ["choices", "later", "activity", "pilotRuns", "pilot"] as const;
+export const WEB_MAPS = ["choices", "later", "unbuilt", "activity", "pilotRuns", "pilot"] as const;
 export type WebMapKey = (typeof WEB_MAPS)[number];
 
 export type Library = {

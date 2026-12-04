@@ -123,7 +123,9 @@ export async function POST(req: Request) {
           // Spec 13.2: a wrong answer that matches the right one would mark a correct tap wrong.
           distractors: c.distractors.filter((d) => normalizeAnswer(d) !== normalizeAnswer(c.answer)).slice(0, 3),
         })),
-    }));
+    }))
+      // A lesson whose cards were all invalid has nothing to study: dropped, so it never makes an empty topic.
+      .filter((l) => l.cards.length);
     // Spec 10.9: a quote must be word for word in one of the pages; it cites the page that holds it.
     const quotes = body.wantQuotes
       ? results

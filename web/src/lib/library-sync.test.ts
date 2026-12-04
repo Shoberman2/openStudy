@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyDelta, diffLibrary, type LibraryDelta } from "@/engine/delta";
 import { emptyLibrary, logEvent } from "@/engine/library";
 import type { Library, Page } from "@/engine/types";
-import { LibrarySync, type JournalEntry, type LibraryChannel, type LibraryStorage } from "./library-sync";
+import { CHANGE_STOPPED, LibrarySync, type JournalEntry, type LibraryChannel, type LibraryStorage } from "./library-sync";
 
 // One shared "IndexedDB" (the library record plus journal entries) and one broadcast bus, as tabs see them.
 function world(initial: Library = emptyLibrary()) {
@@ -676,5 +676,101 @@ describe("LibrarySync under held transactions (spec 21)", () => {
     await a.settle();
     expect(stored.webStudy?.resetId).toBe("theirs");
     expect(stored.pages.map((x) => x.id)).toEqual(["after their reset"]);
+  });
+});
+
+describe("commitChange (spec 23)", () => {
+  // Files every page still in the inbox into one set: the second tab to commit finds none left.
+  const file = (setId: string) => (l: Library): Library => {
+    const free = l.pages.filter((p) => p.projectId === null);
+    if (!free.length) return l;
+    return { ...l, pages: l.pages.map((p) => (p.projectId === null ? { ...p, projectId: setId } : p)) };
+  };
+
+  it("two tabs filing the same pages file them once, into the first set", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "Quicksort partitions around a pivot.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    // Both began while the page was free; both commit.
+    const [la, lb] = await Promise.all([a.sync.commitChange(file("A"), a.sync.resetEpoch), b.sync.commitChange(file("B"), b.sync.resetEpoch)]);
+    expect(w.stored().pages.map((p) => p.projectId)).toEqual(["A"]);
+    expect(la.pages[0].projectId).toBe("A");
+    expect(lb.pages[0].projectId).toBe("A");
+  });
+
+  it("keeps this tab's newer change that is not stored yet", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A stack is last in, first out.")] });
+    const a = w.tab();
+    await a.load();
+    a.sync.update((l) => logEvent(l, "paywall_view"));
+    const out = await a.sync.commitChange(file("A"), a.sync.resetEpoch);
+    expect(out.events.map((e) => e.name)).toEqual(["paywall_view"]);
+    await a.sync.settle();
+    expect(w.stored().pages[0].projectId).toBe("A");
+    expect(w.stored().events.map((e) => e.name)).toEqual(["paywall_view"]);
+  });
+
+  it("stops after a Reset in another tab, and writes nothing", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A queue is first in, first out.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    const since = a.sync.resetEpoch;
+    await b.sync.replace(emptyLibrary());
+    await expect(a.sync.commitChange(file("A"), since)).rejects.toThrow(CHANGE_STOPPED);
+    expect(w.stored().pages).toEqual([]);
+  });
+
+  it("an edit whose put fails in the same tick as a filing is written first, and the filing stays", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A deque adds and removes at both ends.")] });
+    const a = w.tab();
+    await a.load();
+    w.failJournalOnce();
+    a.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "Deques" })) }));
+    await a.sync.commitChange(file("A"), a.sync.resetEpoch);
+    await a.sync.settle();
+    expect(w.stored().pages[0]).toMatchObject({ heading: "Deques", projectId: "A" });
+    expect(a.sync.latest.pages[0]).toMatchObject({ heading: "Deques", projectId: "A" });
+  });
+
+  it("a filing queued in the same tick as a discard whose put fails sees the discard first", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A graph is nodes joined by edges.")] });
+    const a = w.tab();
+    await a.load();
+    w.failJournalOnce();
+    a.sync.update((l) => ({ ...l, pages: [] }));
+    const fileAndLog = (l: Library) => (l.pages.some((p) => p.projectId === null) ? logEvent(file("A")(l), "filed") : l);
+    await a.sync.commitChange(fileAndLog, a.sync.resetEpoch);
+    await a.sync.settle();
+    expect(w.stored().pages).toEqual([]);
+    expect(w.stored().events.map((e) => e.name)).toEqual([]);
+  });
+
+  it("a stale tab's edit of a page does not unfile it", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A trie stores strings by their prefixes.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    await a.sync.commitChange(file("A"), a.sync.resetEpoch);
+    // Tab B renames the page before it has re-read.
+    b.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "Tries" })) }));
+    await b.sync.settle();
+    await tick();
+    expect(w.stored().pages[0]).toMatchObject({ heading: "Tries", projectId: "A" });
+  });
+
+  it("stops after a Reset in the same tab", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A heap keeps the smallest item on top.")] });
+    const a = w.tab();
+    await a.load();
+    const since = a.sync.resetEpoch;
+    void a.sync.replace(emptyLibrary());
+    await expect(a.sync.commitChange(file("A"), since)).rejects.toThrow(CHANGE_STOPPED);
+    await a.sync.settle();
+    expect(w.stored().pages).toEqual([]);
   });
 });

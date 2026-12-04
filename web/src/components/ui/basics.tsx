@@ -66,7 +66,8 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
       <button aria-label="Close" className="absolute inset-0 bg-black/40 cursor-default" onClick={onClose} />
       <div className="anim-sheet relative w-full max-w-[560px] max-h-[88dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-paper p-5 pb-8 sm:p-7 border-2 border-line">
-        <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-1.5 text-muted hover:bg-shelf">
+        {/* 44px to tap; the icon stays where it was. */}
+        <button onClick={onClose} aria-label="Close" className="absolute right-[11px] top-[11px] rounded-full p-[11px] text-muted hover:bg-shelf">
           <X size={22} strokeWidth={2.5} />
         </button>
         {children}
