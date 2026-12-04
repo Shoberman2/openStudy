@@ -33,8 +33,8 @@ final class AccountSaver: ObservableObject {
         var savedAt: Date?
         var status: AccountSave.Status?
         var logged: Bool?
-        /// The version a write was sent for and got no answer: it may be this iPhone's copy.
-        var pending: Int?
+        /// The versions writes were sent for without an answer since the last save: any may be this iPhone's copy.
+        var unanswered: [Int]?
     }
     static func key(_ userId: String) -> String { "accountSave.\(userId)" }
     static func state(_ userId: String) -> DeviceState {
@@ -171,19 +171,20 @@ final class AccountSaver: ObservableObject {
             guard let body = AccountSave.body(copy) else { update(userId) { $0.status = .tooLarge }; return }
             let pages = (copy["pages"] as? [Any])?.count ?? 0
             // Noted before sending: if the answer is lost, a relaunch still knows this version may be its own.
-            update(userId) { $0.pending = (at ?? 0) + 1 }
+            let sending = (at ?? 0) + 1
+            update(userId) { s in if !(s.unanswered ?? []).contains(sending) { s.unanswered = (s.unanswered ?? []) + [sending] } }
             switch await AccountController.shared.writeStoredCopy(body, pages: pages, prev: at, userId: userId) {
             case .saved:
                 let version = (at ?? 0) + 1
                 cached = (userId, version, copy)
                 let first = Self.state(userId).logged != true
-                update(userId) { $0.version = version; $0.pending = nil; $0.mine = mine; $0.savedAt = Date(); $0.status = .saved; $0.logged = true }
+                update(userId) { $0.version = version; $0.unanswered = nil; $0.mine = mine; $0.savedAt = Date(); $0.status = .saved; $0.logged = true }
                 // Once per account on this iPhone. The usage history is not in the copy, so this is not a change to save.
                 if first, signedInId == userId { store.library.log("library_saved", ["kind": .string("first")]) }
                 return
             case .conflict:
                 // Another device saved that version: it is not this iPhone's.
-                update(userId) { $0.pending = nil }
+                update(userId) { $0.unanswered?.removeAll { $0 == sending } }
                 continue
             case .signedOut:
                 // The write may have reached the account: the next save writes, whatever this library is.

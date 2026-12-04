@@ -577,16 +577,25 @@ final class Store: ObservableObject {
         guard !bringingIn.contains(userId) else { return }
         bringingIn.insert(userId)
         defer { bringingIn.remove(userId) }
-        // The account's copy is this iPhone's own last save (or the one it sent and got no answer for):
-        // nothing in it to bring in, and bringing it in would undo a Reset or a deletion made since (spec 35).
-        // A copy saved elsewhere since still comes in.
+        // The account's copy is this iPhone's own last save (or one it sent and got no answer for): nothing
+        // in it to bring in, and bringing it in would undo a Reset or a deletion made since (spec 35). A copy
+        // saved elsewhere since still comes in. Brought in only on a clear answer: no answer, or a sign-out
+        // or sign-in meanwhile, and it is checked again when the app comes back.
         let before = resets
         let saved = AccountSaver.state(userId)
-        if saved.version != nil || saved.pending != nil,
-           case .copy(let id, _, let version) = await AccountController.shared.readStoredCopy(versionOnly: true),
-           id == userId, version == saved.version || version == saved.pending, AccountController.shared.isSignedIn(as: userId) {
-            accountSaver.accountReady(userId)
-            return
+        let mine = (saved.version.map { [$0] } ?? []) + (saved.unanswered ?? [])
+        if !mine.isEmpty {
+            switch await AccountController.shared.readStoredCopy(versionOnly: true) {
+            case .copy(let id, _, let version) where id == userId:
+                if mine.contains(version) {
+                    if AccountController.shared.isSignedIn(as: userId) { accountSaver.accountReady(userId) }
+                    return
+                }
+            case .none(let id) where id == userId:
+                break
+            default:
+                return
+            }
         }
         // A Reset, or another sign-in, during that check: nothing comes in now.
         guard resets == before, AccountController.shared.isSignedIn(as: userId) else { return }
