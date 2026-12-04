@@ -6,7 +6,9 @@
 #
 # Needs, once:
 # - The App Store Connect app record for com.openstudy.shelf (neither xcodebuild nor the API can
-#   create it: App Store Connect > Apps > + > New App).
+#   create it: App Store Connect > Apps > + > New App). It exists since 2026-12-04, named
+#   "OpenStudy: Learn Your Notes" on the store ("OpenStudy" was taken); the home screen still says
+#   OpenStudy. TestFlight group "Internal" gets every build.
 # - A way to sign for team 772YSVJ4U7. With ~/.appstoreconnect/config.env (ASC_KEY_ID,
 #   ASC_ISSUER_ID, ASC_KEY_PATH, an Admin or App Manager key) xcodebuild signs with that key;
 #   without it, Xcode must be signed in to an Apple ID on the team (Xcode > Settings > Accounts).
