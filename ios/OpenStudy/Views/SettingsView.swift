@@ -54,13 +54,13 @@ struct SettingsView: View {
                     section("How you like to practice") {
                         chips(OnboardingCopy.practice, selected: lib.profile.practice) { toggle(\.practice, $0) }
                     }
-                    section("Daily goal") {
+                    section("Time each day") {
                         HStack(spacing: 8) {
                             ForEach(OnboardingCopy.dailyGoals, id: \.xp) { g in
                                 Button { store.library.profile.dailyGoalXP = g.xp } label: {
                                     VStack(spacing: 2) {
                                         Text(g.title).font(Typo.rounded(14, .bold))
-                                        Text("\(g.xp) XP").font(Typo.rounded(12, .semibold)).opacity(0.8)
+                                        Text(g.detail.replacingOccurrences(of: " a day", with: "")).font(Typo.rounded(12, .semibold)).opacity(0.8)
                                     }
                                 }
                                 .buttonStyle(TileStyle(state: lib.profile.dailyGoalXP == g.xp ? .selected : .normal, minHeight: 58, alignment: .center))
@@ -109,7 +109,8 @@ struct SettingsView: View {
                             .buttonStyle(.chunky(.custom(fill: Palette.paper, lip: Palette.redSoft, text: Palette.redText)))
                             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.redSoft, lineWidth: 2).padding(.bottom, 4))
                     }
-                    Text("\(lib.stats.xp) XP total, longest streak \(lib.stats.longestStreak) \(lib.stats.longestStreak == 1 ? "day" : "days"), \(lib.stats.freezes) streak \(lib.stats.freezes == 1 ? "freeze" : "freezes")")
+                    let longest = StreakEngine.of(lib).longest
+                    Text("\(lib.stats.xp) XP total, longest streak \(longest) \(longest == 1 ? "day" : "days")")
                         .font(Typo.small).foregroundStyle(Palette.muted)
                 }
                 .padding(20)

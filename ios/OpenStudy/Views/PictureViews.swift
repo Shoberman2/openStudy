@@ -3,15 +3,26 @@ import SwiftUI
 // Source images in lessons (spec 11.1) and the picture exercise (spec 11.2).
 
 /// Small "From your page" thumbnail for a card's source page. Renders nothing without an image.
+/// Told when a source page is opened during a session, with the card it was opened from (spec 27: reading
+/// a page helps every card from it, so typing one of their answers afterwards earns no XP).
+private struct SourceOpenedKey: EnvironmentKey { static let defaultValue: ((String) -> Void)? = nil }
+extension EnvironmentValues {
+    var sourceOpened: ((String) -> Void)? {
+        get { self[SourceOpenedKey.self] }
+        set { self[SourceOpenedKey.self] = newValue }
+    }
+}
+
 struct SourceThumb: View {
     @EnvironmentObject var store: Store
+    @Environment(\.sourceOpened) private var sourceOpened
     let cardId: String
     @State private var viewing: ViewedImage?
 
     var body: some View {
         if let card = store.library.cards.first(where: { $0.id == cardId }), let pid = card.pageId,
            let page = store.library.pages.first(where: { $0.id == pid }), let img = store.image(for: page) {
-            Button { viewing = ViewedImage(image: img) } label: {
+            Button { sourceOpened?(cardId); viewing = ViewedImage(image: img) } label: {
                 HStack(spacing: 10) {
                     Image(uiImage: img).resizable().scaledToFill()
                         .frame(width: 54, height: 72).clipped()
@@ -73,6 +84,7 @@ struct ImageViewer: View {
 /// Picture exercise: the image large, a recall prompt, "Show me", then self grade.
 struct PictureExerciseView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.sourceOpened) private var sourceOpened
     let ex: Exercise
     var onRate: (Grade) -> Void
     @State private var revealed = false
@@ -83,7 +95,7 @@ struct PictureExerciseView: View {
         let img = page.flatMap { store.image(for: $0) }
         VStack(alignment: .leading, spacing: 18) {
             if let img {
-                Button { viewing = ViewedImage(image: img) } label: {
+                Button { sourceOpened?(ex.cardId); viewing = ViewedImage(image: img) } label: {
                     Image(uiImage: img).resizable().scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: 340)
                         .background(Palette.shelf)

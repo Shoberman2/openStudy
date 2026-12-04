@@ -92,9 +92,10 @@ public struct ProfileStats: Equatable {
 public enum ProfileInfo {
     public static func stats(_ lib: Library, now: Date = Date()) -> ProfileStats {
         let first = lib.events.map(\.t).min()
+        let streak = StreakEngine.of(lib, now: now)
         return ProfileStats(xp: lib.stats.xp,
-                            streak: ProgressEngine.displayStreak(lib.stats, now: now),
-                            longestStreak: lib.stats.longestStreak,
+                            streak: streak.current,
+                            longestStreak: streak.longest,
                             projects: lib.projects.filter { !($0.sample ?? false) }.count,
                             cardsLearned: lib.cards.filter { $0.srs.reps >= 1 }.count,
                             sessions: lib.events.filter { $0.name == "session_done" }.count,

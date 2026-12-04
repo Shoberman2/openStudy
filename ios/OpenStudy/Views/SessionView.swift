@@ -90,6 +90,7 @@ struct SessionView: View {
             Button("Keep going", role: .cancel) {}
         } message: { Text("You will lose the XP from this session.") }
         .sheet(item: $sourcePage) { PageDetail(page: $0) }
+        .environment(\.sourceOpened) { sourceOpened(cardId: $0) }
         .onAppear {
             started = Date(); exerciseStarted = Date()
             #if DEBUG
@@ -227,7 +228,17 @@ struct SessionView: View {
     func openSource(_ ex: Exercise) {
         guard let card = store.library.cards.first(where: { $0.id == ex.cardId }), let pid = card.pageId,
               let page = store.library.pages.first(where: { $0.id == pid }) else { return }
+        sourceOpened(cardId: ex.cardId)
         sourcePage = page
+    }
+
+    /// A source page shows the answers of every card of this session from that page, so a later typed
+    /// answer for one of them earns no XP (spec 27).
+    func sourceOpened(cardId: String) {
+        let cards = store.library.cards
+        guard let page = cards.first(where: { $0.id == cardId })?.pageId else { state.markSeen([cardId]); return }
+        let inSession = Set(state.queue.flatMap(\.cardIds))
+        state.markSeen([cardId] + cards.filter { inSession.contains($0.id) && $0.pageId == page }.map(\.id))
     }
 
     #if DEBUG

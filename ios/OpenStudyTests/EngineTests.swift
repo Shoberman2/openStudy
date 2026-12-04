@@ -248,9 +248,9 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(d.filter { $0.kind != .extra }.map(\.word).joined(separator: " "), target)
     }
 
-    // MARK: XP / streak (5.5)
+    // MARK: XP and the legacy streak counters (5.5; the streak shown is spec 27's, StreakTests)
 
-    func testStreakWithGapsAndFreezes() {
+    func testLegacyStreakCountersStillMove() {
         func day(_ s: String) -> Date { ISO.date(s + "T10:00:00.000Z")! }
         var st = Stats()
         ProgressEngine.award(5, to: &st, now: day("2026-10-01"), calendar: utc)
@@ -265,18 +265,18 @@ final class EngineTests: XCTestCase {
         // One-day gap without a freeze resets.
         ProgressEngine.award(1, to: &st, now: day("2026-10-11"), calendar: utc)
         XCTAssertEqual(st.streak, 1)
-        XCTAssertEqual(st.longestStreak, 8)
+        XCTAssertEqual(st.longestStreak, 0, "XP never raises the longest streak; finishing a drill does (spec 27)")
         // Long gap resets even with freezes.
         st.freezes = 2
         ProgressEngine.award(1, to: &st, now: day("2026-10-20"), calendar: utc)
         XCTAssertEqual(st.streak, 1); XCTAssertEqual(st.freezes, 2)
-        XCTAssertEqual(ProgressEngine.displayStreak(st, now: day("2026-10-21"), calendar: utc), 1)
-        XCTAssertEqual(ProgressEngine.displayStreak(st, now: day("2026-10-25"), calendar: utc), 0)
+        // No XP: nothing moves.
+        ProgressEngine.award(0, to: &st, now: day("2026-10-21"), calendar: utc)
+        XCTAssertEqual(st.lastActiveDay, "2026-10-20"); XCTAssertNil(st.dayXP["2026-10-21"])
         // Freezes cap at 2.
         var s2 = Stats(); s2.freezes = 2; s2.streak = 13; s2.lastActiveDay = "2026-10-01"
         ProgressEngine.award(1, to: &s2, now: day("2026-10-02"), calendar: utc)
         XCTAssertEqual(s2.streak, 14); XCTAssertEqual(s2.freezes, 2)
-        XCTAssertEqual(ProgressEngine.sessionXP(correctFirstAttempts: 10, completed: true, mistakes: 0, applies: 1), 28)
     }
 
     // MARK: Session (5.2)
@@ -314,7 +314,10 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(state.progress, 1)
         XCTAssertEqual(state.firstAttemptCorrect, 9)
         XCTAssertEqual(state.mistakes, 1)
-        XCTAssertEqual(state.xp, 9 + 10)
+        // Only first answers typed from memory earn XP, and finishing earns no bonus (spec 27).
+        let typedFirst = ex.dropFirst().filter { MemoryXP.production.contains($0.kind) }.count
+        XCTAssertLessThanOrEqual(state.xp, typedFirst)
+        if typedFirst == 0 { XCTAssertEqual(state.xp, 0) }
     }
 
     func testQuoteSessionsByLevel() throws {

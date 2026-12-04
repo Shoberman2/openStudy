@@ -11,6 +11,7 @@ struct HomeView: View {
                 statsBar
                 if store.inboxCount > 0 { inboxRow }
                 todayPlan
+                streakLine
                 if let (project, lesson) = lib.continueTarget() {
                     continueCard(project, lesson)
                     practiceButton
@@ -32,30 +33,11 @@ struct HomeView: View {
         .alert("Practice", isPresented: $practiceEmpty) { Button("OK", role: .cancel) {} } message: { Text(store.nextReviewText) }
     }
 
-    // MARK: Top stats
+    // MARK: Top bar and the streak (spec 27: no XP counter and no goal ring on Home)
 
     var statsBar: some View {
         let lib = store.library
-        let today = lib.stats.dayXP[DayKey.of(Date())] ?? 0
         return HStack(spacing: 12) {
-            HStack(spacing: 5) {
-                Image(systemName: "flame.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(store.streak > 0 ? Palette.yellow : Palette.line)
-                Text("\(store.streak)").font(Typo.rounded(19, .heavy)).foregroundStyle(Palette.ink).monospacedDigit()
-                    .lineLimit(1).fixedSize()
-            }
-            .accessibilityElement(children: .ignore).accessibilityLabel("\(store.streak) day streak")
-            HStack(spacing: 5) {
-                Image(systemName: "bolt.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.yellow)
-                Text("\(lib.stats.xp) XP").font(Typo.rounded(19, .heavy)).foregroundStyle(Palette.ink).monospacedDigit()
-                    .lineLimit(1).fixedSize()
-            }
-            .accessibilityElement(children: .ignore).accessibilityLabel("\(lib.stats.xp) XP")
-            HStack(spacing: 7) {
-                GoalRing(progress: store.goal, size: 26, lineWidth: 5)
-                Text("\(today)/\(lib.profile.dailyGoalXP)").font(Typo.rounded(15, .bold)).foregroundStyle(Palette.muted).monospacedDigit()
-                    .lineLimit(1).fixedSize()
-            }
-            .accessibilityElement(children: .ignore).accessibilityLabel("Daily goal \(today) of \(lib.profile.dailyGoalXP) XP")
             Spacer()
             Button { store.path.append(.settings) } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.muted)
@@ -69,6 +51,20 @@ struct HomeView: View {
             .accessibilityLabel("Profile")
         }
         .frame(height: 52)
+    }
+
+    /// While there is a streak: how long it is, and whether today still needs a drill or yesterday can be
+    /// repaired for free. The time is read again every minute, so it never shows yesterday's streak.
+    var streakLine: some View {
+        TimelineView(.everyMinute) { context in
+            if let line = store.streak(now: context.date).homeLine {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "flame.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.yellowLip)
+                    Text(line).font(Typo.bodyBold).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     var inboxRow: some View {

@@ -135,48 +135,42 @@ public enum SRSEngine {
     }
 }
 
-// MARK: - XP, streak, goal (spec 5.5)
+// MARK: - XP (spec 5.5; what earns it is spec 27's XP from memory, `MemoryXP`; the streak is `StreakEngine`)
 
 public enum ProgressEngine {
     public static let maxFreezes = 2
 
-    public static func sessionXP(correctFirstAttempts: Int, completed: Bool, mistakes: Int, applies: Int) -> Int {
-        correctFirstAttempts + (completed ? 10 : 0) + (completed && mistakes == 0 ? 5 : 0) + applies * 3
-    }
-
-    /// Adds XP and updates the streak on the first XP of a local day.
+    /// Adds XP from memory earned now. The legacy streak counters (`streak`, `freezes`, `lastActiveDay`)
+    /// still move as before, for backups and older versions of the app, but the longest streak is the kind
+    /// one (`StreakEngine`).
     public static func award(_ xp: Int, to stats: inout Stats, now: Date = Date(), calendar: Calendar = .current) {
         guard xp > 0 else { return }
         let today = DayKey.of(now, calendar: calendar)
-        if stats.lastActiveDay != today {
-            let gap = stats.lastActiveDay.flatMap { DayKey.days(from: $0, to: today, calendar: calendar) }
-            switch gap {
-            case .some(1):
-                stats.streak += 1
-            case .some(2) where stats.freezes > 0:
-                stats.freezes -= 1
-                stats.streak += 1
-            default:
-                stats.streak = 1
-            }
-            if stats.streak > 0 && stats.streak % 7 == 0 { stats.freezes = min(maxFreezes, stats.freezes + 1) }
-            stats.longestStreak = max(stats.longestStreak, stats.streak)
-            stats.lastActiveDay = today
-        }
+        touchLegacyStreak(&stats, today: today)
         stats.xp += xp
         stats.dayXP[today, default: 0] += xp
     }
 
-    /// Streak as it should be displayed today (0 when it has lapsed beyond what a freeze can save).
-    public static func displayStreak(_ stats: Stats, now: Date = Date(), calendar: Calendar = .current) -> Int {
-        guard let last = stats.lastActiveDay, let gap = DayKey.days(from: last, to: DayKey.of(now, calendar: calendar), calendar: calendar) else { return 0 }
-        if gap <= 1 { return stats.streak }
-        if gap == 2 && stats.freezes > 0 { return stats.streak }
-        return 0
-    }
-
-    public static func goalProgress(_ lib: Library, now: Date = Date(), calendar: Calendar = .current) -> Double {
-        let today = DayKey.of(now, calendar: calendar)
-        return min(1, Double(lib.stats.dayXP[today] ?? 0) / Double(max(1, lib.profile.dailyGoalXP)))
+    /// The streak counters older versions show (the web's `touchStreak`). Never raises the longest streak.
+    static func touchLegacyStreak(_ stats: inout Stats, today: String) {
+        guard stats.lastActiveDay != today else { return }
+        let old = stats.streak
+        if let last = stats.lastActiveDay, StreakEngine.isDay(last) {
+            let gap = StreakEngine.diff(last, today)
+            if gap == 1 {
+                stats.streak += 1
+            } else if gap == 2 && stats.freezes > 0 {
+                stats.freezes -= 1
+                stats.streak += 1
+            } else if gap <= 0 {
+                stats.streak = max(1, stats.streak)
+            } else {
+                stats.streak = 1
+            }
+        } else {
+            stats.streak = 1
+        }
+        if stats.streak > 0 && stats.streak % 7 == 0 && stats.streak != old { stats.freezes = min(maxFreezes, stats.freezes + 1) }
+        stats.lastActiveDay = today
     }
 }

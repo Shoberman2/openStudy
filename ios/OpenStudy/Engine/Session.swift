@@ -778,6 +778,10 @@ public struct SessionState {
     public private(set) var bestCombo = 0
     public private(set) var firstAttemptCorrect = 0
     public private(set) var applies = 0
+    /// XP from memory (spec 27): first answers typed right, unhelped.
+    public private(set) var xp = 0
+    /// Cards answered in this session, or whose source page was opened: a later typed answer for one of them was helped.
+    public private(set) var seen: Set<String> = []
     public private(set) var grades: [String: Grade] = [:]
     /// First attempt per exercise, for practice test scoring.
     public private(set) var log: [(cardIds: [String], passed: Bool)] = []
@@ -800,6 +804,8 @@ public struct SessionState {
     public mutating func submit(_ result: CheckResult, seconds: Double = 10, flashGrade: Grade? = nil) -> [String: Grade] {
         guard let ex = current else { return [:] }
         if !ex.isRetry { log.append((ex.cardIds, result.passes)) }
+        xp += MemoryXP.point(ex, result: result, seen: seen)
+        seen.formUnion(ex.cardIds)
         if result.passes {
             correct += 1
             combo += 1
@@ -829,7 +835,7 @@ public struct SessionState {
 
     public mutating func advance() { if index < queue.count { index += 1 } }
 
-    public var xp: Int {
-        ProgressEngine.sessionXP(correctFirstAttempts: firstAttemptCorrect, completed: isFinished, mistakes: mistakes, applies: applies)
-    }
+    /// A source page was opened: it shows the answers of these cards (every card from that page), so a
+    /// later typed answer for one of them earns no XP.
+    public mutating func markSeen(_ cardIds: [String]) { seen.formUnion(cardIds) }
 }

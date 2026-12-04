@@ -30,14 +30,15 @@ struct PaywallRequest: Identifiable, Equatable {
 }
 
 struct SessionSummary: Equatable {
+    /// XP from memory earned in this drill (spec 27).
     var xp: Int
     var accuracy: Double
     var seconds: Int
-    var streak: Int
-    var goalBefore: Double
-    var goalAfter: Double
+    /// The streak with this drill counted.
+    var streak: StreakInfo
+    /// The lesson's level after it (lessons only).
+    var level: Int?
     var isPractice: Bool
-    var perfect: Bool
     var test: TestResult?
     var projectId: String?
 }
@@ -141,8 +142,8 @@ final class Store: ObservableObject {
     // MARK: Derived
 
     var now: Date { Date() }
-    var streak: Int { ProgressEngine.displayStreak(library.stats) }
-    var goal: Double { ProgressEngine.goalProgress(library) }
+    /// The kind streak as of now (spec 27).
+    func streak(now: Date = Date()) -> StreakInfo { StreakEngine.of(library, now: now) }
     var dueCount: Int { library.dueCount() }
     var inboxCount: Int { library.inbox.count }
     var knownAssetIds: Set<String> { Set(library.pages.compactMap(\.assetId)) }
@@ -488,27 +489,36 @@ final class Store: ObservableObject {
 
     func grade(_ grades: [String: Grade]) { library.applyGrades(grades) }
 
+    /// A finished drill (a lesson, a review, a Practice Test or its review of misses): its XP from memory is
+    /// added and today is a streak day, whatever XP it earned (spec 27). One moment is read for all of it,
+    /// so a drill finished at midnight makes one streak day.
     func finish(_ launch: SessionLaunch, state: SessionState, seconds: Int) -> SessionSummary {
-        let before = goal
+        let now = Date()
         var lib = library
         let xp = state.xp
-        ProgressEngine.award(xp, to: &lib.stats)
+        // Keep the longest before XP adds today's day, which can move a free repair (spec 27).
+        StreakEngine.keepLongest(&lib, now: now)
+        ProgressEngine.award(xp, to: &lib.stats, now: now)
         if let lid = launch.lessonId { lib.finishLesson(lid) }
-        var props: [String: JSONValue] = ["accuracy": .number((state.accuracy * 100).rounded() / 100), "seconds": .number(Double(seconds)), "xp": .number(Double(xp))]
+        StreakEngine.recordDay(&lib, now: now)
+        let streak = StreakEngine.of(lib, now: now)
+        var props: [String: JSONValue] = ["accuracy": .number((state.accuracy * 100).rounded() / 100), "seconds": .number(Double(seconds)), "xp": .number(Double(xp)),
+                                          "streak": .number(Double(streak.current))]
         if let lid = launch.lessonId { props["lessonId"] = .string(lid) }
         if let pid = launch.projectId { props["projectId"] = .string(pid) }
-        lib.log("session_done", props)
+        lib.log("session_done", props, now: now)
         var test: TestResult?
         if launch.isTest, let pid = launch.projectId {
             let r = PracticeTest.score(log: state.log, lib: lib, projectId: pid)
             test = r
-            lib.log("test_done", ["projectId": .string(pid), "accuracy": .number((r.accuracy * 100).rounded() / 100), "weakLessons": .string(r.weakLessons.joined(separator: ","))])
+            lib.log("test_done", ["projectId": .string(pid), "accuracy": .number((r.accuracy * 100).rounded() / 100), "weakLessons": .string(r.weakLessons.joined(separator: ","))], now: now)
         } else if launch.lessonId == nil && launch.title == "Practice" {
-            lib.log("review_done", ["count": .number(Double(state.total))])
+            lib.log("review_done", ["count": .number(Double(state.total))], now: now)
         }
         library = lib
-        return SessionSummary(xp: xp, accuracy: test?.accuracy ?? state.accuracy, seconds: seconds, streak: streak, goalBefore: before, goalAfter: goal,
-                              isPractice: launch.lessonId == nil, perfect: state.mistakes == 0, test: test, projectId: launch.projectId)
+        let level = launch.lessonId.flatMap { lid in lib.lessons.first { $0.id == lid }?.level }
+        return SessionSummary(xp: xp, accuracy: test?.accuracy ?? state.accuracy, seconds: seconds, streak: streak, level: level,
+                              isPractice: launch.lessonId == nil, test: test, projectId: launch.projectId)
     }
 
     // MARK: Library file

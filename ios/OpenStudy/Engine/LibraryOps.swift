@@ -185,7 +185,8 @@ public extension Library {
 
     func weekStats(now: Date = Date(), calendar: Calendar = .current) -> WeekStats {
         let keys = (0..<7).reversed().map { DayKey.of(calendar.date(byAdding: .day, value: -$0, to: now)!, calendar: calendar) }
-        let active = keys.map { (stats.dayXP[$0] ?? 0) > 0 }
+        // A day active is a streak day (spec 27): a drill finished that day, whatever XP it earned.
+        let active = keys.map { stats.dayXP[$0] != nil }
         let since = calendar.date(byAdding: .day, value: -7, to: now)!
         let done = events.filter { $0.name == "session_done" && (ISO.date($0.t) ?? .distantPast) >= since }
         let accs = done.compactMap { $0.props?["accuracy"]?.doubleValue }
