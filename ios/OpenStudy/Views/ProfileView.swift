@@ -29,6 +29,7 @@ struct ProfileView: View {
     @State private var confirmDelete = false
     @State private var message: String?
     @State private var busy = false
+    @State private var bringing = false
     @FocusState private var editingName: Bool
 
     var body: some View {
@@ -80,7 +81,7 @@ struct ProfileView: View {
                             if state.billingOn {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(!state.plusForSale
-                                         ? (state.signedIn ? (state.email.map { "Signed in as \($0)" } ?? "Signed in") : "Everything is free. An account is optional.")
+                                         ? (state.signedIn ? (state.email.map { "Signed in as \($0)" } ?? "Signed in") : "Everything is free. Sign in to bring in the library you saved on the web.")
                                          : (state.signedIn ? ProfileInfo.subscriptionLine(state.entitlement) : "Sign in to start your free trial or use your subscription."))
                                         .font(Typo.bodyBold).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                                     if let message { Text(message).font(Typo.small).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
@@ -126,9 +127,9 @@ struct ProfileView: View {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
         } message: {
             Text(state.entitlement.renewsWithApple
-                 ? "This deletes your account. Your library stays on this iPhone. Cancel your subscription in Settings > Apple ID > Subscriptions too."
-                 : state.plusForSale ? "This deletes your account and cancels a web subscription. Your library stays on this iPhone."
-                 : "This deletes your account. Your library stays on this iPhone.")
+                 ? "This deletes your account and the library saved to it. Your library stays on this iPhone. Cancel your subscription in Settings > Apple ID > Subscriptions too."
+                 : state.plusForSale ? "This deletes your account and the library saved to it, and cancels a web subscription. Your library stays on this iPhone."
+                 : "This deletes your account and the library saved to it. Your library stays on this iPhone.")
         }
     }
 
@@ -145,6 +146,8 @@ struct ProfileView: View {
             if state.plusForSale && state.entitlement.source != "comp" {
                 Button("Restore purchases") { Task { await restore() } }.buttonStyle(.chunky(.secondary)).disabled(busy)
             }
+            Button(bringing ? "Bringing in..." : "Bring in from your account") { Task { await bringIn() } }
+                .font(Typo.bodyBold).foregroundStyle(Palette.blue).frame(maxWidth: .infinity, minHeight: 44).disabled(bringing)
             Button("Sign out") { Task { await AccountController.shared.signOut(); message = nil } }
                 .font(Typo.bodyBold).foregroundStyle(Palette.blue).frame(maxWidth: .infinity, minHeight: 44)
             Button("Delete account") { confirmDelete = true }
@@ -172,6 +175,13 @@ struct ProfileView: View {
         case .notForSale: message = AccountController.shared.state.plusForSale ? "Could not reach OpenStudy. Check your connection." : nil
         default: message = "No subscription to restore on this Apple ID."
         }
+    }
+
+    func bringIn() async {
+        bringing = true
+        let line = await store.bringInFromAccount(first: false)
+        bringing = false
+        if let line { message = line }
     }
 
     func deleteAccount() async {

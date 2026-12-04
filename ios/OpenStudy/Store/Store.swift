@@ -525,12 +525,54 @@ final class Store: ObservableObject {
     }
 
     func reset() {
+        resets += 1
         try? FileManager.default.removeItem(at: imagesURL)
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         path = []
         library = Library()
         saveNow()
+    }
+
+    // MARK: The library from the web (spec 31)
+
+    /// Bumped by Reset: a bring-in that began before it writes nothing, so the cleared library stays cleared.
+    private var resets = 0
+    private static func broughtInKey(_ userId: String) -> String { "accountBroughtIn.\(userId)" }
+
+    /// The first time an account signs in on this iPhone, what it saved from the web comes in once.
+    func bringInOnFirstSignIn(userId: String) async {
+        guard !UserDefaults.standard.bool(forKey: Self.broughtInKey(userId)) else { return }
+        // Said only when something came in. Not reached (offline): it tries again at the next launch.
+        if let line = await bringInFromAccount(first: true), line.hasPrefix("Brought in") { toast = line }
+    }
+
+    /// Brings in what the account saved from the web (spec 29): only what this iPhone doesn't have,
+    /// never replacing its own. Returns what to say, or nil when nothing should be said (signed out
+    /// meanwhile, or Reset meanwhile).
+    func bringInFromAccount(first: Bool) async -> String? {
+        let before = resets
+        let read = await AccountController.shared.readAccountCopy()
+        guard before == resets else { return nil }
+        switch read {
+        case .copy(let userId, let copy):
+            var lib = library
+            let added = lib.bringIn(copy)
+            lib.log("library_brought_in", ["kind": .string(first ? "first" : "again"), "pages": .number(Double(added.pages)),
+                                           "projects": .number(Double(added.projects)), "lessons": .number(Double(added.lessons)),
+                                           "count": .number(Double(added.cards))])
+            library = lib
+            saveNow()
+            UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId))
+            return added.line
+        case .none(let userId):
+            UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId))
+            return BroughtIn().line
+        case .signedOut:
+            return nil
+        case .failed:
+            return "Could not reach OpenStudy. Check your connection."
+        }
     }
 
     // MARK: Smart organize

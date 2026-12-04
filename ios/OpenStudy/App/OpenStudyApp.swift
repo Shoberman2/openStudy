@@ -102,6 +102,10 @@ struct RootView: View {
         .onReceive(AccountController.shared.$state.map(\.signedIn).removeDuplicates().dropFirst()) { _ in
             Task { await store.refreshSmartStatus() }
         }
+        // The first sign-in on this iPhone brings in what the account saved from the web (spec 31).
+        .onReceive(AccountController.shared.$state.map { $0.signedIn ? $0.userId : nil }.removeDuplicates()) { id in
+            if let id { Task { await store.bringInOnFirstSignIn(userId: id) } }
+        }
         // openstudy://import-notes: the Apple Notes Shortcut put every note on the clipboard (spec 9.2).
         .onOpenURL { url in
             guard url.scheme == "openstudy", url.host == "import-notes" else { return }
