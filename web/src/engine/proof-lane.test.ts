@@ -93,6 +93,13 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("The census counted 1,490,000 residents. About how many people live in the city?", "1,500,000 people")).toBe(true);
     expect(q("The census counted 1.2m residents ten years ago. How many live there now?", "1,500,000 people")).toBe(false);
     expect(q("Which tax rate applies in the 2nd bracket?", "2%")).toBe(false);
+    // Any piece of the question the grader would accept is the answer shown (review round 11).
+    expect(q("The tolerance was ±5%. What is the lower deviation from target?", "-5%")).toBe(true);
+    expect(q("The change was –5%. What was the change?", "-5%")).toBe(true);
+    expect(q('In R, "head(df)" shows the first six rows. What call previews the data frame?', "head(df)")).toBe(true);
+    expect(q("In R, `head(df)` shows the first six rows. What call previews the data frame?", "head(df)")).toBe(true);
+    expect(q("In R, 'tail(df)' shows the last six rows. What call previews the first rows?", "head(df)")).toBe(false);
+    expect(q("A 25kg bag of feed was used in the trial. What percentage of the chicks gained weight?", "25%")).toBe(false);
     expect(q("The change was minus 25 percent. What was it last year?", "-30%")).toBe(false);
     expect(q("The 3rd lap took 3 minutes. Which lap had 3 meters of rain?", "3 meters")).toBe(true);
     expect(q("Who finished 3rd? How many meters behind?", "3 meters")).toBe(false);
@@ -105,6 +112,12 @@ describe("the proof lane in a review (spec 26)", () => {
     // Code keeps its case, as the grader does: "true" does not show "TRUE".
     expect(q("JavaScript uses true. What case-sensitive constant represents the same logical value in R?", "TRUE")).toBe(false);
     expect(q("In R, TRUE is the logical constant. Which constant is it?", "TRUE")).toBe(true);
+    // A long question is still checked quickly.
+    const long = "The survey of the river basin covered many plots and seasons. ".repeat(12) + "How many plots had 25 percent cover?";
+    const started = performance.now();
+    q(long, "25%");
+    q(long, "head(df)");
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   it("an answer counts toward proof only on the due date the drill read, while it is still the card's (review round 4)", () => {
