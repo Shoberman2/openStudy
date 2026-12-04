@@ -506,7 +506,7 @@ Goal: questions test ideas, not one missing word, and stay short and plain. Righ
 ### 13.2 Smart build (`POST /api/build`)
 - Every card in the schema adds `concept`. The system prompt asks for concept questions only (never "which word is missing"), questions under 15 words, answers under 8 words, plain words a 12 year old knows, 3 wrong answers of the same length and shape as the right one, and `falseStatement` written as a common misunderstanding of the idea. Lesson titles name the concept (1..4 words). The request may carry `project.type`.
 - Server: drops distractors equal to the answer (normalized). Everything else as 3.4 and 10.9.
-- Model access: `ANTHROPIC_API_KEY` (direct), or Vercel AI Gateway when `OPENSTUDY_AI_GATEWAY=1` (Anthropic SDK with `baseURL: "https://ai-gateway.vercel.sh"`, auth `AI_GATEWAY_API_KEY` or the deployment's `VERCEL_OIDC_TOKEN`, model `anthropic/claude-opus-5.5`, no `betas`/`fallbacks`). `/api/health` reports `ai: true` in either case.
+- Model access: `ANTHROPIC_API_KEY` (direct), or Vercel AI Gateway when `OPENSTUDY_AI_GATEWAY=1` (Anthropic SDK with `baseURL: "https://ai-gateway.vercel.sh"`, auth `AI_GATEWAY_API_KEY` or the deployment's OIDC token (spec 40), model `anthropic/claude-opus-5.5`, no `betas`/`fallbacks`). `/api/health` reports `ai: true` in either case.
 
 ### 13.3 Offline concept questions `conceptCards(result)` (both platforms, deterministic)
 Runs on the result of `buildProject` (books, classes, other) before pictures are added, over theme lessons, skipping definition cards (with `term`). For each fact card in order, clean its statement (trim, strip trailing characters from `. ! ? " ” ’ ' ) ] ,`, trim) and try these rules in order; the first rule whose checks all pass gives the question and answer. `answer(X)` = X cut at the first `;` or `, and ` / `, but ` / `, which `, trimmed, trailing commas dropped, first letter upper-cased. Word counts are on whitespace. "Pronoun start" = first word (lowercase) in: it, this, that, these, those, they, he, she, which, who, what.
@@ -870,3 +870,11 @@ Built by Claude (2026-12-04), the ninth step of bringing the iPhone app up to th
 - **Welcome**: the dimmed path behind the welcome copy is the same rail, not tappable.
 - **Removed**: the zigzag path of raised buttons with its Start or Next tag, the lock on a topic, and the Focus tag under a focused topic (the Focus row above the path still names the focused topics).
 - **Measure**: no new events. Locks going away changes which topics a learner can start; `session_start` already logs each lesson's level and set. This step brings the iPhone to the web's path; what it teaches comes once learners use the iPhone build (TestFlight).
+
+## 40. v34 (web): AI on, through Vercel AI Gateway
+
+Built by Claude (2026-12-04). Spencer's choices (card, 2026-12-04): Vercel AI Gateway pays for the model calls, the site's daily stop is $10 (spec 30's default), and each account keeps 40 AI actions a day.
+
+- **Model access**: production sets `OPENSTUDY_AI_GATEWAY=1` and no `ANTHROPIC_API_KEY`. The server calls `anthropic/claude-opus-5.5` through the gateway with the Anthropic SDK. Its credential is an AI Gateway API key when the deployment has one (`AI_GATEWAY_API_KEY`), else the project's OIDC token, which Vercel passes to each function call in the `x-vercel-oidc-token` header; `@vercel/oidc` reads it on every call, since it rotates. (The server read `VERCEL_OIDC_TOKEN`, which Vercel sets only for builds and `vercel env pull`, so a deployment could never reach the gateway.) On a Vercel deployment the switch alone turns AI on, and `/api/health` says `ai: true`. A credential that can't be read fails the action before any model call, so nothing is spent or held as lost, and the app uses its offline engine.
+- **Cost**: the gateway charges Anthropic's list prices ($4 and $20 per million tokens) with no markup, so spec 30's holds, stops and cost figures stay as they are. Gateway calls have no server-side fallbacks.
+- **Measure**: spec 30's decision rule runs from the day AI is switched on.

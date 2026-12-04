@@ -1,18 +1,28 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { getVercelOidcToken } from "@vercel/oidc";
 import { worstCents, type Meter } from "./ai-cost";
 
 export const MODEL = "claude-opus-5-5";
 const GATEWAY_MODEL = "anthropic/claude-opus-5.5";
 
-/** Vercel AI Gateway (spec 13.2): on when OPENSTUDY_AI_GATEWAY=1 and the deployment has a gateway credential. */
-function gatewayToken(): string | undefined {
-  if (process.env.OPENSTUDY_AI_GATEWAY !== "1") return undefined;
-  return process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
+/**
+ * Vercel AI Gateway (spec 13.2, 40): on when OPENSTUDY_AI_GATEWAY=1 and there is a gateway credential: an
+ * AI Gateway API key, or on a Vercel deployment the project's OIDC token, which Vercel passes to each
+ * function call in the `x-vercel-oidc-token` header (locally, `vercel env pull` writes VERCEL_OIDC_TOKEN).
+ */
+function gatewayOn(): boolean {
+  if (process.env.OPENSTUDY_AI_GATEWAY !== "1") return false;
+  return !!process.env.AI_GATEWAY_API_KEY || process.env.VERCEL === "1" || !!process.env.VERCEL_OIDC_TOKEN;
+}
+
+/** The gateway credential for this call. The OIDC token rotates, so it is read on every call, never kept. */
+async function gatewayToken(): Promise<string> {
+  return process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
 }
 
 export function aiEnabled(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY || !!gatewayToken();
+  return !!process.env.ANTHROPIC_API_KEY || gatewayOn();
 }
 
 export function noAi(): Response {
@@ -27,11 +37,11 @@ export function modelParams() {
 }
 
 let client: Anthropic | null = null;
-export function aiClient(): Anthropic {
+export async function aiClient(): Promise<Anthropic> {
   // No automatic retries (spec 30): an attempt whose answer was lost may still be billed, and each
   // action holds the cost of one attempt. A failed call falls back to the offline engine instead.
   // The OIDC token rotates, so a gateway client is made per call; a direct key client is reused.
-  if (!process.env.ANTHROPIC_API_KEY) return new Anthropic({ apiKey: null, authToken: gatewayToken(), baseURL: "https://ai-gateway.vercel.sh", maxRetries: 0 });
+  if (!process.env.ANTHROPIC_API_KEY) return new Anthropic({ apiKey: null, authToken: await gatewayToken(), baseURL: "https://ai-gateway.vercel.sh", maxRetries: 0 });
   if (!client) client = new Anthropic({ maxRetries: 0 });
   return client;
 }
@@ -55,7 +65,8 @@ export function callWorstCents(opts: { system: string; user: string; schema: Rec
  * Returns the parsed JSON object matching `schema`.
  */
 export async function structuredCall<T>(opts: { system: string; user: string; schema: Record<string, unknown>; maxTokens?: number; meter?: Meter }): Promise<T> {
-  const stream = aiClient().beta.messages.stream({
+  // A credential that can't be read fails before any model call, so nothing is billed or held as lost.
+  const stream = (await aiClient()).beta.messages.stream({
     ...modelParams(),
     max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
     output_config: { effort: "low", format: { type: "json_schema", schema: opts.schema } },

@@ -38,8 +38,8 @@ export async function POST(req: Request) {
   const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user: ASK, schema, maxTokens: 16000, images: 1 }));
   if (ai instanceof Response) return ai;
   try {
-    const msg = await aiClient()
-      .beta.messages.stream({
+    const msg = await (await aiClient()).beta.messages
+      .stream({
         ...modelParams(),
         max_tokens: 16000,
         output_config: { effort: "low", format: { type: "json_schema", schema } },
