@@ -81,6 +81,27 @@ describe("Remembered (spec 26)", () => {
     expect(conceptStatus([first, { ...tabA, verdict: "wrong" }, tabB], exposed).recallDays).toEqual(["2026-03-03"]);
   });
 
+  it("an answer in another tab after this drill began, even an early one, takes the credit away (review round 3)", () => {
+    const first = recall("2026-03-03T09:00:00");
+    // Tab A opens at 20:00 on March 9 showing the card due at midnight; tab B reviews it early at 21:00.
+    const began = at("2026-03-09T20:00:00");
+    const early = recall("2026-03-09T21:00:00", { dueAt: at("2026-03-10T00:00:00"), began: at("2026-03-09T20:30:00") });
+    const tabA = recall("2026-03-10T01:00:00", { dueAt: at("2026-03-10T00:00:00"), began });
+    expect(conceptStatus([first, tabA], exposed).recallDays).toEqual(["2026-03-03", "2026-03-10"]);
+    expect(conceptStatus([first, early, tabA], exposed).recallDays).toEqual(["2026-03-03"]);
+    // An answer before tab A began was there to be seen: tab A read the due date it left.
+    expect(conceptStatus([first, { ...early, at: at("2026-03-09T19:00:00") }, tabA], exposed).recallDays).toEqual(["2026-03-03", "2026-03-10"]);
+  });
+
+  it("a chosen answer in another tab reviewed the card, so the old due date earns nothing (review round 3)", () => {
+    const first = recall("2026-03-03T09:00:00");
+    const chosen = recall("2026-03-08T09:00:00", { dueAt: undefined, assisted: true, chosen: true });
+    const tabB = recall("2026-03-09T09:00:00", { dueAt: at("2026-03-08T00:00:00") });
+    expect(conceptStatus([first, chosen, tabB], exposed).recallDays).toEqual(["2026-03-03"]);
+    // A chosen answer is never proof itself.
+    expect(conceptStatus([first, { ...chosen, dueAt: at("2026-03-08T00:00:00") }], exposed).recallDays).toEqual(["2026-03-03"]);
+  });
+
   it("is not backfilled from levels, XP or accuracy: only recorded attempts count", () => {
     expect(conceptStatus([], exposed)).toMatchObject({ stage: null, recallDays: [] });
   });
@@ -176,8 +197,13 @@ describe("recording attempts (spec 26)", () => {
     // A month that does not exist is dropped too, and the rest still loads (review round 2).
     raw.webStudy.exposures.month = { at: exposed.at, day: "2026-13-01" };
     raw.webStudy.proofs.month = { ...a, session: "U", day: "2026-13-01" };
+    // When its drill began and whether it was chosen are kept; a malformed one drops the attempt (review round 3).
+    const kept = { ...a, session: "V", began: at("2026-03-10T08:50:00"), chosen: true as const };
+    raw.webStudy.proofs[proofKey(kept)] = kept;
+    raw.webStudy.proofs.badBegan = { ...a, session: "W", began: "soon" };
+    raw.webStudy.proofs.badChosen = { ...a, session: "X", chosen: false };
     const back = normalizeLibrary(raw);
-    expect(back.webStudy!.proofs).toEqual({ [proofKey(a)]: a });
+    expect(back.webStudy!.proofs).toEqual({ [proofKey(a)]: a, [proofKey(kept)]: kept });
     expect(back.webStudy!.exposures).toEqual({ a: exposed });
     // An id like __proto__ survives being stored and read back.
     const odd = normalizeLibrary(JSON.parse(JSON.stringify(markExposed(lib, ["__proto__"], new Date(exposed.at)))));

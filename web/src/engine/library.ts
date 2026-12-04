@@ -133,6 +133,8 @@ function cleanProof(v: Record<string, unknown>): ProofAttempt | null {
   if (typeof v.assisted !== "boolean") return null;
   if (v.dueAt !== undefined && !isIsoTime(v.dueAt)) return null;
   if (v.variant !== undefined && !str(v.variant)) return null;
+  if (v.began !== undefined && !isIsoTime(v.began)) return null;
+  if (v.chosen !== undefined && v.chosen !== true) return null;
   return {
     card: v.card,
     mode: v.mode,
@@ -141,6 +143,8 @@ function cleanProof(v: Record<string, unknown>): ProofAttempt | null {
     at: v.at as string,
     day: v.day,
     ...(v.dueAt !== undefined ? { dueAt: v.dueAt as string } : {}),
+    ...(v.began !== undefined ? { began: v.began as string } : {}),
+    ...(v.chosen ? { chosen: true as const } : {}),
     assisted: v.assisted,
     verdict: v.verdict,
   };

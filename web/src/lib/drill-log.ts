@@ -155,7 +155,13 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       for (const id of a.ex.cardIds) t.seen.add(id);
       if (!a.first) return;
       t.answered++;
-      if (!PRODUCTION.has(a.ex.type)) return;
+      if (!PRODUCTION.has(a.ex.type)) {
+        // A chosen answer still reviews the card (moves its due date), so it is kept as a review that
+        // proves nothing: another tab's typed answer on the old due date then earns no credit.
+        const chosen = chosenChange(t, a, new Date());
+        if (chosen) update(chosen);
+        return;
+      }
       const proof = proofChange(t, a, assisted, new Date());
       if (proof) update(proof);
       const eligible = a.ex.cardIds.every((id) => t.eligible.get(id) === "new" || t.eligible.get(id) === "due");
@@ -222,7 +228,11 @@ function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((
     let next = l;
     for (const card of cards) {
       const dueAt = t.eligible.get(card) === "new" ? undefined : t.dueAt.get(card);
-      next = recordStudyAttempt(next, { card, mode: "recall", session: t.id, at: now.toISOString(), day: proofDay(now), dueAt, assisted, verdict: a.verdict }, now);
+      next = recordStudyAttempt(
+        next,
+        { card, mode: "recall", session: t.id, at: now.toISOString(), day: proofDay(now), dueAt, began: new Date(t.started).toISOString(), assisted, verdict: a.verdict },
+        now,
+      );
       const seenAt = next.webStudy?.exposures;
       const exposed = seenAt && Object.prototype.hasOwnProperty.call(seenAt, card) ? seenAt[card] : undefined;
       next = appendPilotEvent(
@@ -247,6 +257,24 @@ function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((
   };
 }
 
+/**
+ * A first answer picked from choices (or a self-check) on your own facts: it reviews the card, so it is
+ * kept, marked chosen and helped, never as proof. "apply" never reviews a card, so it leaves nothing.
+ */
+function chosenChange(t: Track, a: AttemptInfo, now: Date): ((l: Library) => Library) | null {
+  if (a.ex.type === "apply") return null;
+  const cards = a.ex.cardIds.filter((id) => t.proofCards.has(id));
+  if (!cards.length) return null;
+  const began = new Date(t.started).toISOString();
+  return (l) => {
+    if (l.webStudy?.resetId !== t.resetId) return l;
+    let next = l;
+    for (const card of cards)
+      next = recordStudyAttempt(next, { card, mode: "recall", session: t.id, at: now.toISOString(), day: proofDay(now), began, assisted: true, chosen: true, verdict: a.verdict }, now);
+    return next;
+  };
+}
+
 /** The cards a source page shows the answers of: the exercise's own, and every card from the same page. */
 export function helpedBySource(pageOf: Map<string, string>, cardIds: string[]): string[] {
   const pages = new Set(cardIds.map((id) => pageOf.get(id)).filter((p): p is string => !!p));
@@ -258,7 +286,8 @@ export function helpedBySource(pageOf: Map<string, string>, cardIds: string[]): 
  * question for the answer "25%", or a number written with commas. Copying it is not recall.
  */
 function gradedFrom(text: string, answer: string): boolean {
-  const words = text.split(/\s+/).filter(Boolean);
+  // Split at dashes, slashes and brackets too: "result—25 percent" shows "25 percent".
+  const words = text.split(/[\s—–/()[\]{}"“”]+/).filter(Boolean);
   const longest = Math.min(words.length, answer.split(/\s+/).filter(Boolean).length + 3);
   for (let n = 1; n <= longest; n++)
     for (let i = 0; i + n <= words.length; i++) {

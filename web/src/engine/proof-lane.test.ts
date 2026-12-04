@@ -45,6 +45,10 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("A label reads (25 percent), so what percentage is printed?", "25%")).toBe(true);
     expect(q("A label reads 30 percent. What percentage is off?", "25%")).toBe(false);
     expect(q("The trip was about 1500 kilometers. How far is it?", "1,500 km")).toBe(true);
+    // Joined to the word before by a dash, a slash or a bracket (review round 3).
+    expect(q("The label reads result—25 percent. What percentage is printed?", "25%")).toBe(true);
+    expect(q("Speed/25 percent of the limit. What share?", "25%")).toBe(true);
+    expect(q("The label reads result—30 percent. What percentage is off?", "25%")).toBe(false);
   });
 
   it("opening a source page helps every card of the drill from that page (review round 2)", () => {

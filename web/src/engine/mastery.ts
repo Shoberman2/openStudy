@@ -86,9 +86,11 @@ export function conceptStatus(attempts: ProofAttempt[], exposure: Exposure | und
     const at = Date.parse(a.at);
     // Answered early (before it was due), or on the date it was first studied (first sight): no credit.
     if (at < due || a.day <= exposure.day) continue;
-    // Each time the card fell due, only the first answer after that counts: a second tab still showing
-    // the old due date answers a card that was already reviewed (and rescheduled) since.
-    if (recalls.some((b) => b !== a && Date.parse(b.at) >= due && Date.parse(b.at) < at)) continue;
+    // The due date this session read was still current: no other session answered the card, typed or
+    // chosen, since this one began (or since the card fell due, if earlier). Otherwise another tab
+    // reviewed it and moved its due date while this one still showed the old one.
+    const since = Math.min(a.began ? Date.parse(a.began) : due, due);
+    if (recalls.some((b) => b.session !== a.session && Date.parse(b.at) >= since && Date.parse(b.at) < at)) continue;
     if (!out.recallDays.includes(a.day)) out.recallDays.push(a.day);
     if (daysBetween(exposure.day, a.day) >= REMEMBER_AFTER_DAYS) late = true;
     if (!out.rememberedOn && out.recallDays.length >= 2 && late) out.rememberedOn = a.day;

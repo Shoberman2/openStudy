@@ -179,6 +179,10 @@ export type ProofAttempt = {
   /** Helped before answering: a hint or example shown, or the card already seen earlier in the session. */
   assisted: boolean;
   verdict: "correct" | "close" | "wrong";
+  /** When the session began, so its due date can be checked against other sessions' answers since. */
+  began?: string;
+  /** A chosen (not typed) answer: it proves nothing, but it reviewed the card (its due date moved). */
+  chosen?: true;
 };
 
 /** Device-only web state (spec 21). Never exported, never sent to iOS. */
