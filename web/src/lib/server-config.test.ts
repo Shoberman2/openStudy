@@ -177,6 +177,36 @@ describe("accounts without payments (spec 24)", () => {
     expect(renewsWithApple({ active: true, status: "active", source: "stripe" })).toBe(false);
   });
 
+  it("a web subscription that still renews keeps Manage subscription, for sale or not", async () => {
+    const { renewsOnWeb } = await import("@/engine/profile");
+    expect(renewsOnWeb({ active: true, status: "active", source: "stripe" })).toBe(true);
+    expect(renewsOnWeb({ active: true, status: "past_due", source: "stripe" })).toBe(true);
+    expect(renewsOnWeb({ active: true, status: "canceled", source: "stripe" })).toBe(false);
+    expect(renewsOnWeb({ active: true, status: "active", source: "apple" })).toBe(false);
+    expect(renewsOnWeb({ active: true, status: "comp", source: "comp" })).toBe(false);
+  });
+
+  it("a Stripe Checkout page takes payment for 30 minutes, not Stripe's default 24 hours", async () => {
+    vi.resetModules();
+    const create = vi.fn(async (params: { expires_at?: number }) => ({ url: `https://checkout.example/s?e=${params.expires_at}` }));
+    vi.doMock("stripe", () => ({
+      default: class {
+        prices = { list: async () => ({ data: [{ id: "price_1" }] }) };
+        checkout = { sessions: { create } };
+      },
+    }));
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_probe");
+    const { checkoutUrl, CHECKOUT_LIFE_S } = await import("./server/stripe");
+    const before = Math.floor(Date.now() / 1000);
+    await checkoutUrl({ userId: "u1", origin: "https://openstudy.example", trial: true });
+    expect(CHECKOUT_LIFE_S).toBe(30 * 60);
+    const at = create.mock.calls[0][0].expires_at!;
+    expect(at - before).toBeGreaterThanOrEqual(CHECKOUT_LIFE_S);
+    expect(at - before).toBeLessThanOrEqual(CHECKOUT_LIFE_S + 2);
+    vi.doUnmock("stripe");
+    vi.unstubAllEnvs();
+  });
+
   it("the homepage offers a trial only when the server would sell Plus", async () => {
     const { paymentsEnabled } = await import("./server/billing");
     vi.stubEnv("OPENSTUDY_PAYMENTS", "1");

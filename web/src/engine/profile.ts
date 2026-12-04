@@ -11,11 +11,17 @@ export type Entitlement = {
   trialEndsAt?: string;
 };
 
+const renews = (e: Entitlement) => e.status === "trialing" || e.status === "active" || e.status === "past_due";
 /**
  * An App Store subscription that still renews (spec 24): deleting the account does not stop Apple's
  * billing, so the delete confirmation says where to cancel it, whether or not Plus is for sale.
  */
-export const renewsWithApple = (e: Entitlement): boolean => e.source === "apple" && (e.status === "trialing" || e.status === "active" || e.status === "past_due");
+export const renewsWithApple = (e: Entitlement): boolean => e.source === "apple" && renews(e);
+/**
+ * A web (Stripe) subscription that still renews (spec 24): it keeps Manage subscription and the billing
+ * portal whether or not Plus is for sale, so it can always be canceled.
+ */
+export const renewsOnWeb = (e: Entitlement): boolean => e.source === "stripe" && renews(e);
 
 export type ProfileStats = {
   xp: number;

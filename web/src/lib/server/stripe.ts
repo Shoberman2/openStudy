@@ -28,6 +28,9 @@ export async function plusPrice(): Promise<string> {
   return price.id;
 }
 
+/** How long a Checkout page takes payment: Stripe's minimum, 30 minutes (spec 24). */
+export const CHECKOUT_LIFE_S = 30 * 60;
+
 export async function checkoutUrl(opts: { userId: string; email?: string; customer?: string | null; origin: string; trial: boolean }): Promise<string> {
   const session = await stripe().checkout.sessions.create({
     mode: "subscription",
@@ -37,6 +40,9 @@ export async function checkoutUrl(opts: { userId: string; email?: string; custom
     subscription_data: { metadata: { user_id: opts.userId }, ...(opts.trial ? { trial_period_days: TRIAL_DAYS } : {}) },
     metadata: { user_id: opts.userId },
     allow_promotion_codes: true,
+    // Stripe's shortest life (30 minutes, not its default 24 hours): once Plus is switched off sale, a
+    // Checkout page already open stops taking payment soon after (spec 24).
+    expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_LIFE_S,
     success_url: `${opts.origin}/app/profile?plus=started`,
     cancel_url: `${opts.origin}/app/plus?canceled=1`,
   });

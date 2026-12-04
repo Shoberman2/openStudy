@@ -104,6 +104,31 @@ describe("routes", () => {
     expect(await (await cfg.GET()).json()).toEqual({ billing: false });
   });
 
+  it("with payments off, selling stops but recording and managing go on (spec 24)", async () => {
+    Object.assign(process.env, {
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "sk",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "pk",
+      STRIPE_SECRET_KEY: "sk_test_x",
+      STRIPE_WEBHOOK_SECRET: "whsec_x",
+    });
+    delete process.env.OPENSTUDY_PAYMENTS;
+    const post = (body = "{}") => new Request("http://x/", { method: "POST", body });
+    const checkout = await import("@/app/api/stripe/checkout/route");
+    const r = await checkout.POST(post());
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ error: "billing_off" });
+    // Each of these gets past the switch (a missing signature or token is refused for that reason instead).
+    const webhook = await import("@/app/api/stripe/webhook/route");
+    expect((await webhook.POST(post())).status).toBe(400);
+    const portal = await import("@/app/api/stripe/portal/route");
+    expect((await portal.POST(post())).status).toBe(401);
+    const tx = await import("@/app/api/apple/transaction/route");
+    expect((await tx.POST(post())).status).toBe(401);
+    const note = await import("@/app/api/apple/notifications/route");
+    expect((await note.POST(post())).status).not.toBe(503);
+  });
+
   it("/api/me: 401 without a token, comp for the owner's email", async () => {
     Object.assign(process.env, {
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",

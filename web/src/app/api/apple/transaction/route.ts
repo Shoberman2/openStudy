@@ -2,12 +2,13 @@
 // verified with Apple's certificates, tied to the signed-in account and stored.
 import { appleRow, PLUS_PRODUCT_ID } from "@/engine/billing";
 import { AppleEnvironmentError, BUNDLE_ID, verifyTransaction } from "@/lib/server/apple";
-import { paymentsEnabled, billingOff, entitlementOf, unauthorized, userFromRequest, userIdBy, writeRow } from "@/lib/server/billing";
+import { billingEnabled, billingOff, entitlementOf, unauthorized, userFromRequest, userIdBy, writeRow } from "@/lib/server/billing";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!paymentsEnabled()) return billingOff();
+  // Recorded while accounts are on, even when Plus is not for sale: a purchase Apple completed is never lost (spec 24).
+  if (!billingEnabled()) return billingOff();
   const user = await userFromRequest(req);
   if (!user) return unauthorized();
   const body = (await req.json().catch(() => null)) as { jws?: string } | null;

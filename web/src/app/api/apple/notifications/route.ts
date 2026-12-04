@@ -2,12 +2,13 @@
 // entitlement current without the app being opened. Set this URL in App Store Connect.
 import { appleRow } from "@/engine/billing";
 import { verifyNotification } from "@/lib/server/apple";
-import { paymentsEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
+import { billingEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!paymentsEnabled()) return billingOff();
+  // Recorded while accounts are on, even when Plus is not for sale: a renewal, cancellation or refund is never lost (spec 24).
+  if (!billingEnabled()) return billingOff();
   const body = (await req.json().catch(() => null)) as { signedPayload?: string } | null;
   if (!body?.signedPayload) return Response.json({ error: "bad_request" }, { status: 400 });
   let decoded;

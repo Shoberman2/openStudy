@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { logEvent } from "@/engine/library";
-import { avatarInitial, profileStats, renewsWithApple, subscriptionLine } from "@/engine/profile";
+import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscriptionLine } from "@/engine/profile";
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
@@ -150,7 +150,7 @@ export default function ProfilePage() {
                         Start free trial
                       </Link>
                     )}
-                    {plus && account.entitlement.active && account.entitlement.source !== "comp" && (
+                    {((plus && account.entitlement.active && account.entitlement.source !== "comp") || renewsOnWeb(account.entitlement)) && (
                       <button className="btn btn-secondary btn-block" disabled={busy} onClick={() => void manage()}>
                         Manage subscription
                       </button>
@@ -165,7 +165,7 @@ export default function ProfilePage() {
                     ) : (
                       <div className="mt-2 rounded-[14px] bg-red-soft p-4">
                         <p className="text-[15px] font-semibold">
-                          {plus ? "This deletes your account and cancels a web subscription." : "This deletes your account."} Your library stays on this device.
+                          {plus || renewsOnWeb(account.entitlement) ? "This deletes your account and cancels a web subscription." : "This deletes your account."} Your library stays on this device.
                           {renewsWithApple(account.entitlement) && " Cancel your App Store subscription in your iPhone's Settings too."}
                         </p>
                         <div className="mt-3 flex gap-2">
