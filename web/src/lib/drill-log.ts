@@ -9,7 +9,7 @@ import { isCode, typedCodeTokens } from "@/engine/code";
 import { daysBetween, markExposed, proofDay, provable, recordStudyAttempt } from "@/engine/mastery";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
 import { isDue } from "@/engine/srs";
-import { checkTyped } from "@/engine/check";
+import { checkTyped, quantity } from "@/engine/check";
 import { containsTerm, normalizeAnswer } from "@/engine/text";
 import type { Card, Library } from "@/engine/types";
 import { newId } from "@/engine/util";
@@ -296,22 +296,25 @@ export function helpedBySource(pageOf: Map<string, string>, cardIds: string[]): 
  * question for the answer "25%", or a number written with commas. Copying it is not recall.
  */
 function gradedFrom(text: string, answer: string): boolean {
-  // Split at dashes, slashes and brackets ("result—25 percent" shows "25 percent"), and once more at
-  // anything that is not part of a word or a number ("result-25 percent", "result:25 percent"), while
-  // the first split keeps a minus sign ("-25 percent").
-  const splits = [/[\s—–/()[\]{}"“”]+/, /[^\p{L}\p{N}%$€£¥.,'’]+/u];
+  // Words split at spaces, dashes, slashes and brackets ("result—25 percent" shows "25 percent"); and
+  // again at anything that is not part of a word or a number ("result-25 percent", "result:25 percent"),
+  // where a minus sign right before a number, after anything but a letter or digit, stays with it:
+  // "change:-25 percent" shows "-25 percent", not "25 percent".
+  const tokenizations = [text.split(/[\s—–/()[\]{}"“”]+/), [...text.matchAll(/(?:(?<![\p{L}\p{N}])[-−](?=\p{N}))?[\p{L}\p{N}%$€£¥.,'’]+/gu)].map((m) => m[0])];
   const want = answer.split(/\s+/).filter(Boolean).length + 3;
-  const tidy = (s: string) => s.replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
-  // Every number, signed as written whatever is before it ("change:-25 percent"), with the words after it.
+  const tidy = (s: string) => s.replace(/^−/, "-").replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
+  // Every number with the words after it, signed as written. A hyphen between a letter or digit and a
+  // number ("delta-25 percent") may be either a joiner or a minus sign, so both readings count.
   for (const m of text.matchAll(/[-−+]?\d[\d,]*(?:\.\d+)?/g)) {
-    const words = text.slice(m.index).replace(/^−/, "-").split(/\s+/).filter(Boolean).slice(0, want);
+    const words = text.slice(m.index).split(/\s+/).filter(Boolean).slice(0, want);
+    const joined = /^[-−]/.test(m[0]) && /[\p{L}\p{N}]/u.test(text[m.index - 1] ?? "");
     for (let n = 1; n <= words.length; n++) {
       const span = tidy(words.slice(0, n).join(" "));
-      if (span && (checkTyped(span, answer) === "correct" || checkTyped(span.replace(/^[-+]/, ""), answer) === "correct")) return true;
+      if (span && (checkTyped(span, answer) === "correct" || (joined && checkTyped(span.slice(1), answer) === "correct"))) return true;
     }
   }
-  for (const split of splits) {
-    const words = text.split(split).filter(Boolean);
+  for (const tokens of tokenizations) {
+    const words = tokens.filter(Boolean);
     const longest = Math.min(words.length, want);
     for (let n = 1; n <= longest; n++)
       for (let i = 0; i + n <= words.length; i++) {
@@ -334,16 +337,35 @@ export function answerShown(ex: Exercise): boolean {
   return false;
 }
 
+/** The numbers in a text as values, signed as written; a hyphen right after a letter or digit gives both readings. */
+function numbersIn(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/[-−+]?\d[\d,]*(?:\.\d+)?/g)) {
+    const v = Number(m[0].replace(/^[-−+]/, "").replace(/,/g, ""));
+    if (!Number.isFinite(v)) continue;
+    const minus = /^[-−]/.test(m[0]);
+    out.push(minus ? -v : v);
+    if (minus && /[\p{L}\p{N}]/u.test(text[m.index - 1] ?? "")) out.push(v);
+  }
+  return out;
+}
+
 function printedIn(text: string, answer: string): boolean {
-  if (containsTerm(text, answer)) return true;
-  if (gradedFrom(text, answer)) return true;
+  // A quantity is shown when its number is in the question with the same sign ("-25" does not show
+  // "25%"), or words the grader would accept for it are ("25 percent", "1.5 million").
+  const q = quantity(answer);
+  if (q) return gradedFrom(text, answer) || numbersIn(text).includes(q.n);
+  // Code is read as the grader reads it, case included: "true" in the question does not show "TRUE".
   if (isCode(answer)) {
+    if (gradedFrom(text, answer)) return true;
     const want = typedCodeTokens(answer);
     const have = typedCodeTokens(text);
     if (!want.length) return false;
     for (let i = 0; i + want.length <= have.length; i++) if (want.every((tok, j) => have[i + j] === tok)) return true;
     return false;
   }
+  if (containsTerm(text, answer)) return true;
+  if (gradedFrom(text, answer)) return true;
   const a = normalizeAnswer(answer);
   return !!a && containsTerm(normalizeAnswer(text), a);
 }

@@ -61,6 +61,12 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("The report reads change=−25 percent. What was the signed change?", "-25%")).toBe(true);
     expect(q("The report reads delta-25 percent. What was the signed change?", "-25%")).toBe(true);
     expect(q("The report reads change:-30 percent. What was the signed change?", "-25%")).toBe(false);
+    // The opposite sign is a different answer, not the answer shown (review round 6).
+    expect(q("Last month the report read change:-25 percent. What was the signed change this month?", "25%")).toBe(false);
+    expect(q("Last month the report read -25 percent. What is it this month?", "25%")).toBe(false);
+    // Code keeps its case, as the grader does: "true" does not show "TRUE".
+    expect(q("JavaScript uses true. What case-sensitive constant represents the same logical value in R?", "TRUE")).toBe(false);
+    expect(q("In R, TRUE is the logical constant. Which constant is it?", "TRUE")).toBe(true);
   });
 
   it("an answer counts toward proof only on the due date the drill read, while it is still the card's (review round 4)", () => {
