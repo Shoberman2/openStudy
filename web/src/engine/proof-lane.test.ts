@@ -64,6 +64,15 @@ describe("the proof lane in a review (spec 26)", () => {
     // The opposite sign is a different answer, not the answer shown (review round 6).
     expect(q("Last month the report read change:-25 percent. What was the signed change this month?", "25%")).toBe(false);
     expect(q("Last month the report read -25 percent. What is it this month?", "25%")).toBe(false);
+    // Digits inside a word are not a number, and ".25" is a quarter, not 25 (review round 7).
+    expect(q("How many bytes does an IPv4 address occupy?", "4 bytes")).toBe(false);
+    expect(q("Sample A had a contamination rate of .25%. What was the rate for sample B?", "25%")).toBe(false);
+    expect(q("Sample A had a contamination rate of .25%. What was its rate?", "0.25%")).toBe(true);
+    expect(q("The IPv4 header is 20 bytes. How long is it?", "20 bytes")).toBe(true);
+    // A minus set apart from its digits may be a subtraction or a sign, so both readings count as shown.
+    expect(q("The report reads − 25 percent. What was the signed change?", "-25%")).toBe(true);
+    expect(q("The report reads 100 − 25 percent. What is the discount?", "25%")).toBe(true);
+    expect(q("The report reads − 30 percent. What was the signed change?", "-25%")).toBe(false);
     // Code keeps its case, as the grader does: "true" does not show "TRUE".
     expect(q("JavaScript uses true. What case-sensitive constant represents the same logical value in R?", "TRUE")).toBe(false);
     expect(q("In R, TRUE is the logical constant. Which constant is it?", "TRUE")).toBe(true);

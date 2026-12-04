@@ -302,17 +302,6 @@ function gradedFrom(text: string, answer: string): boolean {
   // "change:-25 percent" shows "-25 percent", not "25 percent".
   const tokenizations = [text.split(/[\s—–/()[\]{}"“”]+/), [...text.matchAll(/(?:(?<![\p{L}\p{N}])[-−](?=\p{N}))?[\p{L}\p{N}%$€£¥.,'’]+/gu)].map((m) => m[0])];
   const want = answer.split(/\s+/).filter(Boolean).length + 3;
-  const tidy = (s: string) => s.replace(/^−/, "-").replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
-  // Every number with the words after it, signed as written. A hyphen between a letter or digit and a
-  // number ("delta-25 percent") may be either a joiner or a minus sign, so both readings count.
-  for (const m of text.matchAll(/[-−+]?\d[\d,]*(?:\.\d+)?/g)) {
-    const words = text.slice(m.index).split(/\s+/).filter(Boolean).slice(0, want);
-    const joined = /^[-−]/.test(m[0]) && /[\p{L}\p{N}]/u.test(text[m.index - 1] ?? "");
-    for (let n = 1; n <= words.length; n++) {
-      const span = tidy(words.slice(0, n).join(" "));
-      if (span && (checkTyped(span, answer) === "correct" || (joined && checkTyped(span.slice(1), answer) === "correct"))) return true;
-    }
-  }
   for (const tokens of tokenizations) {
     const words = tokens.filter(Boolean);
     const longest = Math.min(words.length, want);
@@ -337,15 +326,36 @@ export function answerShown(ex: Exercise): boolean {
   return false;
 }
 
-/** The numbers in a text as values, signed as written; a hyphen right after a letter or digit gives both readings. */
-function numbersIn(text: string): number[] {
-  const out: number[] = [];
-  for (const m of text.matchAll(/[-−+]?\d[\d,]*(?:\.\d+)?/g)) {
-    const v = Number(m[0].replace(/^[-−+]/, "").replace(/,/g, ""));
-    if (!Number.isFinite(v)) continue;
-    const minus = /^[-−]/.test(m[0]);
-    out.push(minus ? -v : v);
-    if (minus && /[\p{L}\p{N}]/u.test(text[m.index - 1] ?? "")) out.push(v);
+const tidy = (s: string) => s.replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
+
+/**
+ * Each number in a text as it may be read, with the words after it. Digits inside a word ("IPv4") are
+ * not a number, and ".25" is 0.25. A minus sign right before the digits ("-25", "change:-25", "−25") makes
+ * it negative; one that may be a hyphen or a subtraction (after a letter or digit, as in "delta-25", or
+ * apart from the digits, as in "− 25") gives both readings.
+ */
+function numberReadings(text: string, want: number): { value: number; spans: string[] }[] {
+  const out: { value: number; spans: string[] }[] = [];
+  for (const m of text.matchAll(/\d[\d,]*(?:\.\d+)?|\.\d+/g)) {
+    const at = m.index;
+    if (/[\p{L}\p{N}_]/u.test(text[at - 1] ?? "")) continue;
+    const value = Number((m[0].startsWith(".") ? "0" : "") + m[0].replace(/,/g, ""));
+    if (!Number.isFinite(value)) continue;
+    const close = /[-−]/.test(text[at - 1] ?? "") ? at - 1 : -1;
+    const spaced = close < 0 && /[-−]/.test(text[at - 2] ?? "") && /\s/.test(text[at - 1] ?? "") ? at - 2 : -1;
+    const sign = close >= 0 ? close : spaced;
+    const glued = sign >= 0 && close >= 0 && !/[\p{L}\p{N}]/u.test(text[sign - 1] ?? "");
+    const values = sign < 0 ? [value] : glued ? [-value] : [-value, value];
+    // The number as written, then with the words after it ("25 percent", "1.5 million", "25%").
+    const after = text.slice(at + m[0].length);
+    const suffix = after.match(/^\S*/)![0];
+    const rest = after.slice(suffix.length).split(/\s+/).filter(Boolean).slice(0, want);
+    for (const v of values) {
+      const head = `${v < 0 ? "-" : ""}${m[0].startsWith(".") ? "0" : ""}${m[0]}`;
+      const spans: string[] = [];
+      for (let n = 0; n <= rest.length; n++) spans.push(tidy([head + suffix, ...rest.slice(0, n)].join(" ")));
+      out.push({ value: v, spans });
+    }
   }
   return out;
 }
@@ -354,7 +364,10 @@ function printedIn(text: string, answer: string): boolean {
   // A quantity is shown when its number is in the question with the same sign ("-25" does not show
   // "25%"), or words the grader would accept for it are ("25 percent", "1.5 million").
   const q = quantity(answer);
-  if (q) return gradedFrom(text, answer) || numbersIn(text).includes(q.n);
+  if (q) {
+    const want = answer.split(/\s+/).filter(Boolean).length + 2;
+    return numberReadings(text, want).some((r) => r.value === q.n || r.spans.some((s) => checkTyped(s, answer) === "correct"));
+  }
   // Code is read as the grader reads it, case included: "true" in the question does not show "TRUE".
   if (isCode(answer)) {
     if (gradedFrom(text, answer)) return true;
