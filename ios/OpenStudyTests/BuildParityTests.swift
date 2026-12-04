@@ -3,7 +3,8 @@ import XCTest
 /// Spec 37: the iPhone builds the same lessons and cards as the web from the same notes.
 /// Fixtures/build-parity.json holds note sets (R, Python and algorithms class notes, biology files,
 /// mixed file names, headings, photos, word lists, the sample library, book prose, a book from titled PDFs,
-/// R notes with Chinese glosses, "Maße" next to "Masse", and 70 numbered and unnumbered files) with the cards
+/// R notes with Chinese glosses, "Maße" next to "Masse", 70 numbered and unnumbered files, and photos and
+/// diagrams that become picture cards) with the cards
 /// the web's buildProject made from them (web/src/engine/classbuilder.ts at the time of this step).
 /// Quotes are not compared: the iPhone's quote picker is older and differs in order (spec 37, "Not in this step").
 final class BuildParityTests: XCTestCase {
@@ -11,13 +12,15 @@ final class BuildParityTests: XCTestCase {
     struct FPage: Decodable {
         let id: String; let text: String; let createdAt: String; let kind: String?; let sourceName: String?; let header: String?
         let heading: String?; let sourceTitle: String?; let sourceIndex: Int?; let verbatim: Bool?; let suggestedAuthor: String?; let words: [FWord]?
+        let image: String?
     }
     struct FProject: Decodable { let title: String; let author: String?; let type: String }
     struct FCard: Decodable {
         let pageId: String?; let statement: String; let cloze: String; let question: String; let answer: String; let distractors: [String]
         let falseStatement: String; let term: String?; let definition: String?; let concept: String?
     }
-    struct FLesson: Decodable { let title: String; let summary: String; let cards: [FCard] }
+    struct FPicture: Decodable { let pageId: String; let statement: String; let question: String }
+    struct FLesson: Decodable { let title: String; let summary: String; let cards: [FCard]; let pictures: [FPicture]? }
     struct FResult: Decodable { let lessons: [FLesson] }
     struct FCase: Decodable { let name: String; let project: FProject; let pages: [FPage]; let result: FResult }
 
@@ -30,14 +33,14 @@ final class BuildParityTests: XCTestCase {
     func page(_ f: FPage) -> Page {
         let kind = f.kind ?? "note"
         let header = ["pdf", "slides", "doc"].contains(kind) ? f.sourceTitle : f.header
-        return Page(id: f.id, kind: kind, text: f.text, header: header, suggestedAuthor: f.suggestedAuthor, createdAt: f.createdAt,
+        return Page(id: f.id, kind: kind, text: f.text, header: header, suggestedAuthor: f.suggestedAuthor, image: f.image, createdAt: f.createdAt,
                     sourceName: f.sourceName, sourceIndex: f.sourceIndex, heading: f.heading, verbatim: f.verbatim,
                     words: f.words?.map { WordEntry(term: $0.term, definition: $0.definition) })
     }
 
     func testEveryCardMatchesTheWeb() throws {
         let all = try cases()
-        XCTAssertGreaterThanOrEqual(all.count, 24)
+        XCTAssertGreaterThanOrEqual(all.count, 27)
         var cards = 0
         for c in all {
             let r = LessonFactory.build(pages: c.pages.map(page), title: c.project.title, author: c.project.author, type: c.project.type)
@@ -45,6 +48,9 @@ final class BuildParityTests: XCTestCase {
             XCTAssertEqual(r.lessons.map(\.summary), c.result.lessons.map(\.summary), c.name)
             for (l, w) in zip(r.lessons, c.result.lessons) {
                 XCTAssertEqual(l.cards.count, w.cards.count, "\(c.name) / \(w.title)")
+                // Picture cards (spec 11.2) join the lesson the web puts them in.
+                XCTAssertEqual(l.pictures.map { [$0.pageId, $0.statement, $0.question] },
+                               (w.pictures ?? []).map { [$0.pageId, $0.statement, $0.question] }, "\(c.name) / \(w.title) pictures")
                 for (x, y) in zip(l.cards, w.cards) {
                     cards += 1
                     let at = "\(c.name) / \(w.title) / \(y.statement)"
