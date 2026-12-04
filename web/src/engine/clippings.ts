@@ -16,11 +16,15 @@ export type Clipping = {
 const SEPARATOR = /^={10}\s*$/m;
 const BOM = /﻿/g;
 // The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on Monday, 3 June
-// 2024 08:15:02", or the same in German, French, Spanish, Italian or Portuguese. Every Kindle writes
-// when the entry was added, with its year, after a "|", so Markdown list lines such as "- Pros | Cons"
-// or "- Meeting point | Location 12" are not one.
+// 2024 08:15:02", or the same in German, French, Spanish, Italian or Portuguese. It starts with the
+// Kindle's own words for the entry ("Your Highlight", "Ihre Notiz", "Votre signet") and ends with when
+// it was added, with its year, after a "|", so Markdown list lines such as "- Pros | Cons" or
+// "- Sampling protocol | Added June 2024" are not one.
+const KIND = /^-\s*(?:your\s+(?:highlight|note|bookmark|clip)|highlight|note|bookmark|ihre?\s+(?:markierung|notiz|lesezeichen)|votre\s+(?:surlignement|note|signet|marque-page)|tu\s+(?:subrayado|nota|marcador)|la\s+tua\s+(?:evidenziazione|nota)|il\s+tuo\s+segnalibro|(?:o\s+)?seu\s+(?:destaque|marcador)|(?:a\s+)?sua\s+nota)\b/i;
 const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)[^|]*\b\d{4}\b/i;
-const isMeta = (line: string) => /^-\s/.test(line) && ADDED.test(line);
+const isMeta = (line: string) => KIND.test(line) && ADDED.test(line);
+/** Text the Kindle writes in place of a highlight, e.g. "<You have reached the clipping limit for this item>". */
+const KINDLE_MESSAGE = /^<[^<>]*\b(?:limit|limite|límite)\b[^<>]*>$/i;
 
 const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
 /** Entries in order; a file cut off before its last separator still has its entries. */
@@ -141,7 +145,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
   const notes: Clipping[] = [];
   const noteKeys = new Set<string>();
   for (const c of clippings) {
-    if (c.type === "bookmark" || !c.text) continue;
+    if (c.type === "bookmark" || !c.text || KINDLE_MESSAGE.test(c.text.trim())) continue;
     const book = bookOf(c);
     const t = squash(c.text);
     if (c.type === "note") {

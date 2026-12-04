@@ -321,7 +321,8 @@ export function readRMarkdown(content: string): FileResult {
     const line = raw.trim();
     if (!line) continue;
     const h = line.match(/^#{1,3}\s+(.+)$/);
-    if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(/\s*\{[^}]*\}\s*$/, "").trim(), heading: true });
+    // Only Pandoc attributes ("{#id}", "{.unnumbered}", "{-}", "{key=value}") are dropped; "{1, 2}" is text.
+    if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(/\s*\{\s*(?:[#.-][^}]*|[^}]*=[^}]*)\}\s*$/, "").trim(), heading: true });
     else paras.push({ text: line.replace(/^(?:[-*•]|\d+[.)])\s+/, ""), heading: false });
   }
   if (chunk) endChunk(chunk);

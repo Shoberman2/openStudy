@@ -241,6 +241,16 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     expect(parseKindleClippings(text).map((c) => c.text)).toEqual(["The expected separator is exactly this line:\n==========", "I will face my fear."]);
   });
 
+  it("review round 4: a dated Markdown bullet is not a Kindle line, and Kindle's clipping-limit message is not a quote", () => {
+    const md = "# Fieldwork log\n- Sampling protocol | Added June 2024\nCollect replicate soil samples at each marked site.";
+    expect(isKindleClippings(md)).toBe(false);
+    expect(readTextFile("fieldwork.md", md).pages.map((p) => p.text).join("\n")).toContain("Sampling protocol | Added June 2024");
+    const limit = entry(DUNE, at("90-90"), "<You have reached the clipping limit for this item>") + entry(DUNE, at("95-95"), "I will face my fear.");
+    expect(clippingsToPages(parseKindleClippings(limit)).map((p) => p.text)).toEqual(["I will face my fear."]);
+    // Other languages' Kindle lines are still read.
+    expect(isKindleClippings(entry("Le Petit Prince (Saint-Exupéry, Antoine de)", "- Votre signet sur la page 3 | emplacement 40 | Ajouté le lundi 3 juin 2024 08:15:02", ""))).toBe(true);
+  });
+
   it("10,000 highlights from one book with shared wording, with or without locations, are read and checked in well under a second each", () => {
     const many = (withLoc: boolean) =>
       Array.from({ length: 10_000 }, (_, i) =>
@@ -353,6 +363,15 @@ describe("R scripts and R Markdown (spec 25)", () => {
     const pages = readRScript(script).pages;
     expect(pages).toHaveLength(2);
     expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+  });
+
+  it("review round 4: R sections that differ only in an index are both kept, and a heading keeps set notation", () => {
+    const script = ["# First ----", "# Run the following example on the measured values.", "x[1]", "# Rest ----", "# Run the following example on the measured values.", "x[-1]"].join("\n");
+    const pages = readRScript(script).pages;
+    expect(pages).toHaveLength(2);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+    const qmd = ["## Union of {1, 2} and {2, 3}", "", "List every element exactly once.", "", "## Done {.unnumbered}", "", "That is all."].join("\n");
+    expect(readRMarkdown(qmd).pages.map((p) => p.heading)).toEqual(["Union of {1, 2} and {2, 3}", "Done"]);
   });
 
   it("review round 3: a fenced block that is not R is kept exactly as written", () => {
