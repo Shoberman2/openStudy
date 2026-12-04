@@ -48,11 +48,23 @@ export function isKindleClippings(text: string): boolean {
   return lines.length >= 2 && !!lines[0].trim() && isMeta(lines[1].trim());
 }
 
-/** "Clear, James" -> "James Clear"; several authors ("A;B") are each read that way; anything else is kept. */
+/** Words that start a surname of more than one word ("Le Guin", "van Gogh", "de la Cruz"). */
+const PARTICLE = /^(?:le|la|les|de|del|della|der|den|des|di|da|du|dos|das|van|von|ten|ter|st\.?|saint|al|el|bin|ibn)\s/i;
+/** "Jr." after a comma is part of the name, not a first name. */
+const SUFFIX = /^(?:jr|sr|ii|iii|iv|phd|md)\.?$/i;
+/** A first name: one word, with or without initials ("Ursula K.", "J. R. R."). */
+const firstName = (s: string) => !SUFFIX.test(s) && s.split(/\s+/).filter((w) => !/^(?:\p{L}\.)+$/u.test(w)).length <= 1;
+
+/**
+ * "Clear, James" -> "James Clear", "Le Guin, Ursula K." -> "Ursula K. Le Guin"; several authors ("A;B")
+ * are each read that way. Two full names joined by a comma ("Brené Brown, Tarana Burke") are kept.
+ */
 function authorName(raw: string): string {
   const one = (a: string) => {
     const parts = a.split(",").map((s) => s.trim());
-    return parts.length === 2 && parts[0] && parts[1] && !/\s/.test(parts[0]) ? `${parts[1]} ${parts[0]}` : a.trim();
+    if (parts.length !== 2 || !parts[0] || !parts[1] || SUFFIX.test(parts[1])) return a.trim();
+    const surname = !/\s/.test(parts[0]) || PARTICLE.test(parts[0]) || firstName(parts[1]);
+    return surname ? `${parts[1]} ${parts[0]}` : a.trim();
   };
   return raw
     .split(";")
@@ -216,7 +228,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
         ? (idx.near.get(Math.floor(at / BUCKET)) ?? [])
             .filter((j) => {
               const loc = highlights[j].location;
-              return !!loc && at >= loc[0] && at <= loc[1];
+              return !!loc && at >= loc[0] && at <= loc[1] && pageAgrees(highlights[j], n);
             })
             .sort((a, b) => a - b)[0]
         : undefined;

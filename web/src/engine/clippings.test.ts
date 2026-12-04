@@ -3,6 +3,7 @@ import { clippingsToPages, isKindleClippings, parseKindleClippings } from "./cli
 import { dropDuplicates } from "./dedupe";
 import { fileKind, readRMarkdown, readRScript, readTextFile, yamlTitle } from "./formats";
 import { commitPages } from "./imports";
+import { groupPages } from "./grouping";
 import { emptyLibrary } from "./library";
 import { nameGroupPages, saveForLater, savedPages } from "./triage";
 import type { Page } from "./types";
@@ -137,6 +138,20 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
       ["Freakonomics", "Steven D. Levitt, Stephen J. Dubner"],
       ["Selected Dialogues", "Plato, Aristotle"],
     ]);
+  });
+
+  it("review round 11: surnames of more than one word are turned round too; two full names are kept", () => {
+    const c = parseKindleClippings(
+      entry("A Wizard of Earthsea (Le Guin, Ursula K.)", at("1-2"), "One.") +
+        entry("One Hundred Years of Solitude (García Márquez, Gabriel)", at("3-4"), "Two.") +
+        entry("Starry Night (van Gogh, Vincent)", at("5-6"), "Three.") +
+        entry("You Are Your Best Thing (Brené Brown, Tarana Burke)", at("7-8"), "Four.") +
+        entry("Why We Can't Wait (King, Jr.)", at("9-10"), "Five."),
+    );
+    expect(c.map((x) => x.author)).toEqual(["Ursula K. Le Guin", "Gabriel García Márquez", "Vincent van Gogh", "Brené Brown, Tarana Burke", "King, Jr."]);
+    // The same passage shared from Apple Books is the same book.
+    const kindle = clippingsToPages(c.slice(0, 1));
+    expect(dropDuplicates(kindle, [{ text: "One.", suggestedTitle: "A Wizard of Earthsea", suggestedAuthor: "Ursula K. Le Guin", verbatim: true }]).duplicates).toBe(1);
   });
 
   it("keeps the same sentence from two books, and two notes that differ only in punctuation", () => {
@@ -642,5 +657,28 @@ describe("Kindle and R import: review round 10 (spec 25)", () => {
     expect(text).toContain("Results");
     // Front matter with a title still closes on its own delimiter.
     expect(readRMarkdown(["---", "title: Field Study", "---", "", "# Methods", "", "We sampled."].join("\n")).sourceTitle).toBe("Field Study");
+  });
+});
+
+describe("Kindle and R import: review round 11 (spec 25)", () => {
+  it("two Quarto files of one name with different titles are two groups on Sort", () => {
+    const a = readRMarkdown(["---", "title: Bayesian Inference", "---", "", "# Priors", "", "A prior encodes belief before data."].join("\n"));
+    const b = readRMarkdown(["---", "title: Regression Diagnostics", "---", "", "# Residuals", "", "Residuals show what the model missed."].join("\n"));
+    const pages = [
+      ...a.pages.map((p, i) => ({ id: `a${i}`, text: p.text, heading: p.heading, kind: "doc" as const, sourceName: "index.qmd", sourceIndex: i, sourceTitle: a.sourceTitle })),
+      ...b.pages.map((p, i) => ({ id: `b${i}`, text: p.text, heading: p.heading, kind: "doc" as const, sourceName: "index.qmd", sourceIndex: i, sourceTitle: b.sourceTitle })),
+    ];
+    const groups = groupPages(pages);
+    expect(groups.map((g) => g.title).sort()).toEqual(["Bayesian Inference", "Regression Diagnostics"]);
+  });
+
+  it("a note follows the highlight on its own printed page", () => {
+    const meta = (kind: string, page: number) => `- Your ${kind} on page ${page} | Location 345 | Added on Monday, 3 June 2024 08:15:02`;
+    const file = entry("Dune (Frank Herbert)", meta("Highlight", 12), "Fear is the mind-killer.") + entry("Dune (Frank Herbert)", meta("Highlight", 13), "Fear is the mind-killer.") + entry("Dune (Frank Herbert)", meta("Note", 13), "Litany.");
+    expect(clippingsToPages(parseKindleClippings(file)).map((p) => [p.text, p.pageNumber])).toEqual([
+      ["Fear is the mind-killer.", 12],
+      ["Fear is the mind-killer.", 13],
+      ["Litany.", 13],
+    ]);
   });
 });

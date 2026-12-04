@@ -147,7 +147,8 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
   for (const p of rest) {
     const isNote = !!p.noteId;
     if (isNote || (p.sourceName && p.kind && FILE_KINDS.has(p.kind))) {
-      const key = isNote ? "n:" + p.noteId : "f:" + p.sourceName;
+      // Two files of one name from different folders ("index.qmd") are two units when their titles differ.
+      const key = isNote ? "n:" + p.noteId : "f:" + p.sourceName + "\u0000" + (p.sourceTitle?.trim() ?? "");
       const f = files.get(key) ?? [];
       f.push(p);
       files.set(key, f);
