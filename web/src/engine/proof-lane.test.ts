@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerShown } from "../lib/drill-log";
+import { answerShown, helpedBySource } from "../lib/drill-log";
 import { buildPractice } from "./session";
 import { newSrs } from "./srs";
 import type { Card } from "./types";
@@ -37,6 +37,24 @@ describe("the proof lane in a review (spec 26)", () => {
     const plain = fact("p1", "Recursion needs a base case to stop calling itself.");
     const ex = buildPractice([...cards, plain], now, () => 0.3, 12, { recall: new Set(["p1"]) });
     expect(ex.some((e) => e.cardIds.includes("p1") && e.type !== "type")).toBe(true);
+  });
+
+  it("words in the question that the grader would mark correct are the answer shown (review round 2)", () => {
+    const q = (prompt: string, answer: string) => answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "type", prompt, accepted: [answer], answer });
+    expect(q("A label reads 25 percent. What percentage is printed?", "25%")).toBe(true);
+    expect(q("A label reads (25 percent), so what percentage is printed?", "25%")).toBe(true);
+    expect(q("A label reads 30 percent. What percentage is off?", "25%")).toBe(false);
+    expect(q("The trip was about 1500 kilometers. How far is it?", "1,500 km")).toBe(true);
+  });
+
+  it("opening a source page helps every card of the drill from that page (review round 2)", () => {
+    const pageOf = new Map([
+      ["a", "p1"],
+      ["b", "p1"],
+      ["c", "p2"],
+    ]);
+    expect(helpedBySource(pageOf, ["a"]).sort()).toEqual(["a", "b"]);
+    expect(helpedBySource(pageOf, ["d"])).toEqual(["d"]);
   });
 
   it("an answer printed in the question is not recall", () => {

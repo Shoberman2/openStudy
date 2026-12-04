@@ -31,11 +31,13 @@ type Props = {
   sourceFor?: (ex: Exercise) => Source | null;
   onGraded?: (grades: Record<string, Grade>) => void;
   onAttempt?: (a: AttemptInfo) => void;
+  /** The source page was opened for this exercise (spec 26: reading it helps every card from that page). */
+  onSource?: (ex: Exercise) => void;
   onFinish: (s: SessionSummary) => void;
   onClose?: () => void;
 };
 
-export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, onAttempt, onFinish, onClose }: Props) {
+export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, onAttempt, onSource, onFinish, onClose }: Props) {
   const [state, setState] = useState<SessionState>(() => startSession(exercises));
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
@@ -72,6 +74,8 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
 
   const next = useCallback(() => {
     if (!pending) return;
+    // The source sheet belongs to the question just answered; it never stays open over the next one.
+    setSourceOpen(false);
     setResult(null);
     setAnswer(null);
     setAttempt((n) => n + 1);
@@ -94,6 +98,8 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
+      // While the source sheet is open, Enter is the sheet's: it never moves the drill on underneath it.
+      if (sourceOpen) return;
       if (e.key === "Enter" && !e.shiftKey) {
         if (result) {
           e.preventDefault();
@@ -106,7 +112,7 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [full, result, answer, next, check]);
+  }, [full, result, answer, next, check, sourceOpen]);
 
   // Opt-in hook for automated browser tests (localStorage "os-debug" = "1").
   useEffect(() => {
@@ -154,7 +160,10 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
   );
 
   const footer = result ? (
-    <Feedback result={result} source={ex.type === "picture" ? null : source} onSource={() => setSourceOpen(true)} onContinue={next} full={full} />
+    <Feedback result={result} source={ex.type === "picture" ? null : source} onSource={() => {
+        setSourceOpen(true);
+        onSource?.(ex);
+      }} onContinue={next} full={full} />
   ) : (
     <div className={full ? "bg-paper" : ""}>
       <div className={full ? "mx-auto flex w-full max-w-[640px] justify-end px-4 py-4 sm:py-6" : "px-5 pb-5 sm:px-6"}>

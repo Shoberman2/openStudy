@@ -9,6 +9,7 @@ import { isCode, typedCodeTokens } from "@/engine/code";
 import { daysBetween, markExposed, proofDay, provable, recordStudyAttempt } from "@/engine/mastery";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
 import { isDue } from "@/engine/srs";
+import { checkTyped } from "@/engine/check";
 import { containsTerm, normalizeAnswer } from "@/engine/text";
 import type { Card, Library } from "@/engine/types";
 import { newId } from "@/engine/util";
@@ -39,6 +40,8 @@ type Track = {
   sampleCards: Set<string>;
   /** Your own facts and definitions in this drill: the cards that can earn proof (spec 26). */
   proofCards: Set<string>;
+  /** The page each card of this drill came from: reading a page's source helps every card from it. */
+  pageOf: Map<string, string>;
   /** The Reset epoch the drill began under; nothing is written once another Reset happened. */
   resetId: string | undefined;
   /** The pilot run the drill began in ("" when none): its events never go into a later run. */
@@ -85,9 +88,11 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       const dueAt = new Map<string, string>();
       const sampleCards = new Set<string>();
       const proofCards = new Set<string>();
+      const pageOf = new Map<string, string>();
       for (const e of exercises)
         for (const id of e.cardIds) {
           const card = byId.get(id);
+          if (card?.pageId) pageOf.set(id, card.pageId);
           eligible.set(id, eligibilityOf(card, now));
           if (card && card.srs.state !== "new") dueAt.set(id, card.srs.due);
           if (!card || sampleProjects.has(card.projectId)) sampleCards.add(id);
@@ -102,6 +107,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         seen: new Set(),
         sampleCards,
         proofCards,
+        pageOf,
         resetId: lib.webStudy?.resetId,
         // Set from the stored library when the start is recorded below (the passed copy can be older).
         run: "",
@@ -175,6 +181,13 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
     [update],
   );
 
+  /** The source page was opened: every card of this drill from that page counts as helped from now on (spec 26). */
+  const source = useCallback((ex: Exercise) => {
+    const t = track.current;
+    if (!t) return;
+    for (const id of helpedBySource(t.pageOf, ex.cardIds)) t.seen.add(id);
+  }, []);
+
   const finish = useCallback(() => {
     const t = track.current;
     if (!t) return;
@@ -194,7 +207,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
     });
   }, [update]);
 
-  return useMemo(() => ({ start, attempt, finish }), [start, attempt, finish]);
+  return useMemo(() => ({ start, attempt, source, finish }), [start, attempt, source, finish]);
 }
 
 /**
@@ -234,6 +247,30 @@ function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((
   };
 }
 
+/** The cards a source page shows the answers of: the exercise's own, and every card from the same page. */
+export function helpedBySource(pageOf: Map<string, string>, cardIds: string[]): string[] {
+  const pages = new Set(cardIds.map((id) => pageOf.get(id)).filter((p): p is string => !!p));
+  return [...new Set([...cardIds, ...[...pageOf].filter(([, page]) => pages.has(page)).map(([id]) => id)])];
+}
+
+/**
+ * A run of the question's words that the grader would mark correct as the answer: "25 percent" in the
+ * question for the answer "25%", or a number written with commas. Copying it is not recall.
+ */
+function gradedFrom(text: string, answer: string): boolean {
+  const words = text.split(/\s+/).filter(Boolean);
+  const longest = Math.min(words.length, answer.split(/\s+/).filter(Boolean).length + 3);
+  for (let n = 1; n <= longest; n++)
+    for (let i = 0; i + n <= words.length; i++) {
+      const span = words
+        .slice(i, i + n)
+        .join(" ")
+        .replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
+      if (span && checkTyped(span, answer) === "correct") return true;
+    }
+  return false;
+}
+
 /**
  * The answer, or part of it, is on screen before it is typed, so typing it is not recall (spec 26): it
  * is printed in the question as the grader reads it (code token by token, spacing ignored; text
@@ -248,6 +285,7 @@ export function answerShown(ex: Exercise): boolean {
 
 function printedIn(text: string, answer: string): boolean {
   if (containsTerm(text, answer)) return true;
+  if (gradedFrom(text, answer)) return true;
   if (isCode(answer)) {
     const want = typedCodeTokens(answer);
     const have = typedCodeTokens(text);

@@ -923,6 +923,51 @@ async function proofJourney() {
       db.close();
       return { cards: lib.cards, exposures: lib.webStudy?.exposures ?? {}, proofs: Object.values(lib.webStudy?.proofs ?? {}), projects: lib.projects };
     });
+  // Answers the open question right (a typed answer typed in full): "typed", "more" (a chip question
+  // with chips still to place) or "answered".
+  const answerOne = async () => {
+    const body = await pText();
+    const ex = await p.evaluate(() => window.__osEx);
+    const answer = ex?.answer ?? ex?.target ?? "";
+    if (await p.getByLabel("Your answer").isVisible().catch(() => false)) {
+      await p.getByLabel("Your answer").fill(answer || "x");
+      await p.getByRole("button", { name: "Check", exact: true }).click();
+      return "typed";
+    } else if (await p.getByRole("button", { name: "Compare with the source" }).isVisible().catch(() => false)) {
+      await p.getByLabel("Your explanation").fill("I would use this to look at a data set in R for class.");
+      await p.getByRole("button", { name: "Compare with the source" }).click();
+      await p.getByRole("button", { name: "Got it" }).click();
+    } else if (/^.{0,40}Match the pairs/.test(body)) {
+      const tiles = await p.locator("button.tile").all();
+      const half = tiles.length / 2;
+      for (let i = 0; i < half; i++)
+        for (let j = half; j < tiles.length; j++) {
+          if (!(await tiles[i].isEnabled()) || !(await tiles[j].isEnabled())) continue;
+          await tiles[i].click();
+          await tiles[j].click();
+          await p.waitForTimeout(450);
+          if (!(await tiles[i].isEnabled())) break;
+        }
+    } else if (await p.locator("button.chip:not(.is-used)").first().isVisible().catch(() => false)) {
+      const chips = p.locator("button.chip:not(.is-used)");
+      const want = ex?.answers?.[0];
+      const match = want ? chips.filter({ hasText: want }) : chips;
+      await ((await match.count()) ? match.first() : chips.first()).click();
+      const c = p.getByRole("button", { name: "Check", exact: true });
+      if (await c.isEnabled()) await c.click();
+      else return "more";
+    } else if (ex?.type === "tf") {
+      await p.getByRole("button", { name: ex.truth ? /True/ : /False/ }).click();
+      await p.getByRole("button", { name: "Check", exact: true }).click();
+    } else {
+      const tiles = p.locator("button.tile");
+      const pick = answer ? tiles.filter({ hasText: answer }) : tiles;
+      await ((await pick.count()) ? pick.first() : tiles.first()).click();
+      const c = p.getByRole("button", { name: "Check", exact: true });
+      if (await c.isVisible().catch(() => false)) await c.click();
+    }
+    return "answered";
+  };
   // Plays the open drill to its end, answering everything right (typed answers typed in full).
   const playToEnd = async () => {
     let typed = 0;
@@ -930,45 +975,9 @@ async function proofJourney() {
     for (let step = 0; step < 80; step++) {
       const body = await pText();
       if (/Accuracy/.test(body) && !(await p.locator('[role="status"]').count())) break;
-      const ex = await p.evaluate(() => window.__osEx);
-      const answer = ex?.answer ?? ex?.target ?? "";
-      if (await p.getByLabel("Your answer").isVisible().catch(() => false)) {
-        await p.getByLabel("Your answer").fill(answer || "x");
-        typed++;
-        await p.getByRole("button", { name: "Check", exact: true }).click();
-      } else if (await p.getByRole("button", { name: "Compare with the source" }).isVisible().catch(() => false)) {
-        await p.getByLabel("Your explanation").fill("I would use this to look at a data set in R for class.");
-        await p.getByRole("button", { name: "Compare with the source" }).click();
-        await p.getByRole("button", { name: "Got it" }).click();
-      } else if (/^.{0,40}Match the pairs/.test(body)) {
-        const tiles = await p.locator("button.tile").all();
-        const half = tiles.length / 2;
-        for (let i = 0; i < half; i++)
-          for (let j = half; j < tiles.length; j++) {
-            if (!(await tiles[i].isEnabled()) || !(await tiles[j].isEnabled())) continue;
-            await tiles[i].click();
-            await tiles[j].click();
-            await p.waitForTimeout(450);
-            if (!(await tiles[i].isEnabled())) break;
-          }
-      } else if (await p.locator("button.chip:not(.is-used)").first().isVisible().catch(() => false)) {
-        const chips = p.locator("button.chip:not(.is-used)");
-        const want = ex?.answers?.[0];
-        const match = want ? chips.filter({ hasText: want }) : chips;
-        await ((await match.count()) ? match.first() : chips.first()).click();
-        const c = p.getByRole("button", { name: "Check", exact: true });
-        if (await c.isEnabled()) await c.click();
-        else continue;
-      } else if (ex?.type === "tf") {
-        await p.getByRole("button", { name: ex.truth ? /True/ : /False/ }).click();
-        await p.getByRole("button", { name: "Check", exact: true }).click();
-      } else {
-        const tiles = p.locator("button.tile");
-        const pick = answer ? tiles.filter({ hasText: answer }) : tiles;
-        await ((await pick.count()) ? pick.first() : tiles.first()).click();
-        const c = p.getByRole("button", { name: "Check", exact: true });
-        if (await c.isVisible().catch(() => false)) await c.click();
-      }
+      const r = await answerOne();
+      if (r === "more") continue;
+      if (r === "typed") typed++;
       await p.locator('[role="status"]').waitFor({ timeout: 5000 }).catch(() => undefined);
       const cont = p.getByRole("button", { name: "Continue", exact: true });
       if (await cont.isVisible().catch(() => false)) await cont.click();
@@ -1037,6 +1046,40 @@ async function proofJourney() {
     check("the evidence sheet shows an idea Remembered with its date", /Remembered (Jan|Feb|Mar|Apr) \d+/.test(sheetText), sheetText.slice(0, 200));
     check("the evidence sheet says application practice is not available yet", sheetText.includes("Application practice unavailable"));
     await shot(`evidence-${process.env.E2E_SCHEME === "dark" ? "dark" : "light"}`, p);
+
+    // Review round 2: with the source sheet open, Enter does not move the drill on underneath it, and
+    // moving on closes the sheet (it never shows the next question's source).
+    lib = await stored();
+    const nextDue = lib.cards.filter((c) => lib.exposures[c.id] && c.srs.state !== "new").map((c) => Date.parse(c.srs.due));
+    now = Math.max(Math.max(...nextDue), now + 86_400_000) + 3_600_000;
+    await p.clock.setSystemTime(now);
+    await p.goto(`${BASE}/app/practice`);
+    await p.getByRole("button", { name: "Check", exact: true }).waitFor({ timeout: 20_000 });
+    let sourceChecked = "";
+    for (let step = 0; step < 15 && !sourceChecked; step++) {
+      if ((await answerOne()) === "more") continue;
+      await p.locator('[role="status"]').waitFor({ timeout: 5000 }).catch(() => undefined);
+      const from = p.getByRole("button", { name: /^From / });
+      if (await from.isVisible().catch(() => false)) {
+        const before = await p.evaluate(() => window.__osEx?.id);
+        await from.click();
+        const src = p.getByRole("dialog", { name: "Source page" });
+        await src.waitFor();
+        await p.keyboard.press("Enter");
+        await p.waitForTimeout(400);
+        const after = await p.evaluate(() => window.__osEx?.id);
+        const open = await src.isVisible();
+        await src.getByRole("button", { name: "Close" }).last().click();
+        await src.waitFor({ state: "detached" });
+        await p.getByRole("button", { name: "Continue", exact: true }).click();
+        await p.waitForTimeout(300);
+        sourceChecked = before === after && open && !(await src.isVisible()) ? "ok" : `before ${before}, after ${after}, open ${open}`;
+      } else {
+        const cont = p.getByRole("button", { name: "Continue", exact: true });
+        if (await cont.isVisible().catch(() => false)) await cont.click();
+      }
+    }
+    check("with the source sheet open, Enter does not move the drill on, and Continue closes the sheet", sourceChecked === "ok", sourceChecked || "no source shown");
   } finally {
     await qctx.close();
   }

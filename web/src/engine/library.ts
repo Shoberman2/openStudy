@@ -118,7 +118,10 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
 
 /** A real calendar date written YYYY-MM-DD ("2026-04-31" is not one). */
 function isLocalDay(d: unknown): d is string {
-  return typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  // "2026-13-01" is an invalid date: checked before toISOString, which would throw on it.
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d;
 }
 
 /** A stored proof attempt (spec 26), or null when malformed. */

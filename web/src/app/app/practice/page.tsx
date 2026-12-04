@@ -96,7 +96,7 @@ function PracticePageSession() {
       </>
     );
   }
-  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onFinish={onFinish} onClose={() => router.push("/app")} />;
+  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push("/app")} />;
 }
 
 /** Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5). */

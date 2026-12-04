@@ -79,10 +79,16 @@ export function conceptStatus(attempts: ProofAttempt[], exposure: Exposure | und
 
   // Remembered: walk the qualifying recalls in time order until both conditions hold.
   let late = false;
+  const recalls = sorted.filter((a) => a.mode === "recall");
   for (const a of sorted) {
     if (a.mode !== "recall" || !unaidedRight(a) || !a.dueAt) continue;
+    const due = Date.parse(a.dueAt);
+    const at = Date.parse(a.at);
     // Answered early (before it was due), or on the date it was first studied (first sight): no credit.
-    if (Date.parse(a.at) < Date.parse(a.dueAt) || a.day <= exposure.day) continue;
+    if (at < due || a.day <= exposure.day) continue;
+    // Each time the card fell due, only the first answer after that counts: a second tab still showing
+    // the old due date answers a card that was already reviewed (and rescheduled) since.
+    if (recalls.some((b) => b !== a && Date.parse(b.at) >= due && Date.parse(b.at) < at)) continue;
     if (!out.recallDays.includes(a.day)) out.recallDays.push(a.day);
     if (daysBetween(exposure.day, a.day) >= REMEMBER_AFTER_DAYS) late = true;
     if (!out.rememberedOn && out.recallDays.length >= 2 && late) out.rememberedOn = a.day;

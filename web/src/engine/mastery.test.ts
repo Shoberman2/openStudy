@@ -69,6 +69,18 @@ describe("Remembered (spec 26)", () => {
     expect(conceptStatus([one, late], undefined).stage).toBeNull();
   });
 
+  it("each time a card falls due, only the first answer after that counts, so a second tab's old due date earns nothing (review round 2)", () => {
+    const first = recall("2026-03-03T09:00:00");
+    const tabA = recall("2026-03-08T09:00:00", { dueAt: at("2026-03-08T00:00:00") });
+    // Tab B opened on March 8 before tab A's answer moved the card on; it answers on March 9.
+    const tabB = recall("2026-03-09T09:00:00", { dueAt: at("2026-03-08T00:00:00") });
+    expect(conceptStatus([first, tabA, tabB], exposed).recallDays).toEqual(["2026-03-03", "2026-03-08"]);
+    expect(conceptStatus([first, tabB], exposed).recallDays).toEqual(["2026-03-03", "2026-03-09"]);
+    // A helped or wrong answer in between was the review all the same.
+    expect(conceptStatus([first, { ...tabA, assisted: true }, tabB], exposed).recallDays).toEqual(["2026-03-03"]);
+    expect(conceptStatus([first, { ...tabA, verdict: "wrong" }, tabB], exposed).recallDays).toEqual(["2026-03-03"]);
+  });
+
   it("is not backfilled from levels, XP or accuracy: only recorded attempts count", () => {
     expect(conceptStatus([], exposed)).toMatchObject({ stage: null, recallDays: [] });
   });
@@ -161,6 +173,9 @@ describe("recording attempts (spec 26)", () => {
     raw.webStudy.exposures.bad = "yesterday";
     raw.webStudy.proofs.impossible = { ...a, session: "T", day: "2026-04-31" };
     raw.webStudy.exposures.worse = { at: exposed.at, day: "2026-02-30" };
+    // A month that does not exist is dropped too, and the rest still loads (review round 2).
+    raw.webStudy.exposures.month = { at: exposed.at, day: "2026-13-01" };
+    raw.webStudy.proofs.month = { ...a, session: "U", day: "2026-13-01" };
     const back = normalizeLibrary(raw);
     expect(back.webStudy!.proofs).toEqual({ [proofKey(a)]: a });
     expect(back.webStudy!.exposures).toEqual({ a: exposed });
