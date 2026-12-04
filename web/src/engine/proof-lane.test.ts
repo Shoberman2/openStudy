@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { answerShown } from "../lib/drill-log";
+import { buildPractice } from "./session";
+import { newSrs } from "./srs";
+import type { Card } from "./types";
+
+// Spec 26: cards studied since proof of recall began are asked from memory in a review.
+const now = new Date(2026, 2, 10, 10);
+const due = { ...newSrs(new Date(2026, 2, 1)), state: "review" as const, due: new Date(2026, 2, 9).toISOString() };
+const fact = (id: string, statement: string, extra: Partial<Card> = {}): Card => ({ id, statement, kind: "fact", lessonId: "l", projectId: "p", srs: due, ...extra });
+const cards = [
+  fact("f1", "Binary search halves the range of a sorted list each step.", { cloze: "halves" }),
+  fact("f2", "Merge sort splits a list in half and merges the sorted halves.", { cloze: "merges" }),
+  fact("f3", "A queue serves items first in, first out.", { cloze: "queue" }),
+  fact("d1", "head(df): returns the first six rows.", { term: "head(df)", definition: "Returns the first six rows", answer: "head(df)" }),
+  fact("d2", "tail(df): returns the last six rows.", { term: "tail(df)", definition: "Returns the last six rows", answer: "tail(df)" }),
+];
+
+describe("the proof lane in a review (spec 26)", () => {
+  it("asks proof-lane cards to be typed from memory, and others as before", () => {
+    for (const draw of [0, 0.3, 0.7, 0.95]) {
+      const lane = buildPractice(cards, now, () => draw, 12, { recall: new Set(cards.map((c) => c.id)) });
+      const typeOf = new Map(lane.map((e) => [e.cardIds[0], e.type]));
+      expect(Object.fromEntries(typeOf)).toMatchObject({ d1: "term-type", d2: "term-type", f1: "type", f2: "type" });
+      // A card with no key word to type (f3's "queue" is not one here) is asked as before.
+      expect(typeOf.has("f3")).toBe(true);
+    }
+    const before = buildPractice(cards, now, () => 0.3, 12);
+    expect(before.filter((e) => e.type === "type")).toHaveLength(0);
+    // A card outside the lane is unchanged inside a mixed review.
+    const mixed = buildPractice(cards, now, () => 0.3, 12, { recall: new Set(["f1"]) });
+    expect(mixed.find((e) => e.cardIds[0] === "f1")!.type).toBe("type");
+    expect(mixed.find((e) => e.cardIds[0] === "f2")!.type).not.toBe("type");
+  });
+
+  it("keeps a card with no typed form playable", () => {
+    const plain = fact("p1", "Recursion needs a base case to stop calling itself.");
+    const ex = buildPractice([...cards, plain], now, () => 0.3, 12, { recall: new Set(["p1"]) });
+    expect(ex.some((e) => e.cardIds.includes("p1") && e.type !== "type")).toBe(true);
+  });
+
+  it("an answer printed in the question is not recall", () => {
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "type", prompt: "A queue is first in, first ____ (a queue).", accepted: ["out"], answer: "queue" })).toBe(true);
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "type", prompt: "A ____ serves items first in, first out.", accepted: ["queue"], answer: "queue" })).toBe(false);
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "term-type", definition: "Returns the first six rows of head(df)", accepted: ["head(df)"], answer: "head(df)" })).toBe(true);
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "q-recall", target: "To be or not to be", starts: "To be" })).toBe(false);
+  });
+});

@@ -38,6 +38,8 @@ import type { Card, Grade, Lesson, Profile, ProjectType } from "./types";
 export type SessionProjectOptions = {
   projectType?: ProjectType;
   projectTypes?: ReadonlyMap<string, ProjectType | undefined>;
+  /** Cards in the proof lane (spec 26): a review asks them to be typed from memory where a typed form exists. */
+  recall?: ReadonlySet<string>;
 };
 
 function usesDrillRules(opts: SessionProjectOptions, projectId: string): boolean {
@@ -533,8 +535,11 @@ export function buildPractice(cards: Card[], now: Date, rand: () => number = Mat
       ex = rand() < 0.5 ? genQuoteBank(card, ctx, 3) : genQuoteLetters(card);
       if (!ex) ex = genQuoteLetters(card);
     } else if (isDefinition(card)) {
-      const t: ExType = out.length === 0 || rand() < 0.5 ? "def-mc" : "term-type";
+      const t: ExType = opts.recall?.has(card.id) ? "term-type" : out.length === 0 || rand() < 0.5 ? "def-mc" : "term-type";
       ex = genFor(t, card, ctx) ?? (drill ? drillMC(card, ctx, blankOf) ?? genTermType(card) : genMC(card, ctx));
+    } else if (opts.recall?.has(card.id)) {
+      // Proof lane: the key word typed from memory, or as before when the card has none.
+      ex = reviewedFact(card, ctx, blankOf, drill, out.length, "type");
     } else {
       // Mostly multiple choice, some fill-ins on key words, a few true or false (spec 13.8).
       const r = out.length ? rand() : 0;

@@ -23,6 +23,7 @@ import { useLibrary } from "@/lib/store";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { AskBox } from "@/components/app/AskBox";
 import { PageThumb } from "@/components/app/PageThumb";
+import { PracticeEvidence, studiedCards } from "@/components/app/PracticeEvidence";
 import { ImageViewer, useImageUrl } from "@/components/app/SourceImage";
 import { ProgressBar, Sheet } from "@/components/ui/basics";
 
@@ -35,6 +36,7 @@ export default function ProjectPage() {
   const [focusOpen, setFocusOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [finding, setFinding] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [saveError, setSaveError] = useState(false);
 
   if (!ready) return <Loading />;
@@ -197,6 +199,11 @@ export default function ProjectPage() {
               ))}
               {!lessons.length && !waiting.length && <p className="py-8 text-center text-muted">No topics yet. Add more notes to this study set.</p>}
             </ul>
+            {studiedCards(lib, project.id).length > 0 && (
+              <button className="btn btn-ghost btn-block mt-2" onClick={() => setEvidenceOpen(true)}>
+                View practice evidence
+              </button>
+            )}
             {waiting.length > 0 && (
               <section className="mt-4 rounded-[16px] bg-shelf p-4" data-testid="more-ideas" aria-label="Find more ideas">
                 <p className="font-extrabold">
@@ -218,6 +225,8 @@ export default function ProjectPage() {
           <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
         )}
       </Page>
+
+      <PracticeEvidence lib={lib} projectId={project.id} open={evidenceOpen} onClose={() => setEvidenceOpen(false)} />
 
       {askFocus && (
         <FocusSheet

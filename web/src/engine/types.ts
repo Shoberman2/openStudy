@@ -160,6 +160,27 @@ export type PilotEvent = {
   props?: Record<string, string | number | boolean | string[]>;
 };
 
+/**
+ * One committed first answer that can count as proof of learning (spec 26). Counts, flags and ids
+ * only: never the answer itself.
+ */
+export type ProofAttempt = {
+  card: string;
+  /** recall: from memory; apply: a checked problem in a new context; connect: a contrast or combined problem. */
+  mode: "recall" | "apply" | "connect";
+  /** The checked variant answered (apply and connect), versioned. */
+  variant?: string;
+  session: string;
+  at: string;
+  /** Local date when it was answered (YYYY-MM-DD). */
+  day: string;
+  /** When the card was due as the session began; absent when it was new or not due yet. */
+  dueAt?: string;
+  /** Helped before answering: a hint or example shown, or the card already seen earlier in the session. */
+  assisted: boolean;
+  verdict: "correct" | "close" | "wrong";
+};
+
 /** Device-only web state (spec 21). Never exported, never sent to iOS. */
 export type WebStudy = {
   schema: 1;
@@ -178,10 +199,14 @@ export type WebStudy = {
   pilotRuns?: Record<string, PilotRun>;
   /** Pilot events, by event id. */
   pilot?: Record<string, PilotEvent>;
+  /** Proof attempts (spec 26), keyed `<session>|<card>|<mode>|<variant>`: the first answer in a session counts. */
+  proofs?: Record<string, ProofAttempt>;
+  /** When each card was first studied in the proof lane (ISO time), by card id. */
+  exposures?: Record<string, string>;
 };
 
 /** WebStudy fields that are maps of independent entries, so two tabs can each add entries without losing the other's. */
-export const WEB_MAPS = ["choices", "later", "unbuilt", "activity", "pilotRuns", "pilot"] as const;
+export const WEB_MAPS = ["choices", "later", "unbuilt", "activity", "pilotRuns", "pilot", "proofs", "exposures"] as const;
 export type WebMapKey = (typeof WEB_MAPS)[number];
 
 export type Library = {

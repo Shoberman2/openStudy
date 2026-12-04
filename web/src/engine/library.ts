@@ -19,6 +19,7 @@ import {
   type PilotEvent,
   type PilotRun,
   type ProjectColor,
+  type ProofAttempt,
   type Unbuilt,
   type WebImport,
 } from "./types";
@@ -95,6 +96,8 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const activity = activityRaw && Object.fromEntries(Object.entries(activityRaw).filter(([k]) => /^\d{4}-\d{2}-\d{2}(\|[A-Za-z0-9_-]{1,40})?$/.test(k)));
   const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) => (isIsoTime(v.startedAt) ? { startedAt: v.startedAt } : null));
   const pilot = keep<PilotEvent>(r.pilot, cleanEvent);
+  const proofs = keep<ProofAttempt>(r.proofs, cleanProof);
+  const exposures = keep<string>(r.exposures, () => null, (v): v is string => isIsoTime(v));
   return {
     webStudy: {
       schema: 1,
@@ -106,7 +109,31 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       ...(activity && Object.keys(activity).length ? { activity } : {}),
       ...(pilotRuns ? { pilotRuns } : {}),
       ...(pilot ? { pilot } : {}),
+      ...(proofs ? { proofs } : {}),
+      ...(exposures ? { exposures } : {}),
     },
+  };
+}
+
+/** A stored proof attempt (spec 26), or null when malformed. */
+function cleanProof(v: Record<string, unknown>): ProofAttempt | null {
+  const str = (x: unknown): x is string => typeof x === "string" && x.length > 0;
+  if (!str(v.card) || !str(v.session) || !isIsoTime(v.at) || typeof v.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
+  if (v.mode !== "recall" && v.mode !== "apply" && v.mode !== "connect") return null;
+  if (v.verdict !== "correct" && v.verdict !== "close" && v.verdict !== "wrong") return null;
+  if (typeof v.assisted !== "boolean") return null;
+  if (v.dueAt !== undefined && !isIsoTime(v.dueAt)) return null;
+  if (v.variant !== undefined && !str(v.variant)) return null;
+  return {
+    card: v.card,
+    mode: v.mode,
+    ...(v.variant !== undefined ? { variant: v.variant as string } : {}),
+    session: v.session,
+    at: v.at as string,
+    day: v.day,
+    ...(v.dueAt !== undefined ? { dueAt: v.dueAt as string } : {}),
+    assisted: v.assisted,
+    verdict: v.verdict,
   };
 }
 

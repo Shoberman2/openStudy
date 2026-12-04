@@ -37,6 +37,7 @@ export const PILOT_EVENTS = new Set([
   "pages_saved_for_later",
   "pages_restored",
   "more_ideas_built",
+  "proof_attempted",
 ]);
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -50,7 +51,7 @@ const counts = (names: string) => Object.fromEntries(names.split(" ").map((k) =>
 export const PILOT_FIELDS: Record<string, Field> = {
   ...counts(
     "files pdf images slides docs other added duplicates attention failed ms count typed groups named pages items production " +
-      "eligible_new eligible_due eligible_early qualifying answered seconds sets waiting starter built",
+      "eligible_new eligible_due eligible_early qualifying answered seconds sets waiting starter built exposed_days",
   ),
   existing: "b",
   sample: "b",
@@ -60,11 +61,14 @@ export const PILOT_FIELDS: Record<string, Field> = {
   shortlist: "id",
   session: "id",
   idea: "id",
+  card: "id",
   ideas: "ids",
   decision: ["star", "skip", "unstar", "undo"],
   kind: ["lesson", "review", "connection"],
   mode: ["type", "term-type", "q-recall"],
   verdict: ["correct", "close", "wrong"],
+  due: ["new", "due", "early"],
+  proof: ["recall", "apply", "connect"],
 };
 
 type PropValue = string | number | boolean | string[];
