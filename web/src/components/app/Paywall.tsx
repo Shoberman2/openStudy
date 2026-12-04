@@ -44,6 +44,8 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
   }, [from, update]);
 
   const close = () => {
+    // Closed now, even while the screen behind is still on its way: a late answer does nothing.
+    open.current = false;
     update((l) => logEvent(l, "paywall_close", {}));
     onClose();
   };

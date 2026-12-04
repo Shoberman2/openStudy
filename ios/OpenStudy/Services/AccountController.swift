@@ -11,6 +11,13 @@ final class AccountController: ObservableObject {
 
     private var remote: ServerConfig.Remote?
     private var remoteAt: Date?
+    /// When the answer came on the uptime clock, which setting the device clock back does not move.
+    private var remoteUptime: TimeInterval?
+    /// The server's answer is over 5 minutes old (or missing), read on both clocks (spec 24).
+    private var configStale: Bool {
+        guard let at = remoteAt, let up = remoteUptime else { return true }
+        return -at.timeIntervalSinceNow > 300 || ProcessInfo.processInfo.systemUptime - up > 300
+    }
     /// While Plus is for sale, the answer is asked again once it is 5 minutes old (spec 24), so an open
     /// screen (Profile's Start free trial) follows the switch without a reload or a return to the app.
     private var recheck: Task<Void, Never>?
@@ -56,7 +63,7 @@ final class AccountController: ObservableObject {
     private func freshState(_ era: Int) async -> AccountState {
         guard let server else { return .billingOff }
         // Asked again every few minutes, so a change on the server (Plus going on or off sale) reaches a running app.
-        if remote == nil || (remoteAt.map { -$0.timeIntervalSinceNow > 300 } ?? true) { await refreshConfig(server) }
+        if remote == nil || configStale { await refreshConfig(server) }
         guard let remote else {
             // Server unreachable: use the cached answer for a signed-in user.
             if let s = Keychain.session {
@@ -85,8 +92,7 @@ final class AccountController: ObservableObject {
             // No answer while the last one (over 5 minutes old) said Plus was for sale: asked again in 30
             // seconds, so a lock the server has lifted meanwhile does not stay up until something else
             // asks (spec 24). A fresher answer keeps its own 5-minute re-check.
-            let stale = remoteAt.map { -$0.timeIntervalSinceNow > 300 } ?? true
-            if mine > configUsed, stale, remote?.billing == true || lastForSale { askAgain(after: 30) }
+            if mine > configUsed, configStale, remote?.billing == true || lastForSale { askAgain(after: 30) }
             return nil
         }
         // A newer answer is already in use: this one is out of date.
@@ -94,6 +100,7 @@ final class AccountController: ObservableObject {
         configUsed = mine
         remote = fresh
         remoteAt = Date()
+        remoteUptime = ProcessInfo.processInfo.systemUptime
         lastForSale = fresh.billing
         recheck?.cancel()
         if fresh.billing { askAgain(after: 301) }
@@ -102,12 +109,15 @@ final class AccountController: ObservableObject {
         return fresh
     }
 
+    /// Reloads after `seconds`. Only the wait can be canceled (by a newer re-check): once the reload
+    /// begins, the task lets go of `recheck`, so a re-check scheduled during it never cancels its requests.
     private func askAgain(after seconds: UInt64) {
         recheck?.cancel()
         recheck = Task { [weak self] in
             try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.reload()
+            guard !Task.isCancelled, let self else { return }
+            self.recheck = nil
+            await self.reload()
         }
     }
 
