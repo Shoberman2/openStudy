@@ -1,0 +1,159 @@
+import Foundation
+import UIKit
+
+/// Saves the library to the signed-in account (spec 29, on the iPhone in spec 35): about 20 seconds
+/// after it changes (at least once a minute while changes keep coming), when the app goes to the
+/// background, and right after the account's first bring-in on this iPhone was checked. A save keeps what
+/// only the account's copy has (`AccountSave.copy`) and only replaces the version it read: when another
+/// device saved in between, it reads that copy and tries again, three times at most.
+@MainActor
+final class AccountSaver: ObservableObject {
+    weak var store: Store?
+
+    /// This iPhone's last save for the signed-in account, as Profile shows it.
+    @Published private(set) var status: AccountSave.Status?
+    @Published private(set) var savedAt: Date?
+
+    /// The accounts whose first bring-in was checked since launch: only their library is saved.
+    private var ready: Set<String> = []
+    private var timer: Task<Void, Never>?
+    private var firstChange: Date?
+    private var saving = false
+    private var again = false
+    /// The copy this iPhone saved last, so an unchanged copy is not read again.
+    private var cached: (userId: String, version: Int, json: [String: Any])?
+
+    /// This iPhone's record for one account (UserDefaults).
+    struct DeviceState: Codable, Equatable {
+        var version: Int?
+        var mine: String?
+        var savedAt: Date?
+        var status: AccountSave.Status?
+        var logged: Bool?
+    }
+    static func key(_ userId: String) -> String { "accountSave.\(userId)" }
+    static func state(_ userId: String) -> DeviceState {
+        UserDefaults.standard.data(forKey: key(userId)).flatMap { try? JSONDecoder().decode(DeviceState.self, from: $0) } ?? DeviceState()
+    }
+    private func update(_ userId: String, _ change: (inout DeviceState) -> Void) {
+        var s = Self.state(userId)
+        change(&s)
+        UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: Self.key(userId))
+        if signedInId == userId { status = s.status; savedAt = s.savedAt }
+    }
+
+    private var signedInId: String? {
+        let s = AccountController.shared.state
+        return s.signedIn ? s.userId : nil
+    }
+
+    /// The account signed in or out: Profile shows that account's last save.
+    func show(_ userId: String?) {
+        let s = userId.map(Self.state)
+        status = s?.status
+        savedAt = s?.savedAt
+    }
+
+    /// The account's first bring-in on this iPhone was checked (or was done before): its library can be saved.
+    func accountReady(_ userId: String) {
+        ready.insert(userId)
+        Task { await saveNow() }
+    }
+
+    func isReady(_ userId: String) -> Bool { ready.contains(userId) }
+
+    /// The library changed: saved about 20 seconds later, and at least once a minute while it keeps changing.
+    func libraryChanged() {
+        guard let id = signedInId, ready.contains(id) else { return }
+        let now = Date()
+        let first = firstChange ?? now
+        firstChange = first
+        let due = min(now.addingTimeInterval(20), first.addingTimeInterval(60))
+        timer?.cancel()
+        timer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, due.timeIntervalSinceNow) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.saveNow()
+        }
+    }
+
+    /// Going to the background: saved now, with the time iOS gives to finish.
+    func saveInBackground() {
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "Save to account") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        Task {
+            await saveNow()
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
+        }
+    }
+
+    func saveNow() async {
+        timer?.cancel()
+        timer = nil
+        firstChange = nil
+        guard let store, let userId = signedInId, ready.contains(userId) else { return }
+        if saving { again = true; return }
+        saving = true
+        defer {
+            saving = false
+            if again { again = false; Task { await saveNow() } }
+        }
+        // Nothing is sent when the library has not changed since this iPhone's last save to this account.
+        if AccountSave.fingerprint(store.library) == Self.state(userId).mine { return }
+        for _ in 0..<3 {
+            let resets = store.resets
+            var base: [String: Any]?
+            var at: Int?
+            switch await AccountController.shared.readStoredCopy(versionOnly: true) {
+            case .copy(let id, _, let version) where id == userId:
+                if let c = cached, c.userId == userId, c.version == version {
+                    base = c.json; at = version
+                } else {
+                    switch await AccountController.shared.readStoredCopy(versionOnly: false) {
+                    case .copy(let id, let json, let version) where id == userId: base = json; at = version
+                    case .none(let id) where id == userId: base = nil; at = nil
+                    case .signedOut, .copy, .none: return
+                    case .failed: update(userId) { $0.status = .failed }; return
+                    }
+                }
+            case .none(let id) where id == userId:
+                base = nil; at = nil
+            case .signedOut, .copy, .none:
+                return
+            case .failed:
+                update(userId) { $0.status = .failed }
+                return
+            }
+            // A Reset while the copy was read: the cleared library is saved after it.
+            guard store.resets == resets, signedInId == userId else { again = true; return }
+            // The library as it is now, read after the copy.
+            let lib = store.library
+            let mine = AccountSave.fingerprint(lib)
+            if mine == Self.state(userId).mine { return }
+            guard let copy = try? AccountSave.copy(lib, over: base) else { update(userId) { $0.status = .failed }; return }
+            guard let body = AccountSave.body(copy) else { update(userId) { $0.status = .tooLarge }; return }
+            let pages = (copy["pages"] as? [Any])?.count ?? 0
+            switch await AccountController.shared.writeStoredCopy(body, pages: pages, prev: at, userId: userId) {
+            case .saved:
+                let version = (at ?? 0) + 1
+                cached = (userId, version, copy)
+                let first = Self.state(userId).logged != true
+                update(userId) { $0.version = version; $0.mine = mine; $0.savedAt = Date(); $0.status = .saved; $0.logged = true }
+                // Once per account on this iPhone. The usage history is not in the copy, so this is not a change to save.
+                if first, signedInId == userId { store.library.log("library_saved", ["kind": .string("first")]) }
+                return
+            case .conflict:
+                continue
+            case .signedOut:
+                return
+            case .failed:
+                update(userId) { $0.status = .failed }
+                return
+            }
+        }
+        update(userId) { $0.status = .failed }
+    }
+}

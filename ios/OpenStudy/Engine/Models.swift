@@ -49,7 +49,7 @@ public struct Profile: Codable, Equatable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case onboarded, bringing, goals, practice, dailyGoalXP, reminder, name }
+    enum CodingKeys: String, CodingKey, CaseIterable { case onboarded, bringing, goals, practice, dailyGoalXP, reminder, name }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
@@ -77,7 +77,7 @@ public struct Stats: Codable, Equatable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case xp, streak, longestStreak, lastActiveDay, freezes, dayXP }
+    enum CodingKeys: String, CodingKey, CaseIterable { case xp, streak, longestStreak, lastActiveDay, freezes, dayXP }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         xp = try c.decodeIfPresent(Int.self, forKey: .xp) ?? 0
@@ -119,7 +119,7 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         self.focusLessons = focusLessons; self.focusAsked = focusAsked
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, author, color, createdAt, focus, quotesAsked, sample, type, goalDate, minutesPerDay, category, focusLessons, focusAsked }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, title, author, color, createdAt, focus, quotesAsked, sample, type, goalDate, minutesPerDay, category, focusLessons, focusAsked }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -169,7 +169,7 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
         self.words = words; self.imageHash = imageHash; self.pageNumber = pageNumber
     }
 
-    enum CodingKeys: String, CodingKey { case id, projectId, kind, text, header, suggestedTitle, suggestedAuthor, image, assetId, createdAt, sourceName, sourceIndex, heading, verbatim, folder, noteId, words, imageHash, pageNumber }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, kind, text, header, suggestedTitle, suggestedAuthor, image, assetId, createdAt, sourceName, sourceIndex, heading, verbatim, folder, noteId, words, imageHash, pageNumber }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -238,6 +238,8 @@ public struct Lesson: Codable, Identifiable, Equatable, Hashable {
     /// v7: a writer already had its one try at concept questions for this lesson (spec 13.6).
     public var conceptsWritten: Bool?
 
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, title, summary, kind, order, level, sessions, conceptsWritten }
+
     public var isQuotes: Bool { kind == "quotes" }
 
     public init(id: String = IDGen.make(), projectId: String, title: String, summary: String, kind: String = "theme", order: Int, level: Int = 0, sessions: Int = 0) {
@@ -295,7 +297,7 @@ public struct Card: Codable, Identifiable, Equatable, Hashable {
         self.concept = concept
     }
 
-    enum CodingKeys: String, CodingKey { case id, lessonId, projectId, pageId, kind, statement, cloze, question, answer, distractors, falseStatement, attribution, term, definition, concept, srs }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, lessonId, projectId, pageId, kind, statement, cloze, question, answer, distractors, falseStatement, attribution, term, definition, concept, srs }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -341,7 +343,7 @@ public struct Library: Codable, Equatable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case version, profile, stats, projects, pages, lessons, cards, events }
+    enum CodingKeys: String, CodingKey, CaseIterable { case version, profile, stats, projects, pages, lessons, cards, events }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
