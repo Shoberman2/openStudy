@@ -64,6 +64,16 @@ describe("Apple Books excerpts (spec 20)", () => {
     expect(again.lib.pages).toHaveLength(1);
   });
 
+  it("review round 10: sharing an excerpt again after its group was renamed on Sort is still a duplicate", () => {
+    const first = saveExcerpts(emptyLibrary(), WITH_LINK, "link");
+    expect(first.added[0].sourceBook).toBe("the sign of the four\u0000arthur conan doyle");
+    const id = first.added[0].id;
+    const renamed = { ...first.lib, pages: first.lib.pages.map((p) => (p.id === id ? { ...p, suggestedTitle: "Holmes excerpts" } : p)) };
+    const again = saveExcerpts(renamed, WITH_LINK, "link");
+    expect(again.added).toHaveLength(0);
+    expect(again.duplicates).toBe(1);
+  });
+
   it("reads the text from the link fragment without turning + into a space", () => {
     expect(excerptFromHash(`#t=${encodeURIComponent("C++ and 1 + 1")}`)).toBe("C++ and 1 + 1");
     expect(excerptFromHash(`#t=${encodeURIComponent(WITH_LINK)}`)).toBe(WITH_LINK);
