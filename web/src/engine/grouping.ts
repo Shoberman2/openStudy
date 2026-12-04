@@ -52,7 +52,7 @@ export const LOOSE_NOTES = "Loose notes";
 export const WORDS_TITLE = "Words";
 export const WORDS_CATEGORY = "Vocabulary";
 export const COURSE_CODE = /\b([A-Z]{2,5})\s?-?(\d{2,4}[A-Z]?)\b/g;
-const FILE_KINDS = new Set<PageKind>(["pdf", "slides", "doc"]);
+export const FILE_KINDS = new Set<PageKind>(["pdf", "slides", "doc"]);
 const LECTURE_NAME = /\b(lecture|lec\s?\d|week\s?\d|slides|syllabus|midterm|final exam|seminar|tutorial|lab\s?\d)\b/i;
 const THREE_HOURS = 3 * 3600 * 1000;
 /** Words that name a session, not the course ("BIO 101 Lecture 5" is titled "BIO 101"). */

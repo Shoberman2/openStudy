@@ -19,6 +19,7 @@ import {
   type PilotEvent,
   type PilotRun,
   type ProjectColor,
+  type Unbuilt,
   type WebImport,
 } from "./types";
 import { addDays, localDay, newId } from "./util";
@@ -89,6 +90,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const r = raw as Record<string, unknown>;
   const choices = keep<IdeaChoice>(r.choices, (v) => (v.d === "star" || v.d === "skip") && typeof v.at === "string" ? { d: v.d, at: v.at } : null);
   const later = keep<LaterHold>(r.later, (v) => (typeof v.at === "string" ? { at: v.at } : null));
+  const unbuilt = keep<Unbuilt>(r.unbuilt, (v) => (typeof v.projectId === "string" && typeof v.at === "string" ? { projectId: v.projectId, at: v.at } : null));
   const activityRaw = keep<number>(r.activity, () => null, (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
   const activity = activityRaw && Object.fromEntries(Object.entries(activityRaw).filter(([k]) => /^\d{4}-\d{2}-\d{2}(\|[A-Za-z0-9_-]{1,40})?$/.test(k)));
   const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) => (isIsoTime(v.startedAt) ? { startedAt: v.startedAt } : null));
@@ -100,6 +102,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       ...(typeof resetId === "string" ? { resetId } : {}),
       ...(choices ? { choices } : {}),
       ...(later ? { later } : {}),
+      ...(unbuilt ? { unbuilt } : {}),
       ...(activity && Object.keys(activity).length ? { activity } : {}),
       ...(pilotRuns ? { pilotRuns } : {}),
       ...(pilot ? { pilot } : {}),

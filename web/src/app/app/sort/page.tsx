@@ -10,8 +10,8 @@ import { matchingProject } from "@/engine/identity";
 import { detectionSummary } from "@/engine/summary";
 import { wordEntries } from "@/engine/classbuilder";
 import { sortDoneProps } from "@/engine/events";
-import { createProject, currentLesson, extendProject, inboxPages, logEvent, materialize, projectLessons } from "@/engine/library";
-import type { Library, Page as LibPage, Project, ProjectType } from "@/engine/types";
+import { createProject, currentLesson, extendProject, logEvent, materialize, projectLessons } from "@/engine/library";
+import type { IdeaChoice, Library, Page as LibPage, Project, ProjectType } from "@/engine/types";
 import { newId } from "@/engine/util";
 import { buildLessons, smartDefine, suggestGroups } from "@/lib/ai";
 import { toBuildPages } from "@/lib/actions";
@@ -23,8 +23,22 @@ import { PageThumb } from "@/components/app/PageThumb";
 import { Paywall } from "@/components/app/Paywall";
 import { ProgressBar, Sheet } from "@/components/ui/basics";
 import { OptionTile } from "@/components/ui/OptionTile";
-import { StudyShortlist } from "@/components/app/StudyShortlist";
-import { buildShortlist, type Shortlist } from "@/engine/salience";
+import { StudyShortlist, type IdeaDecision } from "@/components/app/StudyShortlist";
+import { SourceThumb } from "@/components/app/SourceImage";
+import { pickShortlist, rankGroups, type RankedGroup, type Shortlist, type StudyIdea } from "@/engine/salience";
+import {
+  decideIdea,
+  ideaPage,
+  markUnbuilt,
+  REASON_COPY,
+  restoreToInbox,
+  saveForLater,
+  savedPages,
+  sortablePages,
+  starterPageIds,
+  triageGroups,
+  type Triage,
+} from "@/engine/triage";
 import { appendPilotEvent, opaqueId } from "@/engine/pilot";
 import { useImportQueue } from "@/lib/import-queue";
 import { SHORTLIST_HANDOFF } from "@/lib/drill-log";
@@ -65,6 +79,13 @@ const TYPES: [ProjectType, string][] = [
   ["other", "Other"],
 ];
 
+/** "A, B, C and 2 more": names a few sets without a long list. */
+function titleList(gs: { title: string }[]): string {
+  const names = gs.map((g) => g.title.trim() || UNSORTED);
+  if (names.length <= 3) return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+}
+
 export default function SortPage() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
@@ -77,13 +98,20 @@ export default function SortPage() {
   const { account } = useAccount();
   const [paywall, setPaywall] = useState<string | null>(null);
   const plusFirst = (from: string, go: () => void) => (needsPlus(account) ? setPaywall(from) : go());
-  const inbox = useMemo(() => inboxPages(lib), [lib]);
+  // Pages saved for later (spec 23) wait outside the inbox until restored.
+  const inbox = useMemo(() => sortablePages(lib), [lib]);
   const inboxIds = useMemo(() => new Set(inbox.map((p) => p.id)), [inbox]);
+  const saved = useMemo(() => savedPages(lib), [lib]);
   const started = useRef(false);
-  const [shortlist, setShortlist] = useState<Shortlist | null>(null);
+  const [rankedGroups, setRankedGroups] = useState<RankedGroup[] | null>(null);
   const [startingDrill, setStartingDrill] = useState(false);
   const ranked = useRef(false);
   const shortlistId = useRef(newId());
+  const [last, setLast] = useState<(IdeaDecision & { prev?: IdeaChoice }) | null>(null);
+  const [sourceOf, setSourceOf] = useState<StudyIdea | null>(null);
+  const [filing, setFiling] = useState<{ i: number; n: number; title: string } | null>(null);
+  const [filed, setFiled] = useState<{ sets: number; pages: number; waiting: number } | null>(null);
+  const choices = lib.webStudy?.choices;
 
   useEffect(() => {
     if (!ready || started.current) return;
@@ -101,12 +129,14 @@ export default function SortPage() {
     ranked.current = true;
     const t = setTimeout(() => {
       const named = groups.filter((g) => g.title.trim() && g.title !== UNSORTED);
-      const list = buildShortlist(named, new Map(toBuildPages(inbox).map((p) => [p.id, p])));
-      setShortlist(list);
+      // Ranked once; Star and Skip re-pick from these rankings without ranking again.
+      const rg = rankGroups(named, new Map(toBuildPages(inbox).map((p) => [p.id, p])));
+      setRankedGroups(rg);
       const sid = shortlistId.current;
-      if (!list && !groups.length) return;
+      if (!groups.length) return;
       const batch = currentBatch();
       update((l) => {
+        const list = pickShortlist(rg, l.webStudy?.choices ?? {});
         const next = list ? logEvent(l, "shortlist_shown", { ideas: list.ideas.length, typed: list.ideas.filter((i) => i.typed).length }) : l;
         // Pilot (spec 23): an inbox with no shortlist is recorded too, with a count of 0.
         return appendPilotEvent(
@@ -148,6 +178,20 @@ export default function SortPage() {
     () => (groups ? groups.map((g) => ({ ...g, pageIds: g.pageIds.filter((id) => inboxIds.has(id)) })).filter((g) => g.pageIds.length) : null),
     [groups, inboxIds],
   );
+  // The shortlist follows Star and Skip, and drops a group once it is filed or saved for later.
+  const shortlist: Shortlist | null = useMemo(() => {
+    if (!rankedGroups || !visible) return null;
+    const keys = new Set(visible.map((g) => g.key));
+    return pickShortlist(
+      rankedGroups.filter((r) => keys.has(r.groupKey)),
+      choices ?? {},
+    );
+  }, [rankedGroups, visible, choices]);
+  // Which suggested sets are sure enough to file in one action (spec 23).
+  const triage = useMemo(
+    () => (visible ? triageGroups(visible, new Map(inbox.map((p) => [p.id, p])), lib.projects) : new Map<string, Triage>()),
+    [visible, inbox, lib.projects],
+  );
 
   if (!ready) return <Loading />;
   const byId = new Map(lib.pages.map((p) => [p.id, p]));
@@ -185,6 +229,92 @@ export default function SortPage() {
     setMovePage(null);
   };
 
+  // Star, Skip and Undo (spec 23): only the suggestion changes, never a card or its schedule.
+  const decide = (idea: StudyIdea, d: "star" | "skip" | null) => {
+    const prev = lib.webStudy?.choices?.[idea.key];
+    setLast({ key: idea.key, title: idea.title, d: d ?? "unstar", prev });
+    const sid = shortlistId.current;
+    update((l) =>
+      appendPilotEvent(decideIdea(l, idea.key, d), "suggestion_decided", (run) => ({ shortlist: sid, idea: opaqueId(run, idea.key), decision: d ?? "unstar" })),
+    );
+  };
+  const undo = () => {
+    if (!last) return;
+    const { key, prev } = last;
+    const sid = shortlistId.current;
+    update((l) => appendPilotEvent(decideIdea(l, key, prev?.d ?? null), "suggestion_decided", (run) => ({ shortlist: sid, idea: opaqueId(run, key), decision: "undo" })));
+    setLast(null);
+  };
+  const starredIn = (g: Group) => {
+    const ids = new Set(g.pageIds);
+    return new Set(
+      Object.entries(lib.webStudy?.choices ?? {})
+        .filter(([, c]) => c.d === "star")
+        .map(([k]) => ideaPage(k))
+        .filter((id) => ids.has(id)),
+    );
+  };
+  const saveLater = (list: Group[]) => {
+    const ids = list.flatMap((g) => g.pageIds);
+    const props = { pages: ids.length, sets: list.length };
+    update((l) => appendPilotEvent(logEvent(saveForLater(l, ids), "pages_saved_for_later", props), "pages_saved_for_later", props));
+  };
+  const restoreAll = () => {
+    const props = { pages: saved.length };
+    update((l) => appendPilotEvent(logEvent(restoreToInbox(l), "pages_restored", props), "pages_restored", props));
+    // Regroup with the restored pages, so they land in their own sets instead of Unsorted.
+    started.current = false;
+    setGroups(null);
+    setFiled(null);
+  };
+
+  // File suggested sets (spec 23): each sure set is made (or added to its matching set) from a
+  // starter bite of its pages; the rest are filed too and wait for Find more ideas.
+  const fileGroups = async (list: Group[]) => {
+    const made = [...lib.projects];
+    let sets = 0;
+    let pages = 0;
+    let waiting = 0;
+    for (const [i, g] of list.entries()) {
+      setFiling({ i: i + 1, n: list.length, title: g.title.trim() });
+      const starter = starterPageIds(g.pageIds, starredIn(g));
+      const ready = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), update);
+      const match = matchingProject(made, g.title.trim(), g.author);
+      const { result } = await buildLessons(
+        { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
+        toBuildPages(ready),
+        lib.profile,
+      );
+      const projectId = match?.id ?? newId();
+      const quotes = !match && g.type === "book" && result.quotes.length >= 3 ? result.quotes : [];
+      const built = match ? null : materialize(projectId, result, quotes);
+      update((l) => {
+        // Only pages still in the inbox are filed: another tab may have filed some meanwhile.
+        const free = new Set(l.pages.filter((p) => p.projectId === null).map((p) => p.id));
+        const ids = g.pageIds.filter((id) => free.has(id));
+        if (!ids.length) return l;
+        const rest = ids.filter((id) => !starter.includes(id));
+        let next: Library;
+        if (match) {
+          const hasQuotes = l.lessons.some((x) => x.projectId === match.id && x.kind === "quotes");
+          next = logEvent(extendProject(l, match.id, ids, result, hasQuotes || match.focus === "ideas+quotes" ? result.quotes : []), "pages_added", { pages: ids.length, projectId: match.id });
+        } else {
+          next = addProject(l, { ...g, pageIds: ids }, { ...built!, projectId }, { focus: quotes.length ? "ideas+quotes" : "ideas", quotesAsked: true });
+          const p = next.projects.find((x) => x.id === projectId);
+          if (p) made.push(p);
+        }
+        sets++;
+        pages += ids.length;
+        waiting += rest.length;
+        return markUnbuilt(restoreToInbox(next, ids), projectId, rest);
+      });
+    }
+    const props = { sets, pages, waiting };
+    update((l) => appendPilotEvent(logEvent(l, "sets_filed", props), "sets_filed", props));
+    setFiling(null);
+    setFiled(props);
+  };
+
   const addToExisting = async (g: Group, project: Project) => {
     const pages = await withDefinitions(g.pageIds.map((id) => byId.get(id)!).filter(Boolean), update);
     const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(pages), lib.profile);
@@ -198,6 +328,8 @@ export default function SortPage() {
 
   // Unsorted and "Loose notes" stay here for the user to decide (spec 9.6).
   const todo = (visible ?? []).filter((g) => g.title.trim() && g.title !== UNSORTED && g.title !== LOOSE_NOTES);
+  const strong = todo.filter((g) => triage.get(g.key)?.strength === "strong");
+  const unsure = (visible ?? []).filter((g) => triage.get(g.key)?.strength === "uncertain");
 
   // "Create all" (spec 9.6): every group but Unsorted, one at a time, no per-project questions.
   const createAll = async () => {
@@ -249,7 +381,9 @@ export default function SortPage() {
   const shortGroup = shortlist ? (visible ?? []).find((g) => g.key === shortlist.groupKey) : undefined;
   const startShortlist = async (g: Group, list: Shortlist) => {
     setStartingDrill(true);
-    const pages = g.pageIds.map((id) => byId.get(id)!).filter(Boolean);
+    // A big set starts from a starter bite that holds the shortlisted ideas (spec 23); the rest wait.
+    const starter = starterPageIds(g.pageIds, new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]));
+    const pages = starter.map((id) => byId.get(id)!).filter(Boolean);
     const match = matchingProject(lib.projects, g.title.trim(), g.author);
     const { result } = await buildLessons(
       { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
@@ -262,7 +396,8 @@ export default function SortPage() {
         ? logEvent(extendProject(l, projectId, g.pageIds, result, []), "pages_added", { pages: g.pageIds.length, projectId })
         : addProject(l, g, { ...materialize(projectId, result, []), projectId }, { focus: "ideas", quotesAsked: false });
       const started = logEvent(next, "shortlist_started", { ideas: list.ideas.length, pages: g.pageIds.length, existing: !!match });
-      return appendPilotEvent(started, "shortlist_started", { shortlist: shortlistId.current, pages: g.pageIds.length, existing: !!match }, new Date(), `${shortlistId.current}:started`);
+      const logged = appendPilotEvent(started, "shortlist_started", { shortlist: shortlistId.current, pages: g.pageIds.length, existing: !!match }, new Date(), `${shortlistId.current}:started`);
+      return markUnbuilt(logged, projectId, g.pageIds.filter((id) => !starter.includes(id)));
     };
     // IDs are made inside the update, so the topic to open is read from the same saved library.
     const goal = list.ideas[0]?.title;
@@ -290,6 +425,31 @@ export default function SortPage() {
           <div className="flex items-center gap-3 py-16 text-muted">
             <LoaderCircle className="animate-spin" size={22} /> Grouping pages by book
           </div>
+        ) : visible.length === 0 && (saved.length > 0 || filed) ? (
+          <div className="py-12 text-center" data-testid="inbox-clear">
+            <h2 className="text-[24px] font-black">Inbox clear</h2>
+            {filed && (
+              <p className="mt-1 text-muted">
+                Filed {filed.pages} page{filed.pages === 1 ? "" : "s"} into {filed.sets} study set{filed.sets === 1 ? "" : "s"}.
+                {filed.waiting > 0 ? " Each set starts small. Find more ideas on a set builds the next topics." : ""}
+              </p>
+            )}
+            {saved.length > 0 && (
+              <p className="mt-1 text-muted">
+                {saved.length} page{saved.length === 1 ? "" : "s"} saved for later.
+              </p>
+            )}
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link href="/app" className="btn">
+                Home
+              </Link>
+              {saved.length > 0 && (
+                <button className="btn btn-secondary" onClick={restoreAll}>
+                  Restore to inbox
+                </button>
+              )}
+            </div>
+          </div>
         ) : visible.length === 0 ? (
           <div className="py-12 text-center">
             <h2 className="text-[24px] font-black">Nothing to sort</h2>
@@ -311,6 +471,10 @@ export default function SortPage() {
                 ideas={shortlist.ideas}
                 starting={startingDrill}
                 onStart={() => plusFirst("shortlist", () => void startShortlist(shortGroup, shortlist))}
+                onDecide={decide}
+                onSource={setSourceOf}
+                last={last}
+                onUndo={undo}
               />
             )}
             <h2 className="text-[26px] font-black leading-tight tracking-tight">
@@ -324,7 +488,54 @@ export default function SortPage() {
             <p className="mt-1 text-muted">
               Check the names and move any page that landed in the wrong set.
             </p>
-            {todo.length >= 2 && (
+            {filed && (
+              <p className="mt-4 font-bold" role="status">
+                Filed {filed.pages} page{filed.pages === 1 ? "" : "s"} into {filed.sets} study set{filed.sets === 1 ? "" : "s"}.
+              </p>
+            )}
+            {(strong.length > 0 || unsure.length > 0) && !bulk && (
+              <section className="mt-5 rounded-[16px] bg-shelf p-4" data-testid="triage">
+                {filing ? (
+                  <div aria-live="polite">
+                    <p className="font-extrabold">
+                      Filing {filing.i} of {filing.n}: {filing.title}
+                    </p>
+                    <div className="mt-3">
+                      <ProgressBar value={(filing.i - 1) / filing.n} label="Filing study sets" />
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {strong.length > 0 && (
+                      <>
+                        <p className="font-extrabold">
+                          {strong.length} study set{strong.length === 1 ? "" : "s"} named by {strong.length === 1 ? "its" : "their"} source
+                        </p>
+                        <p className="mt-1 text-[15px] text-muted">{titleList(strong)}</p>
+                        <button
+                          className={`btn btn-block mt-3 ${shortlist && shortGroup ? "btn-secondary" : ""}`}
+                          onClick={() => plusFirst("file_sets", () => void fileGroups(strong))}
+                        >
+                          File {strong.length === 1 ? "this suggested set" : `${strong.length} suggested sets`}
+                        </button>
+                      </>
+                    )}
+                    {unsure.length > 0 && (
+                      <>
+                        <p className={`font-extrabold ${strong.length ? "mt-5" : ""}`}>
+                          {unsure.length} need{unsure.length === 1 ? "s" : ""} a look
+                        </p>
+                        <p className="mt-1 text-[15px] text-muted">{titleList(unsure)}</p>
+                        <button className="btn btn-secondary btn-block mt-3" onClick={() => saveLater(unsure)}>
+                          {unsure.length === 1 ? "Save it for later" : `Save all ${unsure.length} for later`}
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+            {todo.length >= 2 && !filing && (
               <section className="mt-5 rounded-[16px] bg-shelf p-4" data-testid="create-all">
                 {bulk ? (
                   <div aria-live="polite">
@@ -336,7 +547,7 @@ export default function SortPage() {
                     </div>
                   </div>
                 ) : (
-                  <button className={`btn btn-block ${shortlist && shortGroup ? "btn-secondary" : ""}`} onClick={() => plusFirst("create_all", () => void createAll())}>
+                  <button className={`btn btn-block ${(shortlist && shortGroup) || strong.length ? "btn-secondary" : ""}`} onClick={() => plusFirst("create_all", () => void createAll())}>
                     Create all {todo.length} study sets
                   </button>
                 )}
@@ -375,6 +586,14 @@ export default function SortPage() {
                         ))}
                       </div>
                     </div>
+                    {(() => {
+                      const t = triage.get(g.key);
+                      return t?.strength === "uncertain" ? (
+                        <p className="mt-1 text-[15px] text-muted" data-testid="needs-look">
+                          {REASON_COPY[t.reason]}
+                        </p>
+                      ) : null;
+                    })()}
                     <ul className="no-scrollbar -mx-4 mt-2 flex gap-3 overflow-x-auto px-4 pb-1 sm:-mx-5 sm:px-5">
                       {g.pageIds.map((id) => {
                         const pg = byId.get(id);
@@ -431,14 +650,46 @@ export default function SortPage() {
                         </button>
                       )}
                     </div>
+                    {triage.get(g.key)?.strength === "uncertain" && (
+                      <button className="-ml-2 mt-2 h-11 rounded-[10px] px-2 text-[15px] font-extrabold text-muted hover:bg-paper" onClick={() => saveLater([g])}>
+                        Save for later
+                      </button>
+                    )}
                   </section>
                 );
               })}
             </div>
+            {saved.length > 0 && (
+              <section className="mt-10 rounded-[16px] bg-shelf p-4" data-testid="saved-for-later">
+                <h3 className="text-[18px] font-extrabold">Saved for Later</h3>
+                <p className="mt-1 text-[15px] text-muted">
+                  {saved.length} page{saved.length === 1 ? "" : "s"} waiting outside the inbox.
+                </p>
+                <button className="btn btn-secondary btn-sm mt-3" onClick={restoreAll}>
+                  Restore to inbox
+                </button>
+              </section>
+            )}
           </>
         )}
       </Page>
 
+
+      <Sheet open={!!sourceOf} onClose={() => setSourceOf(null)} label="Source page">
+        {sourceOf &&
+          (() => {
+            const pg = byId.get(sourceOf.pageId);
+            return (
+              <>
+                <h3 className="pr-8 text-[20px] font-black">{pg?.sourceName ?? shortGroup?.title ?? "Source page"}</h3>
+                {pg?.image && <SourceThumb imageKey={pg.image} pageNumber={pg.pageNumber} className="mt-4" />}
+                <div className="mt-4 rounded-[14px] bg-shelf p-5">
+                  <p className="serif text-[18px] leading-relaxed whitespace-pre-line">{pg?.text ?? sourceOf.source}</p>
+                </div>
+              </>
+            );
+          })()}
+      </Sheet>
 
       <Sheet open={!!movePage} onClose={() => setMovePage(null)} label="Move page">
         {movePage && (

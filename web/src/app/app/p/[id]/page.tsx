@@ -4,6 +4,10 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { draftKey } from "@/engine/salience";
+import { appendPilotEvent } from "@/engine/pilot";
+import { markBuilt, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
+import { buildLessons } from "@/lib/ai";
 import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
 import { currentLesson, defineWord, extendProject, logEvent, projectLessons, setFocus, wordsToDefine } from "@/engine/library";
@@ -29,6 +33,7 @@ export default function ProjectPage() {
   const [open, setOpen] = useState<Lesson | null>(null);
   const [focusOpen, setFocusOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [finding, setFinding] = useState(false);
 
   if (!ready) return <Loading />;
   const project = lib.projects.find((p) => p.id === id);
@@ -53,6 +58,29 @@ export default function ProjectPage() {
   // Asked once the first drill is done, so creating a set leads straight to questions (17.2).
   const askFocus = focusOpen || (!project.focusAsked && !project.sample && themes.length >= 2 && lessons.some((l) => l.sessions > 0));
   const focused = themes.filter((l) => (project.focusLessons ?? []).includes(l.id));
+  // Find more ideas (spec 23): the next bite from pages filed into this set but not built yet.
+  const waiting = unbuiltPageIds(lib, project.id);
+  const findMore = async () => {
+    setFinding(true);
+    const ids = waiting.slice(0, STARTER_PAGES);
+    const bite = lib.pages.filter((p) => ids.includes(p.id));
+    const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(bite), lib.profile);
+    // Ideas skipped on the shortlist stay out.
+    const skipped = new Set(Object.entries(lib.webStudy?.choices ?? {}).filter(([, c]) => c.d === "skip").map(([k]) => k));
+    const kept = {
+      ...result,
+      lessons: result.lessons
+        .map((l) => ({ ...l, cards: l.cards.filter((c) => !skipped.has(draftKey(c) ?? "")) }))
+        .filter((l) => l.cards.length || l.pictures?.length),
+    };
+    update((l) => {
+      const hasQuotes = l.lessons.some((x) => x.projectId === project.id && x.kind === "quotes");
+      const next = markBuilt(extendProject(l, project.id, [], kept, hasQuotes || project.focus === "ideas+quotes" ? kept.quotes : []), ids);
+      const props = { pages: ids.length, built: next.lessons.length - l.lessons.length };
+      return appendPilotEvent(logEvent(next, "more_ideas_built", props), "more_ideas_built", props);
+    });
+    setFinding(false);
+  };
   const setType = (t: "book" | "class" | "other") => update((l) => ({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }));
 
   return (
@@ -129,26 +157,39 @@ export default function ProjectPage() {
         </div>
 
         {tab === "topics" ? (
-          <ul className="mt-4 grid grid-cols-1 gap-1 pb-10" aria-label="Topics">
-            {lessons.map((l) => (
-              <li key={l.id}>
-                <button className="flex w-full items-center gap-4 rounded-[14px] px-3 py-3 text-left hover:bg-shelf" onClick={() => setOpen(l)} aria-label={`${l.title}, level ${l.level} of 5`}>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[17px] font-extrabold">{l.title}</span>
-                    {next?.id === l.id ? (
-                      <span className="block text-[15px] font-bold text-blue">Next up</span>
-                    ) : (
-                      l.summary && <span className="block truncate text-[15px] text-muted">{l.summary}</span>
-                    )}
-                  </span>
-                  <span className="num flex-none text-[15px] font-bold text-muted">
-                    {l.level >= 5 ? "Mastered" : `Level ${l.level}`}
-                  </span>
+          <div className="pb-10">
+            <ul className="mt-4 grid grid-cols-1 gap-1" aria-label="Topics">
+              {lessons.map((l) => (
+                <li key={l.id}>
+                  <button className="flex w-full items-center gap-4 rounded-[14px] px-3 py-3 text-left hover:bg-shelf" onClick={() => setOpen(l)} aria-label={`${l.title}, level ${l.level} of 5`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[17px] font-extrabold">{l.title}</span>
+                      {next?.id === l.id ? (
+                        <span className="block text-[15px] font-bold text-blue">Next up</span>
+                      ) : (
+                        l.summary && <span className="block truncate text-[15px] text-muted">{l.summary}</span>
+                      )}
+                    </span>
+                    <span className="num flex-none text-[15px] font-bold text-muted">
+                      {l.level >= 5 ? "Mastered" : `Level ${l.level}`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {!lessons.length && !waiting.length && <p className="py-8 text-center text-muted">No topics yet. Add more notes to this study set.</p>}
+            </ul>
+            {waiting.length > 0 && (
+              <section className="mt-4 rounded-[16px] bg-shelf p-4" data-testid="more-ideas" aria-label="Find more ideas">
+                <p className="font-extrabold">
+                  {waiting.length} page{waiting.length === 1 ? "" : "s"} not in a topic yet
+                </p>
+                <p className="mt-1 text-[15px] text-muted">Topics are built {STARTER_PAGES} pages at a time, so reviews stay small.</p>
+                <button className="btn btn-secondary btn-block mt-3" onClick={() => void findMore()} disabled={finding} aria-busy={finding}>
+                  {finding ? "Finding ideas" : "Find more ideas"}
                 </button>
-              </li>
-            ))}
-            {!lessons.length && <p className="py-8 text-center text-muted">No topics yet. Add more notes to this study set.</p>}
-          </ul>
+              </section>
+            )}
+          </div>
         ) : (
           <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
         )}
