@@ -73,26 +73,35 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
     const { accessToken, accountsUp } = await import("./auth");
     // Accounts off or down: nothing would store them; keep the cursor so they go once it is back.
     if (!(await accountsUp())) return;
+    // The cursor only moves forward: turning sharing back on moves it to that moment.
+    const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
     let cursor = read(CURSOR_KEY);
     for (;;) {
+      cursor = later(cursor, read(CURSOR_KEY));
       // Turning sharing off stops a send between batches.
       if (!sharingUsage()) return;
-      let batch = pendingEvents(events, cursor);
-      if (!batch.length) return;
+      const pending = pendingEvents(events, cursor);
+      if (!pending.length) return;
       // Events from before a sign-out go on their own and without a token.
-      const anonThrough = read(ANON_KEY);
-      const before = anonThrough ? batch.filter((e) => e.t <= anonThrough) : [];
-      if (before.length) batch = before;
-      const token = before.length ? null : await accessToken().catch(() => null);
+      const fromBefore = () => {
+        const through = read(ANON_KEY);
+        return through ? pending.filter((e) => e.t <= through) : [];
+      };
+      const token = fromBefore().length ? null : await accessToken().catch(() => null);
+      // Checked again after waiting for the token: sharing, a sign-out and the cursor may have changed.
+      if (!sharingUsage()) return;
+      if (later(cursor, read(CURSOR_KEY)) !== cursor) continue;
+      const before = fromBefore();
+      const batch = before.length ? before : pending;
       const r = await fetch("/api/events", {
         method: "POST",
         keepalive,
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: { "Content-Type": "application/json", ...(token && !before.length ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
       });
       if (!r.ok) return;
-      cursor = batch[batch.length - 1].t;
-      write(CURSOR_KEY, cursor);
+      cursor = later(read(CURSOR_KEY), batch[batch.length - 1].t);
+      write(CURSOR_KEY, cursor!);
     }
   } catch {
     /* offline: the cursor stays, so these go next time */
