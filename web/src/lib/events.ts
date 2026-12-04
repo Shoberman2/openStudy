@@ -8,6 +8,7 @@ import type { LibEvent } from "@/engine/types";
 const INSTALL_KEY = "openstudy.installId";
 const CURSOR_KEY = "openstudy.eventsCursor";
 const SHARE_KEY = "openstudy.shareUsage";
+const ANON_KEY = "openstudy.eventsAnonThrough";
 
 function read(key: string): string | null {
   try {
@@ -42,28 +43,67 @@ export function setSharingUsage(on: boolean) {
   if (on) write(CURSOR_KEY, new Date().toISOString());
 }
 
-let sending = false;
+/**
+ * Signed out (spec 29): events logged until now, in any tab, that are not sent yet go without an
+ * account from here on, so they never count for the next account signed in on this device.
+ */
+export function signedOutNow() {
+  write(ANON_KEY, new Date().toISOString());
+}
 
-export async function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
-  if (sending || !sharingUsage()) return;
-  const batch = pendingEvents(events, read(CURSOR_KEY));
-  if (!batch.length) return;
-  sending = true;
+let inflight: Promise<void> | null = null;
+
+/**
+ * Sends the events after the cursor, batch after batch until none is left or one fails, one send at a
+ * time. A call during a send waits for it, then sends what is still after the cursor, so it resolves
+ * only once its events went (or could not): signing out waits for it.
+ */
+export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
+  if (inflight) return inflight.then(() => sendEvents(events, keepalive));
+  if (!sharingUsage() || !pendingEvents(events, read(CURSOR_KEY)).length) return Promise.resolve();
+  const run = send(events, keepalive).finally(() => {
+    inflight = null;
+  });
+  inflight = run;
+  return run;
+}
+
+async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
   try {
     const { accessToken, accountsUp } = await import("./auth");
     // Accounts off or down: nothing would store them; keep the cursor so they go once it is back.
     if (!(await accountsUp())) return;
-    const token = await accessToken().catch(() => null);
-    const r = await fetch("/api/events", {
-      method: "POST",
-      keepalive,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
-    });
-    if (r.ok) write(CURSOR_KEY, batch[batch.length - 1].t);
+    // The cursor only moves forward: turning sharing back on moves it to that moment.
+    const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+    let cursor = read(CURSOR_KEY);
+    for (;;) {
+      cursor = later(cursor, read(CURSOR_KEY));
+      // Turning sharing off stops a send between batches.
+      if (!sharingUsage()) return;
+      const pending = pendingEvents(events, cursor);
+      if (!pending.length) return;
+      // Events from before a sign-out go on their own and without a token.
+      const fromBefore = () => {
+        const through = read(ANON_KEY);
+        return through ? pending.filter((e) => e.t <= through) : [];
+      };
+      const token = fromBefore().length ? null : await accessToken().catch(() => null);
+      // Checked again after waiting for the token: sharing, a sign-out and the cursor may have changed.
+      if (!sharingUsage()) return;
+      if (later(cursor, read(CURSOR_KEY)) !== cursor) continue;
+      const before = fromBefore();
+      const batch = before.length ? before : pending;
+      const r = await fetch("/api/events", {
+        method: "POST",
+        keepalive,
+        headers: { "Content-Type": "application/json", ...(token && !before.length ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
+      });
+      if (!r.ok) return;
+      cursor = later(read(CURSOR_KEY), batch[batch.length - 1].t);
+      write(CURSOR_KEY, cursor!);
+    }
   } catch {
     /* offline: the cursor stays, so these go next time */
-  } finally {
-    sending = false;
   }
 }

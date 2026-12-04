@@ -210,6 +210,34 @@ export class LibrarySync {
     });
   }
 
+  /**
+   * The library as every tab has stored it, with this tab's changes made so far, read without writing
+   * or showing anything (spec 29: the account backup reads it; an unchanged library must not look like
+   * a change). Throws CHANGE_STOPPED when a Reset happened after `since`.
+   */
+  readStored(since: string | undefined): Promise<Library> {
+    const gen = this.generation;
+    return this.enqueue(async () => {
+      if (gen !== this.generation || since !== this.epoch) throw new Error(CHANGE_STOPPED);
+      await this.putsSettled();
+      await this.retryFailed();
+      let view: Library | null = null;
+      await this.transact((raw, journal) => {
+        view = fold(raw, journal);
+        return null;
+      });
+      const stored: Library = view!;
+      // Reset in this tab, or one it heard of, while the read was under way: stop too.
+      if (gen !== this.generation || since !== this.epoch) throw new Error(CHANGE_STOPPED);
+      if (epochOf(stored) !== since) {
+        // Another tab Reset: this tab takes it in, and the caller stops.
+        void this.refresh();
+        throw new Error(CHANGE_STOPPED);
+      }
+      return stored;
+    });
+  }
+
   /** Resolves once everything changed so far is folded into the stored library. */
   async settle(): Promise<void> {
     // Let a change made this tick reach its journal put first.
