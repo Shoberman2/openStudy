@@ -25,13 +25,24 @@ set -euo pipefail
 IOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$IOS_DIR"
 
+# One run at a time: a lock file holding the run's process id, created only if absent. A lock whose
+# process is gone (a run that was killed) is taken over. On Ctrl-C or a TERM, the lock is kept until
+# the running xcodebuild has stopped.
 mkdir -p build
-LOCK="build/.testflight.lock"
-if ! mkdir "$LOCK" 2>/dev/null; then
-  echo "error: another testflight.sh is running in this checkout (remove $IOS_DIR/$LOCK if it is not)" >&2
-  exit 1
+LOCK="$IOS_DIR/build/.testflight.lock"
+take_lock() { (set -o noclobber; echo "$$" > "$LOCK") 2>/dev/null; }
+if ! take_lock; then
+  holder="$(cat "$LOCK" 2>/dev/null || true)"
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null && rm -f "$LOCK" && take_lock; then
+    echo "note: took over the lock of an earlier run that ended without removing it" >&2
+  else
+    echo "error: another testflight.sh${holder:+ (process $holder)} is running in this checkout (if not, delete $LOCK)" >&2
+    exit 1
+  fi
 fi
-trap 'rmdir "$IOS_DIR/$LOCK"' EXIT
+trap 'rm -f "$LOCK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 AUTH=()
 CONFIG="$HOME/.appstoreconnect/config.env"
@@ -45,7 +56,7 @@ if [ -f "$CONFIG" ]; then
     fi
   done
   KEY_FILE="${ASC_KEY_PATH/#\~/$HOME}"
-  if [ ! -r "$KEY_FILE" ]; then
+  if [ ! -f "$KEY_FILE" ] || [ ! -r "$KEY_FILE" ]; then
     echo "error: the key file named by ASC_KEY_PATH in $CONFIG can't be read" >&2
     exit 1
   fi
@@ -57,6 +68,10 @@ if [ -f "$CONFIG" ]; then
 fi
 
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d.%H%M%S)}"
+if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+  echo "error: BUILD_NUMBER must be one to three numbers joined by dots, like 20261204.171922" >&2
+  exit 1
+fi
 ARCHIVE="build/OpenStudy.xcarchive"
 
 xcodegen generate
