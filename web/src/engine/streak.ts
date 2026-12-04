@@ -24,16 +24,28 @@ export function shiftDay(day: string, n: number): string {
  */
 export function streakDays(lib: Library, now: Date = new Date()): string[] {
   const today = localDay(now);
+  return recordedDays(lib).filter((d) => d <= today);
+}
+
+/**
+ * Every recorded streak day, in order, including a day still ahead of the local date (recorded in a
+ * time zone further east, before a trip or a clock change). The longest streak counts them all, so it
+ * does not depend on the time zone it is read in.
+ */
+function recordedDays(lib: Library): string[] {
   const days = new Set<string>();
-  for (const d of Object.keys(lib.webStudy?.streakDays ?? {})) if (DAY.test(d) && d <= today) days.add(d);
-  for (const d of Object.keys(lib.stats.dayXP ?? {})) if (DAY.test(d) && d <= today) days.add(d);
+  for (const d of Object.keys(lib.webStudy?.streakDays ?? {})) if (DAY.test(d)) days.add(d);
+  for (const d of Object.keys(lib.stats.dayXP ?? {})) if (DAY.test(d)) days.add(d);
   return [...days].sort();
 }
 
 export type Streak = {
   /** Days in a row, repaired days included, while the streak is alive (ending today or yesterday, or the day before with a free repair ready). 0 otherwise. */
   current: number;
-  /** The longest streak there has been: never less than `stats.longestStreak`, where it is kept. */
+  /**
+   * The longest streak there has been, over every recorded day (one still ahead of the local date
+   * included): never less than `stats.longestStreak`, where it is kept.
+   */
   longest: number;
   studiedToday: boolean;
   /** Yesterday was missed and a free repair is ready: studying today repairs it. */
@@ -48,32 +60,41 @@ export type Streak = {
 export function streakOf(lib: Library, now: Date = new Date()): Streak {
   const today = localDay(now);
   const yesterday = shiftDay(today, -1);
-  const days = streakDays(lib, now);
   let run = 0;
   let longest = 0;
   let prev: string | undefined;
   let lastRepair: string | undefined;
-  const canRepair = (missed: string) => !lastRepair || dayDiff(lastRepair, missed) >= REPAIR_EVERY_DAYS;
-  for (const d of days) {
+  // The run, last day and last repair as of today; days after today only count toward the longest.
+  let todayRun = 0;
+  let last: string | undefined;
+  let repairedOn: string | undefined;
+  const canRepairAfter = (repair: string | undefined, missed: string) => !repair || dayDiff(repair, missed) >= REPAIR_EVERY_DAYS;
+  for (const d of recordedDays(lib)) {
     const gap = prev ? dayDiff(prev, d) : Infinity;
     if (gap === 1) run++;
-    else if (gap === 2 && canRepair(shiftDay(d, -1))) {
+    else if (gap === 2 && canRepairAfter(lastRepair, shiftDay(d, -1))) {
       lastRepair = shiftDay(d, -1);
       run += 2;
     } else run = 1;
     longest = Math.max(longest, run);
     prev = d;
+    if (d <= today) {
+      todayRun = run;
+      last = d;
+      repairedOn = lastRepair;
+    }
   }
-  const out: Streak = { current: 0, longest: Math.max(longest, lib.stats.longestStreak ?? 0), studiedToday: prev === today, repairReady: false, repairedYesterday: false };
-  if (!prev) return out;
-  const since = dayDiff(prev, today);
-  if (since <= 1) out.current = run;
+  const canRepair = (missed: string) => canRepairAfter(repairedOn, missed);
+  const out: Streak = { current: 0, longest: Math.max(longest, lib.stats.longestStreak ?? 0), studiedToday: last === today, repairReady: false, repairedYesterday: false };
+  if (!last) return out;
+  const since = dayDiff(last, today);
+  if (since <= 1) out.current = todayRun;
   else if (since === 2 && canRepair(yesterday)) {
-    out.current = run;
+    out.current = todayRun;
     out.repairReady = true;
   }
-  out.repairedYesterday = out.studiedToday && lastRepair === yesterday;
-  if (lastRepair && dayDiff(lastRepair, today) < REPAIR_EVERY_DAYS) out.nextRepair = shiftDay(lastRepair, REPAIR_EVERY_DAYS);
+  out.repairedYesterday = out.studiedToday && repairedOn === yesterday;
+  if (repairedOn && dayDiff(repairedOn, today) < REPAIR_EVERY_DAYS) out.nextRepair = shiftDay(repairedOn, REPAIR_EVERY_DAYS);
   return out;
 }
 

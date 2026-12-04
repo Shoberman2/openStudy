@@ -14,7 +14,7 @@ import { applyGrades, finishLesson, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { writeConcepts } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
-import { streakOf, type Streak } from "@/engine/streak";
+import { streakOf } from "@/engine/streak";
 import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
@@ -26,7 +26,7 @@ function LearnPageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak; celebration: Celebration | null } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
   // The drill's cards, and those already remembered when it began (spec 28).
   const drillCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
   // Spec 17.2: a class study set without an exam date asks for one after a drill, not in onboarding.
@@ -77,17 +77,14 @@ function LearnPageSession() {
   const onFinish = useCallback(
     (s: SessionSummary) => {
       const xp = drill.finish();
-      let streak = streakOf(lib);
       let celebration: Celebration | null = null;
       update((l) => {
         if (l.webStudy?.resetId !== began.current) return l;
-        const next = finishLesson(l, lessonId, s, xp);
-        streak = streakOf(next);
-        const out = withCelebration(l, next, { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, lessonId });
+        const out = withCelebration(l, finishLesson(l, lessonId, s, xp), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, lessonId });
         celebration = out.celebration;
         return out.lib;
       });
-      setDone({ xp, s, streak, celebration });
+      setDone({ xp, s, celebration });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);
     },
@@ -112,7 +109,7 @@ function LearnPageSession() {
         seconds={done.s.seconds}
         level={lesson.level}
         xp={done.xp}
-        streak={done.streak}
+        streak={streakOf(lib)}
         celebration={done.celebration}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       >

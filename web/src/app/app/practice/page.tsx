@@ -12,7 +12,7 @@ import { applyGrades, finishPractice, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
-import { streakOf, type Streak } from "@/engine/streak";
+import { streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -22,7 +22,7 @@ function PracticePageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak; celebration: Celebration | null } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
   const built = useRef(false);
   // The drill's cards, and those already remembered when it began (spec 28).
   const drillCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
@@ -63,19 +63,16 @@ function PracticePageSession() {
     (s: SessionSummary) => {
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
       const xp = drill.finish();
-      let streak = streakOf(lib);
       let celebration: Celebration | null = null;
       update((l) => {
         if (l.webStudy?.resetId !== began.current) return l;
-        const next = finishPractice(l, s, count, xp);
-        streak = streakOf(next);
-        const out = withCelebration(l, next, { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids });
+        const out = withCelebration(l, finishPractice(l, s, count, xp), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids });
         celebration = out.celebration;
         return out.lib;
       });
-      setDone({ xp, s, streak, celebration });
+      setDone({ xp, s, celebration });
     },
-    [update, exercises, drill, lib],
+    [update, exercises, drill],
   );
 
   if (!ready || !exercises) return <Loading />;
@@ -86,7 +83,7 @@ function PracticePageSession() {
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
         xp={done.xp}
-        streak={done.streak}
+        streak={streakOf(lib)}
         celebration={done.celebration}
         onContinue={() => router.push("/app")}
       />

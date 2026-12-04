@@ -12,7 +12,7 @@ import { applyGrades, finishPractice, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
-import { recordStreakDay, streakOf, type Streak } from "@/engine/streak";
+import { recordStreakDay, streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { Ring } from "@/components/ui/basics";
@@ -65,7 +65,7 @@ function TestPageSession() {
     [lib.cards, projectId, update],
   );
 
-  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; streak: Streak; celebration: Celebration | null } | null>(null);
+  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
   // The review's cards, and those already remembered when it began (spec 28).
   const reviewCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
   // XP from memory in the review of misses (spec 27).
@@ -78,19 +78,16 @@ function TestPageSession() {
   const onReviewDone = useCallback(
     (s: SessionSummary) => {
       const xp = missXP.current.xp;
-      let streak = streakOf(lib);
       let celebration: Celebration | null = null;
       update((l) => {
         if (l.webStudy?.resetId !== began.current) return l;
-        const next = finishPractice(l, s, review?.length ?? 0, xp);
-        streak = streakOf(next);
-        const out = withCelebration(l, next, { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids });
+        const out = withCelebration(l, finishPractice(l, s, review?.length ?? 0, xp), { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids });
         celebration = out.celebration;
         return out.lib;
       });
-      setReviewDone({ xp, s, streak, celebration });
+      setReviewDone({ xp, s, celebration });
     },
-    [update, review, lib],
+    [update, review],
   );
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
 
@@ -111,7 +108,7 @@ function TestPageSession() {
         accuracy={reviewDone.s.accuracy}
         seconds={reviewDone.s.seconds}
         xp={reviewDone.xp}
-        streak={reviewDone.streak}
+        streak={streakOf(lib)}
         celebration={reviewDone.celebration}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       />

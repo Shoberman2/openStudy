@@ -280,6 +280,8 @@ try {
     "the end screen celebrates the topic's new level with a ring (spec 28)",
     (await page.getByTestId("celebration").isVisible()) && (await page.getByText("Level 1 of 5. Finish it again to reach level 2.").isVisible()),
   );
+  // Let the ring finish filling before the picture.
+  if (process.env.E2E_SHOTS) await page.waitForTimeout(1200);
   await shot("complete");
   if (process.env.E2E_SHOTS) {
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
@@ -346,6 +348,14 @@ try {
   if (await focusSheet.isVisible()) {
     check("focus is asked after the first drill", true);
     await focusSheet.getByRole("button", { name: "Everything", exact: true }).click();
+  }
+  if (process.env.E2E_SHOTS) {
+    // The path with the focus question answered.
+    await focusSheet.waitFor({ state: "hidden" }).catch(() => undefined);
+    await shot("path");
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await shot("path-dark");
+    await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   }
   await page.getByTestId("practice-test").click();
   await page.getByRole("progressbar", { name: "Test progress" }).waitFor();

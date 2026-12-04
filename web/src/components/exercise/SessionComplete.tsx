@@ -56,7 +56,7 @@ export function SessionComplete({
   level?: number;
   /** XP from memory earned in this drill (spec 27). */
   xp?: number;
-  /** The streak with this drill counted. */
+  /** The streak as the library has it now, this drill counted (and a change from another tab, as it arrives). */
   streak?: Streak;
   /** The one moment this drill reached (spec 28). */
   celebration?: Celebration | null;
