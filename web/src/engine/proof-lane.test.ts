@@ -69,6 +69,11 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("Sample A had a contamination rate of .25%. What was the rate for sample B?", "25%")).toBe(false);
     expect(q("Sample A had a contamination rate of .25%. What was its rate?", "0.25%")).toBe(true);
     expect(q("The IPv4 header is 20 bytes. How long is it?", "20 bytes")).toBe(true);
+    // A dash right after the words shown, and commas that do not group thousands (review round 8).
+    expect(q("The city has a population of 1.5 million—how many people live there?", "1,500,000 people")).toBe(true);
+    expect(q("At what percentage of its maximum is the red channel of normalized RGB(1,0,0)?", "100%")).toBe(false);
+    expect(q("The city has 1,500,000 people. How many live there?", "1.5 million people")).toBe(true);
+    expect(q("The score was 25%, then it rose. What was it?", "25%")).toBe(true);
     // A minus set apart from its digits may be a subtraction or a sign, so both readings count as shown.
     expect(q("The report reads − 25 percent. What was the signed change?", "-25%")).toBe(true);
     expect(q("The report reads 100 − 25 percent. What is the discount?", "25%")).toBe(true);

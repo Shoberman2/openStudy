@@ -336,7 +336,8 @@ const tidy = (s: string) => s.replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
  */
 function numberReadings(text: string, want: number): { value: number; spans: string[] }[] {
   const out: { value: number; spans: string[] }[] = [];
-  for (const m of text.matchAll(/\d[\d,]*(?:\.\d+)?|\.\d+/g)) {
+  // Commas only group thousands ("1,500"); "RGB(1,0,0)" is three numbers, not 100.
+  for (const m of text.matchAll(/\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+/g)) {
     const at = m.index;
     if (/[\p{L}\p{N}_]/u.test(text[at - 1] ?? "")) continue;
     const value = Number((m[0].startsWith(".") ? "0" : "") + m[0].replace(/,/g, ""));
@@ -346,10 +347,11 @@ function numberReadings(text: string, want: number): { value: number; spans: str
     const sign = close >= 0 ? close : spaced;
     const glued = sign >= 0 && close >= 0 && !/[\p{L}\p{N}]/u.test(text[sign - 1] ?? "");
     const values = sign < 0 ? [value] : glued ? [-value] : [-value, value];
-    // The number as written, then with the words after it ("25 percent", "1.5 million", "25%").
+    // The number as written, then with the words after it ("25 percent", "1.5 million", "25%"), words
+    // split at spaces, dashes, slashes and brackets as in the question ("1.5 million—how" shows "1.5 million").
     const after = text.slice(at + m[0].length);
-    const suffix = after.match(/^\S*/)![0];
-    const rest = after.slice(suffix.length).split(/\s+/).filter(Boolean).slice(0, want);
+    const suffix = after.match(/^[^\s—–/()[\]{}"“”,;]*/)![0];
+    const rest = after.slice(suffix.length).split(/[\s—–/()[\]{}"“”]+/).filter(Boolean).slice(0, want);
     for (const v of values) {
       const head = `${v < 0 ? "-" : ""}${m[0].startsWith(".") ? "0" : ""}${m[0]}`;
       const spans: string[] = [];
