@@ -333,9 +333,24 @@ final class ProofOfRecallTests: XCTestCase {
     // MARK: The moment
 
     func testIdeasRememberedComeFirstWithTheWebsWords() {
-        let lib = Library()
-        XCTAssertEqual(CelebrationEngine.forDrill(before: lib, after: lib, lessonId: nil, remembered: 1), .remembered(count: 1))
-        XCTAssertNil(CelebrationEngine.forDrill(before: lib, after: lib, lessonId: nil, remembered: 0))
+        // A drill that reaches a 7-day streak and moves its topic up a level, and makes two ideas Remembered.
+        let utc: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+        func day(_ d: Int) -> Date { utc.date(from: DateComponents(year: 2026, month: 10, day: d, hour: 12))! }
+        var before = Library()
+        for d in 1...6 { StreakEngine.recordDay(&before, now: day(d), calendar: utc) }
+        var lesson = Lesson(projectId: "P", title: "Cells", summary: "", order: 0, level: 1)
+        before.lessons = [lesson]
+        var after = before
+        StreakEngine.recordDay(&after, now: day(7), calendar: utc)
+        lesson.level = 2
+        after.lessons = [lesson]
+        func moment(_ remembered: Int, lesson id: String? = nil) -> Celebration? {
+            CelebrationEngine.forDrill(before: before, after: after, lessonId: id, remembered: remembered, now: day(7), calendar: utc)
+        }
+        XCTAssertEqual(moment(2, lesson: lesson.id), .remembered(count: 2))
+        XCTAssertEqual(moment(0, lesson: lesson.id), .streak(days: 7))
+        XCTAssertEqual(CelebrationEngine.forDrill(before: after, after: after, lessonId: nil, remembered: 1, now: day(7), calendar: utc), .remembered(count: 1))
+        XCTAssertNil(CelebrationEngine.forDrill(before: after, after: after, lessonId: nil, remembered: 0, now: day(7), calendar: utc))
         let one = CelebrationEngine.words(.remembered(count: 1))
         XCTAssertEqual(one.title, "1 Idea Remembered")
         XCTAssertEqual(one.line, "Typed from memory on two days, a week or more after you first saw it.")
