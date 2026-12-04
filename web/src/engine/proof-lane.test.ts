@@ -74,6 +74,25 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("At what percentage of its maximum is the red channel of normalized RGB(1,0,0)?", "100%")).toBe(false);
     expect(q("The city has 1,500,000 people. How many live there?", "1.5 million people")).toBe(true);
     expect(q("The score was 25%, then it rose. What was it?", "25%")).toBe(true);
+    // Words written onto a number or joined to it by a hyphen (review round 9).
+    expect(q("The report calls it a 1.5-million-person metro area. How many people live there?", "1,500,000 people")).toBe(true);
+    expect(q("How long is the USB cable for the 3D printer?", "3 meters")).toBe(false);
+    expect(q("How long is the USB cable for the 3-D printer?", "3 meters")).toBe(false);
+    expect(q("Who finished 3rd in the race, and how many rounds did it take?", "3 rounds")).toBe(false);
+    expect(q("The 3-meter cable reaches the desk. How long is it?", "3 meters")).toBe(true);
+    expect(q("The cable is 3m long. How long is it?", "3 meters")).toBe(true);
+    expect(q("The run was 25km. How far was it?", "25 km")).toBe(true);
+    expect(q("A 10-year-old tree. How old is it?", "10 years")).toBe(true);
+    expect(q("The bag weighs 5kg. How heavy is it?", "5 kilograms")).toBe(true);
+    expect(q("A 5-kilogram bag. How heavy is it?", "5 kg")).toBe(true);
+    expect(q("The city has 1.5m people. How many live there?", "1,500,000 people")).toBe(true);
+    expect(q("The city has 20k people. How many live there?", "20,000 people")).toBe(true);
+    expect(q("The change was minus 25 percent. What was it?", "-25%")).toBe(true);
+    expect(q("The change was minus 25 percent. What was it last year?", "-30%")).toBe(false);
+    expect(q("The 3rd lap took 3 minutes. Which lap had 3 meters of rain?", "3 meters")).toBe(true);
+    expect(q("Who finished 3rd? How many meters behind?", "3 meters")).toBe(false);
+    expect(q("The tour lasts 25 minutes. How long is it?", "25 minutes")).toBe(true);
+    expect(q("The 2024 model has a 3D camera. How many meters can it see?", "3 meters")).toBe(false);
     // A minus set apart from its digits may be a subtraction or a sign, so both readings count as shown.
     expect(q("The report reads − 25 percent. What was the signed change?", "-25%")).toBe(true);
     expect(q("The report reads 100 − 25 percent. What is the discount?", "25%")).toBe(true);

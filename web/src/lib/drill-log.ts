@@ -328,14 +328,31 @@ export function answerShown(ex: Exercise): boolean {
 
 const tidy = (s: string) => s.replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
 
+const MULTIPLIER: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9, trillion: 1e12 };
+/** `short` names the same unit as `long`: same first letter, its letters in order ("kg" and "kilograms", "km" and "kilometers"). */
+function abbreviates(short: string, long: string): boolean {
+  if (!short || short[0] !== long[0]) return false;
+  let i = 0;
+  for (const ch of long) if (ch === short[i]) i++;
+  return i === short.length;
+}
+/** The word on a number fits the answer's unit: "3m", "3-meter", "5kg" or "25km" may show it; "3D" or "3rd" does not. */
+function unitFits(word: string, unit: string): boolean {
+  const w = word.toLowerCase();
+  const u = unit.toLowerCase().replace(/[^\p{L}]/gu, "");
+  if (!w || !u) return true;
+  if (/^(?:st|nd|rd|th)$/.test(w)) return false;
+  return abbreviates(w, u) || abbreviates(u, w);
+}
+
 /**
  * Each number in a text as it may be read, with the words after it. Digits inside a word ("IPv4") are
  * not a number, and ".25" is 0.25. A minus sign right before the digits ("-25", "change:-25", "−25") makes
  * it negative; one that may be a hyphen or a subtraction (after a letter or digit, as in "delta-25", or
  * apart from the digits, as in "− 25") gives both readings.
  */
-function numberReadings(text: string, want: number): { value: number; spans: string[] }[] {
-  const out: { value: number; spans: string[] }[] = [];
+function numberReadings(text: string, want: number): { value: number; word: string; spans: string[] }[] {
+  const out: { value: number; word: string; spans: string[] }[] = [];
   // Commas only group thousands ("1,500"); "RGB(1,0,0)" is three numbers, not 100.
   for (const m of text.matchAll(/\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+/g)) {
     const at = m.index;
@@ -346,17 +363,26 @@ function numberReadings(text: string, want: number): { value: number; spans: str
     const spaced = close < 0 && /[-−]/.test(text[at - 2] ?? "") && /\s/.test(text[at - 1] ?? "") ? at - 2 : -1;
     const sign = close >= 0 ? close : spaced;
     const glued = sign >= 0 && close >= 0 && !/[\p{L}\p{N}]/u.test(text[sign - 1] ?? "");
-    const values = sign < 0 ? [value] : glued ? [-value] : [-value, value];
+    // "minus 25" or "negative 25" may be a sign or a subtraction ("100 minus 25"): both readings.
+    const said = sign < 0 && /(?:^|[^\p{L}])(?:minus|negative)\s+$/iu.test(text.slice(Math.max(0, at - 12), at));
+    const values = sign < 0 && !said ? [value] : glued ? [-value] : [-value, value];
     // The number as written, then with the words after it ("25 percent", "1.5 million", "25%"), words
-    // split at spaces, dashes, slashes and brackets as in the question ("1.5 million—how" shows "1.5 million").
+    // split at spaces, dashes, hyphens, slashes and brackets ("1.5 million—how" and "1.5-million-person"
+    // show "1.5 million"). `word`: letters written onto the number ("km" in "25km", "D" in "3D") or
+    // joined to it by a hyphen ("meter" in "3-meter").
     const after = text.slice(at + m[0].length);
-    const suffix = after.match(/^[^\s—–/()[\]{}"“”,;]*/)![0];
-    const rest = after.slice(suffix.length).split(/[\s—–/()[\]{}"“”]+/).filter(Boolean).slice(0, want);
+    const suffix = after.match(/^[^\s—–\-/()[\]{}"“”,;]*/)![0];
+    const word = suffix.match(/^\p{L}+/u)?.[0] ?? (suffix ? "" : (after.match(/^-(\p{L}+)/u)?.[1] ?? ""));
+    const rest = after.slice(suffix.length).split(/[\s—–\-/()[\]{}"“”]+/).filter(Boolean).slice(0, want);
+    // "1.5m", "20k" or "3bn" may also be millions, thousands or billions.
+    const scale = MULTIPLIER[word.toLowerCase()];
     for (const v of values) {
+      if (scale) out.push({ value: v * scale, word: "", spans: [] });
       const head = `${v < 0 ? "-" : ""}${m[0].startsWith(".") ? "0" : ""}${m[0]}`;
       const spans: string[] = [];
-      for (let n = 0; n <= rest.length; n++) spans.push(tidy([head + suffix, ...rest.slice(0, n)].join(" ")));
-      out.push({ value: v, spans });
+      // A word joined by a hyphen is read with the number: "3-D" is not "3" alone.
+      for (let n = word && !suffix ? 1 : 0; n <= rest.length; n++) spans.push(tidy([head + suffix, ...rest.slice(0, n)].join(" ")));
+      out.push({ value: v, word, spans });
     }
   }
   return out;
@@ -368,7 +394,8 @@ function printedIn(text: string, answer: string): boolean {
   const q = quantity(answer);
   if (q) {
     const want = answer.split(/\s+/).filter(Boolean).length + 2;
-    return numberReadings(text, want).some((r) => r.value === q.n || r.spans.some((s) => checkTyped(s, answer) === "correct"));
+    // A word on the number names what it counts: "3D" or "3rd" does not show "3 meters"; "3m", "3-meter" or "25km" do.
+    return numberReadings(text, want).some((r) => (r.value === q.n && unitFits(r.word, q.unit)) || r.spans.some((s) => checkTyped(s, answer) === "correct"));
   }
   // Code is read as the grader reads it, case included: "true" in the question does not show "TRUE".
   if (isCode(answer)) {
