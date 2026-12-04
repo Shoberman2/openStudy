@@ -1,7 +1,7 @@
 // Triage for a big inbox (spec 23): which suggested study sets are sure enough to file in one
 // action, and which need a look first. Wraps `groupPages` without changing how it groups.
 import type { BuildResult } from "./builder";
-import { FILE_KINDS, findCourseCode, groupPages, LOOSE_NOTES, normalizeKey, UNSORTED, type GroupPage } from "./grouping";
+import { FILE_KINDS, findCourseCode, groupPages, LOOSE_NOTES, normalizeKey, pageAuthor, UNSORTED, type GroupPage } from "./grouping";
 import { authorsConflict, titlesMatch } from "./identity";
 import type { IdeaChoice, LaterHold, Library, Page, WebStudy } from "./types";
 
@@ -42,11 +42,12 @@ export function triageGroups(groups: TriageGroup[], pagesById: Map<string, Group
       out.set(g.key, { strength: "uncertain", reason: "unsorted" });
       continue;
     }
-    if (g.key.startsWith("p:")) {
+    const pages = g.pageIds.map((id) => pagesById.get(id)).filter((p): p is GroupPage => !!p);
+    // A photo pile, unless the learner has named its pages since (renamed on Sort).
+    if (g.key.startsWith("p:") && !(pages.length && pages.every((p) => p.suggestedTitle && titlesMatch(p.suggestedTitle, title)))) {
       out.set(g.key, { strength: "uncertain", reason: "photos" });
       continue;
     }
-    const pages = g.pageIds.map((id) => pagesById.get(id)).filter((p): p is GroupPage => !!p);
     const headers = new Map<string, number>();
     for (const p of pages) {
       const k = normalizeKey(p.header);
@@ -68,7 +69,7 @@ export function triageGroups(groups: TriageGroup[], pagesById: Map<string, Group
     }
     // Same title, different books or courses: "Atomic Habits" by two authors, or "BIO 101" and "BIO 102"
     // headers (header keys drop digits, since page numbers vary).
-    const authors = [...new Set(pages.map((p) => p.suggestedAuthor?.trim()).filter((a): a is string => !!a))];
+    const authors = [...new Set(pages.map(pageAuthor).filter((a): a is string => !!a))];
     const codes = new Set(pages.map((p) => (p.header ? findCourseCode(p.header)?.code : undefined)).filter(Boolean));
     if (codes.size > 1 || authors.some((a, i) => authors.slice(i + 1).some((b) => authorsConflict(a, b)))) {
       out.set(g.key, { strength: "uncertain", reason: "mixed" });

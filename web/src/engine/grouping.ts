@@ -102,6 +102,13 @@ export function cleanNoteTitle(raw: string): { title: string; author?: string } 
   return m ? { title: m[1].trim(), author: m[2].trim() } : { title: t };
 }
 
+/** The author a page names: its own, or the one in its Apple Note's title ("X by Author"), as grouping reads it. */
+export function pageAuthor(p: GroupPage): string | undefined {
+  const own = p.suggestedAuthor?.trim();
+  if (own) return own;
+  return p.noteId ? cleanNoteTitle(p.sourceName || p.heading || "Note").author : undefined;
+}
+
 type G = { titles: string[]; authors: string[]; ids: string[]; course?: boolean; book?: boolean; category?: string; units?: number; type?: ProjectType };
 const SMALL_NOTE_PAGES = 4;
 const ATTACH_COSINE = 0.2;

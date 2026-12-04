@@ -262,6 +262,31 @@ describe("sure sets stay apart when their sources disagree (spec 23)", () => {
     expect(r[0]).toMatchObject({ strength: "uncertain", reason: "mixed" });
   });
 
+  it("Apple Notes named for one title by different authors need a look; by one author they are sure", () => {
+    const note = (id: string, title: string, text: string) => page(id, { kind: "note", noteId: `N${id}`, sourceName: title }, text);
+    const two = triageOf([
+      note("1", "The Study Guide by Alice Smith", "Cells have membranes that control what enters."),
+      note("2", "The Study Guide by Bob Jones", "The nucleus holds the DNA of the cell."),
+    ]);
+    expect(two).toHaveLength(1);
+    expect(two[0]).toMatchObject({ strength: "uncertain", reason: "mixed" });
+    const one = triageOf([
+      note("1", "The Study Guide by Alice Smith", "Cells have membranes that control what enters."),
+      note("2", "The Study Guide by Alice Smith", "The nucleus holds the DNA of the cell."),
+    ]);
+    expect(one).toMatchObject([{ strength: "strong" }]);
+  });
+
+  it("a photo pile the learner named on Sort is judged by that name at once, not after a reload", () => {
+    const shots = [page("s1", { kind: "photo" }, "Entropy measures disorder in a system."), page("s2", { kind: "photo" }, "Heat flows from hot to cold bodies.")];
+    const [pile] = groupPages(shots);
+    expect(pile.key.startsWith("p:")).toBe(true);
+    const byId = (ps: Page[]) => new Map(ps.map((p) => [p.id, p]));
+    expect(triageGroups([pile], byId(shots), []).get(pile.key)).toMatchObject({ reason: "photos" });
+    const named = shots.map((p) => ({ ...p, suggestedTitle: "Thermodynamics" }));
+    expect(triageGroups([{ ...pile, title: "Thermodynamics" }], byId(named), []).get(pile.key)).toMatchObject({ strength: "strong" });
+  });
+
   it("renaming the set keeps each page's own author, so it still needs a look until the author is set", () => {
     const pages = [
       page("b1", { kind: "note", suggestedTitle: "Habits", suggestedAuthor: "James Clear", verbatim: true }, "Habits compound over time like interest."),
