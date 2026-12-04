@@ -9,37 +9,80 @@ extension AnswerChecker {
     /// quantity (within 2% is right, within 10% close, another unit wrong), anything else by its words,
     /// where one typo is forgiven ("close") only from 4 characters up.
     public static func check(_ given: String, against target: String) -> CheckResult {
-        let user = normalize(given)
-        if user.isEmpty && given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .wrong }
+        let given = given.trimmingCharacters(in: jsSpace), target = target.trimmingCharacters(in: jsSpace)
+        let user = typedNormalize(given)
+        if user.isEmpty && given.isEmpty { return .wrong }
         // A number with a unit is a quantity even with a "%" in it ("25%"), not code.
         let q = quantity(target)
         if q == nil && isCode(target) {
             let u = typedCodeTokens(given), t = typedCodeTokens(target)
             guard !u.isEmpty, u.count == t.count else { return .wrong }
-            if u == t { return .correct }
+            // Compared code unit by code unit, as the web does: "é" written as one or two characters differs.
+            if u.map({ Array($0.utf16) }) == t.map({ Array($0.utf16) }) { return .correct }
             // A standalone constant typed in another case is close; an altered call or argument is wrong.
-            return t.count == 1 && u[0].lowercased() == t[0].lowercased() ? .close : .wrong
+            return t.count == 1 && Array(u[0].lowercased().utf16) == Array(t[0].lowercased().utf16) ? .close : .wrong
         }
         if let q, let v = checkQuantity(given, q) { return v }
-        let t = normalize(target)
+        let t = typedNormalize(target)
         guard !t.isEmpty, !user.isEmpty else { return .wrong }
-        if user == t { return .correct }
+        let u16 = Array(user.utf16), t16 = Array(t.utf16)
+        if u16 == t16 { return .correct }
         // A typo is forgiven from 4 characters up. A shorter answer must be exact: one changed letter
-        // turns "DNA" into "RNA".
-        let tolerance = t.count < 4 ? 0 : max(1, Int(Double(t.count) * 0.15))
-        return tolerance > 0 && levenshtein(user, t) <= tolerance ? .close : .wrong
+        // turns "DNA" into "RNA". Lengths and edits count UTF-16 code units, as on the web.
+        let tolerance = t16.count < 4 ? 0 : max(1, Int(Double(t16.count) * 0.15))
+        return tolerance > 0 && editDistance(u16, t16) <= tolerance ? .close : .wrong
+    }
+
+    /// What the web's `String.prototype.trim` removes: white space, line ends and the byte order mark.
+    static let jsSpace = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+
+    /// As `normalize`, but one leading "the", "a" or "an" goes, as the web's `normalizeAnswer` does ("The A
+    /// Team" keeps "a team"). The iPhone still drops an apostrophe ("can't" is "cant", spec 5.3).
+    static func typedNormalize(_ s: String) -> String {
+        var ws = TextKit.rawWords(s.replacingOccurrences(of: "\u{2019}", with: "'")).map { $0.replacingOccurrences(of: "'", with: "") }
+        if let f = ws.first, ["the", "a", "an"].contains(f), ws.count > 1 { ws.removeFirst() }
+        return ws.joined(separator: " ")
+    }
+
+    static func editDistance<T: Equatable>(_ x: [T], _ y: [T]) -> Int {
+        if x.isEmpty { return y.count }
+        if y.isEmpty { return x.count }
+        var prev = Array(0...y.count)
+        var cur = [Int](repeating: 0, count: y.count + 1)
+        for i in 1...x.count {
+            cur[0] = i
+            for j in 1...y.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+            }
+            swap(&prev, &cur)
+        }
+        return prev[y.count]
+    }
+
+    /// How the feedback names a close typed answer: a number, a constant's case, or the spelling.
+    public static func closeHint(_ answer: String) -> String {
+        if quantity(answer) != nil { return "The exact figure" }
+        if isCode(answer) { return "Watch the case" }
+        return "Watch the spelling"
     }
 
     // MARK: Quantities
 
     static let magnitudes: [String: Double] = ["k": 1e3, "thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12]
+    /// Matched against the text with only A to Z lowercased: the web's case-insensitive match (without the
+    /// "u" flag) never folds another letter, such as the Kelvin sign, into one of these.
     static let quantityPattern = try! NSRegularExpression(
-        pattern: #"^(?:about|around|roughly|approximately|approx\.?|nearly|almost|~)?\s*(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|thousand|million|billion|trillion)?(?![a-z])\s*([a-z%][a-z% ]*)?\.?$"#,
-        options: [.caseInsensitive])
+        pattern: #"^(?:about|around|roughly|approximately|approx\.?|nearly|almost|~)?[\s\x{0B}\x{FEFF}]*(-?[0-9][0-9,]*(?:\.[0-9]+)?)[\s\x{0B}\x{FEFF}]*(k|thousand|million|billion|trillion)?(?![a-z])[\s\x{0B}\x{FEFF}]*([a-z%][a-z% ]*)?\.?$"#)
+
+    static func asciiLowercased(_ s: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        for u in s.unicodeScalars { scalars.append((65...90).contains(u.value) ? Unicode.Scalar(u.value + 32)! : u) }
+        return String(scalars)
+    }
 
     /// The number (with its size word applied) and the unit, lowercased, of a typed quantity.
     static func quantityParts(_ s: String) -> (n: Double, size: String, unit: String)? {
-        let text = s.trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+        let text = asciiLowercased(s.trimmingCharacters(in: jsSpace)) as NSString
         guard let m = quantityPattern.firstMatch(in: text as String, range: NSRange(location: 0, length: text.length)) else { return nil }
         func group(_ i: Int) -> String {
             let r = m.range(at: i)
@@ -49,7 +92,7 @@ extension AnswerChecker {
         guard let base = Double(group(1).replacingOccurrences(of: ",", with: "")) else { return nil }
         let n = base * (magnitudes[size] ?? 1)
         guard n.isFinite else { return nil }
-        return (n, size, group(3).trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        return (n, size, group(3).trimmingCharacters(in: jsSpace))
     }
 
     /// A number with a unit or a size word ("About 238,900 miles", "8 billion people"), or nil. A bare
@@ -76,7 +119,7 @@ extension AnswerChecker {
 
     /// The forms a typed unit can stand for: itself, its singular, and the full name of a short form.
     static func unitForms(_ unit: String) -> Set<String> {
-        var u = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var u = unit.trimmingCharacters(in: jsSpace).lowercased()
         if u.hasSuffix(".") { u.removeLast() }
         if u == "mph" || matches(u, #"^(miles?|mi) per (hour|hr|h)$"#) { return ["mph"] }
         if u == "kph" || u == "kmh" || matches(u, #"^(kilomet(er|re)s?|km) per (hour|hr|h)$"#) { return ["kph"] }
@@ -103,7 +146,7 @@ extension AnswerChecker {
     /// Characters that only show up in code, never in a plain-English term.
     static let codeChars = try! NSRegularExpression(pattern: #"[()\[\]{}<>=%$~^|\&\\`]|::|->|<-"#)
     static let codeToken = try! NSRegularExpression(
-        pattern: #""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|[\p{L}_][\p{L}\p{N}_.]*|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?[\p{L}_]*|%[^%\s]+%|::[:]?|<<?-|->>?|\|>|\*\*|//|<<|>>|[<>=!]=|&&|\|\||[^\s]"#)
+        pattern: #""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|[\p{L}_][\p{L}\p{N}_.]*|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?[\p{L}_]*|%[^%\s\x{0B}\x{FEFF}]+%|::[:]?|<<?-|->>?|\|>|\*\*|//|<<|>>|[<>=!]=|&&|\|\||[^\s\x{0B}\x{FEFF}]"#)
     static let plainString = try! NSRegularExpression(pattern: #"^(['"])[^'"\\]*\1$"#)
 
     /// True when an answer is code, so it keeps its exact spelling.

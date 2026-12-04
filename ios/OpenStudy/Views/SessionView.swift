@@ -336,7 +336,7 @@ struct FeedbackPanel: View {
                 DiffText(tokens: AnswerChecker.diff(given, ex.answer))
             }
         } else if feedback.result == .close, ex.kind == .type, case .text = feedback.given {
-            Text("Watch the spelling: \(ex.answer)").font(Typo.bodyBold).foregroundStyle(tint)
+            Text("\(AnswerChecker.closeHint(ex.answer)): \(ex.answer)").font(Typo.bodyBold).foregroundStyle(tint)
         } else if feedback.result == .close, ex.kind == .match {
             Text("One pair took a second try.").font(Typo.bodyBold).foregroundStyle(tint)
         } else if !ok {

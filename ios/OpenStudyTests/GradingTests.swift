@@ -146,6 +146,30 @@ final class GradingTests: XCTestCase {
         XCTAssertEqual(check("can't", "cant"), .correct)
     }
 
+    func testEdgesTheWebReadsTheSameWay() {
+        // Code compares code units: "é" as one character or as "e" and an accent are different strings.
+        XCTAssertEqual(check("len(\"cafe\u{301}\")", "len(\"caf\u{E9}\")"), .wrong)
+        XCTAssertEqual(check("len(\"caf\u{E9}\")", "len(\"caf\u{E9}\")"), .correct)
+        // One leading article goes, not two.
+        XCTAssertEqual(check("team", "The A Team"), .wrong)
+        XCTAssertEqual(check("a team", "The A Team"), .wrong)
+        XCTAssertEqual(check("the a team", "The A Team"), .correct)
+        // Lengths and edits count UTF-16 code units.
+        XCTAssertEqual(check("\u{20BB7}\u{91CE}\u{5C4B}", "\u{20BB7}\u{91CE}\u{5BB6}"), .close)
+        // Only A to Z fold: a Kelvin sign is not "k" (thousand).
+        XCTAssertEqual(check("5 \u{212A}", "5,000 meters"), .wrong)
+        XCTAssertEqual(check("5 K", "5,000 meters"), .correct)
+        // A pasted byte order mark is trimmed as white space.
+        XCTAssertEqual(check("\u{FEFF}head(df)", "head(df)"), .correct)
+        XCTAssertEqual(check("\u{FEFF}5 km", "5 kilometers"), .correct)
+    }
+
+    func testACloseAnswerIsNamedForWhatItIs() {
+        XCTAssertEqual(AnswerChecker.closeHint("About 238,900 miles"), "The exact figure")
+        XCTAssertEqual(AnswerChecker.closeHint("NA"), "Watch the case")
+        XCTAssertEqual(AnswerChecker.closeHint("resentment"), "Watch the spelling")
+    }
+
     func testPlainAnswersAreUnchanged() {
         XCTAssertEqual(check("The Defensive.", "defensive"), .correct)
         XCTAssertEqual(check("defensve", "defensive"), .close)
