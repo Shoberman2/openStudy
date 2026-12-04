@@ -121,6 +121,24 @@ final class KindStreakTests: XCTestCase {
         XCTAssertEqual(streak(phone, 10).longest, 6)
     }
 
+    func testADayBeforeTheLastOneNeverLowersTheLongest() {
+        // Days from an older version or the web, with a stored longest of 4: the days make 6.
+        var lib = Library()
+        lib.stats.dayXP = Dictionary(uniqueKeysWithValues: [1, 5, 7, 8, 9, 10].map { (iso($0), 1) })
+        lib.stats.longestStreak = 4
+        XCTAssertEqual(streak(lib, 10).longest, 6)
+        // The clock is set back to the 3rd and a drill is finished, the way Store.finish does it.
+        var noXP = lib
+        StreakEngine.recordDay(&noXP, now: at(3), calendar: utc)
+        XCTAssertEqual(noXP.stats.longestStreak, 6)
+        XCTAssertEqual(streak(noXP, 3).longest, 6)
+        var withXP = lib
+        StreakEngine.keepLongest(&withXP, now: at(3), calendar: utc)
+        ProgressEngine.award(1, to: &withXP.stats, now: at(3), calendar: utc)
+        StreakEngine.recordDay(&withXP, now: at(3), calendar: utc)
+        XCTAssertEqual(withXP.stats.longestStreak, 6)
+    }
+
     func testDayKeysAreGregorianDatesWhateverCalendarThePhoneUses() {
         for id in [Calendar.Identifier.buddhist, .japanese, .islamicUmmAlQura, .hebrew] {
             var cal = Calendar(identifier: id)
@@ -193,6 +211,13 @@ final class KindStreakTests: XCTestCase {
         quote.hint = "Know thyself \u{2026}"
         XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 0, "the shown words alone grade correct")
         quote.answer = "Know thyself, then act."
+        XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 1)
+        // The attribution is on screen too: copying it is not recall.
+        quote.answer = "Just do it"
+        quote.hint = "Just do \u{2026}"
+        quote.attribution = "Just do it"
+        XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 0, "the attribution shows the quote")
+        quote.attribution = "Nike"
         XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 1)
     }
 

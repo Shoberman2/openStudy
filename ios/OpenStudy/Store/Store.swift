@@ -496,6 +496,8 @@ final class Store: ObservableObject {
         let now = Date()
         var lib = library
         let xp = state.xp
+        // Keep the longest before XP adds today's day, which can move a free repair (spec 27).
+        StreakEngine.keepLongest(&lib, now: now)
         ProgressEngine.award(xp, to: &lib.stats, now: now)
         if let lid = launch.lessonId { lib.finishLesson(lid) }
         StreakEngine.recordDay(&lib, now: now)

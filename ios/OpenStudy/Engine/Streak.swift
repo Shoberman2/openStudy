@@ -121,6 +121,9 @@ public enum StreakEngine {
     /// Records today as a streak day (a drill was finished) and keeps the longest streak.
     public static func recordDay(_ lib: inout Library, now: Date = Date(), calendar: Calendar = .current) {
         let today = DayKey.of(now, calendar: calendar)
+        // The longest before today's day is added too: a day before the last one (the clock set back)
+        // can move a free repair and shorten a run.
+        keepLongest(&lib, now: now, calendar: calendar)
         if lib.stats.dayXP[today] == nil { lib.stats.dayXP[today] = 0 }
         keepLongest(&lib, now: now, calendar: calendar)
     }
