@@ -8,7 +8,8 @@ import { logEvent } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
 import { buildFromCards, buildPracticeTest, scoreTest, type TestResult } from "@/engine/session";
 import type { Grade } from "@/engine/types";
-import { applyGrades, finishPractice } from "@/lib/actions";
+import { applyGrades, finishPractice, withCelebration } from "@/lib/actions";
+import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
 import { recordStreakDay, streakOf, type Streak } from "@/engine/streak";
@@ -60,7 +61,9 @@ function TestPageSession() {
     [lib.cards, projectId, update],
   );
 
-  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
+  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; streak: Streak; celebration: Celebration | null } | null>(null);
+  // The review's cards, and those already remembered when it began (spec 28).
+  const reviewCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
   // XP from memory in the review of misses (spec 27).
   const missXP = useRef({ xp: 0, seen: new Set<string>() });
   const onMissAttempt = useCallback((a: AttemptInfo) => {
@@ -72,12 +75,15 @@ function TestPageSession() {
     (s: SessionSummary) => {
       const xp = missXP.current.xp;
       let streak = streakOf(lib);
+      let celebration: Celebration | null = null;
       update((l) => {
         const next = finishPractice(l, s, review?.length ?? 0, xp);
         streak = streakOf(next);
-        return next;
+        const out = withCelebration(l, next, { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids });
+        celebration = out.celebration;
+        return out.lib;
       });
-      setReviewDone({ xp, s, streak });
+      setReviewDone({ xp, s, streak, celebration });
     },
     [update, review, lib],
   );
@@ -101,6 +107,7 @@ function TestPageSession() {
         seconds={reviewDone.s.seconds}
         xp={reviewDone.xp}
         streak={reviewDone.streak}
+        celebration={reviewDone.celebration}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       />
     );
@@ -156,7 +163,15 @@ function TestPageSession() {
               Back to project
             </Link>
             {missed.length > 0 && buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), () => 0.5, { projectType: project.type }).length > 0 && (
-              <button className="btn sm:min-w-[200px]" onClick={() => setReview(buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), Math.random, { projectType: project.type }))}>
+              <button
+                className="btn sm:min-w-[200px]"
+                onClick={() => {
+                  const ex = buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), Math.random, { projectType: project.type });
+                  const ids = ex.flatMap((e) => e.cardIds);
+                  reviewCards.current = { ids, remembered: rememberedCards(lib, ids) };
+                  setReview(ex);
+                }}
+              >
                 Review your misses
               </button>
             )}

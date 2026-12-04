@@ -1,10 +1,37 @@
 "use client";
 
-// End of a session (spec 17.2, 27): how it went, the XP from memory and the streak, an optional
-// follow-up, one Continue.
-import { Flame } from "lucide-react";
-import type { ReactNode } from "react";
+// End of a session (spec 17.2, 27, 28): the moment, if any, how it went, the XP from memory and the
+// streak, an optional follow-up, one Continue.
+import { Check, Flame } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { celebrationWords, type Celebration } from "@/engine/celebrate";
 import type { Streak } from "@/engine/streak";
+import { Ring } from "@/components/ui/basics";
+
+/** The moment's ring (spec 28): it fills from where it was, once, with a light tap on phones that have one. */
+function CelebrationRing({ kind, from, to }: { kind: Celebration["kind"]; from: number; to: number }) {
+  const [value, setValue] = useState(from);
+  useEffect(() => {
+    let second = 0;
+    // Two frames, so the ring is drawn where it was before it fills.
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setValue(to));
+    });
+    if ("vibrate" in navigator) navigator.vibrate(12);
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [to]);
+  const streak = kind === "streak";
+  return (
+    <div className="mb-6" aria-hidden data-testid="celebration">
+      <Ring value={value} size={112} stroke={10} color={streak ? "var(--yellow)" : "var(--green)"}>
+        {streak ? <Flame size={44} strokeWidth={2.5} className="text-yellow" /> : <Check size={48} strokeWidth={3} className="text-green" />}
+      </Ring>
+    </div>
+  );
+}
 
 /** The quiet line under the streak: what tomorrow brings, and a free repair when one was used. */
 export function streakNote(s: Streak): string {
@@ -19,6 +46,7 @@ export function SessionComplete({
   level,
   xp,
   streak,
+  celebration,
   children,
   onContinue,
 }: {
@@ -30,17 +58,21 @@ export function SessionComplete({
   xp?: number;
   /** The streak with this drill counted. */
   streak?: Streak;
+  /** The one moment this drill reached (spec 28). */
+  celebration?: Celebration | null;
   /** One follow-up question shown under the result, such as the exam date after a first drill. */
   children?: ReactNode;
   onContinue: () => void;
 }) {
+  const words = celebration ? celebrationWords(celebration) : null;
   const mm = Math.floor(seconds / 60);
   const ss = String(seconds % 60).padStart(2, "0");
   return (
     <div className="flex min-h-dvh flex-col">
       <main className="anim-fade mx-auto flex w-full max-w-[640px] flex-1 flex-col items-center px-4 pb-40 pt-16 text-center sm:pt-24">
-        <h1 className="text-[32px] font-black leading-tight tracking-tight">{title}</h1>
-        {level !== undefined && <p className="mt-1 text-[17px] text-muted">Level {level} of 5</p>}
+        {celebration && words && <CelebrationRing kind={celebration.kind} from={words.from} to={words.to} />}
+        <h1 className="text-[32px] font-black leading-tight tracking-tight">{words?.title ?? title}</h1>
+        {words ? <p className="mt-1 max-w-[440px] text-[17px] text-muted">{words.line}</p> : level !== undefined && <p className="mt-1 text-[17px] text-muted">Level {level} of 5</p>}
         <dl className={`mt-10 grid gap-x-12 gap-y-8 ${xp !== undefined && streak ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}>
           <div>
             <dt className="text-[16px] font-bold text-muted">Accuracy</dt>

@@ -5,6 +5,8 @@ import { review } from "@/engine/srs";
 import type { ClassPage } from "@/engine/classbuilder";
 import type { Grade, Library, Page } from "@/engine/types";
 import { recordStreakDay } from "@/engine/streak";
+import { drillCelebration, type Celebration } from "@/engine/celebrate";
+import { appendPilotEvent } from "@/engine/pilot";
 import { addXP } from "@/engine/xp";
 import type { SessionSummary } from "@/components/exercise/SessionPlayer";
 
@@ -33,6 +35,18 @@ export function finishLesson(lib: Library, lessonId: string, s: SessionSummary, 
 export function finishPractice(lib: Library, s: SessionSummary, count: number, xp: number, now = new Date()): Library {
   const next = recordStreakDay({ ...lib, stats: addXP(lib.stats, xp, now) }, now);
   return logEvent(next, "review_done", { count, accuracy: Math.round(s.accuracy * 100) / 100, seconds: s.seconds, xp }, now);
+}
+
+/** A finished drill's moment (spec 28), logged to an open pilot run as `celebration_shown`. */
+export function withCelebration(
+  before: Library,
+  after: Library,
+  o: { rememberedBefore: ReadonlySet<string>; cardIds: Iterable<string>; lessonId?: string; now?: Date },
+): { lib: Library; celebration: Celebration | null } {
+  const celebration = drillCelebration(before, after, o);
+  if (!celebration) return { lib: after, celebration };
+  const detail = celebration.kind === "streak" ? { streak: celebration.days } : celebration.kind === "remembered" ? { count: celebration.cards.length } : {};
+  return { lib: appendPilotEvent(after, "celebration_shown", { celebration: celebration.kind, ...detail }, o.now), celebration };
 }
 
 /** Builder input, in page order when the screenshots carry page numbers (spec 10.5). */

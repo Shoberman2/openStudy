@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { celebrationFor, rememberedCards, streakMilestone } from "./celebrate";
+import { celebrationFor, celebrationWords, drillCelebration, rememberedCards, streakMilestone } from "./celebrate";
+import { cleanEvent } from "./pilot";
+import { recordStreakDay } from "./streak";
+import { withCelebration } from "../lib/actions";
 import { emptyLibrary } from "./library";
 import { newSrs } from "./srs";
 import type { Streak } from "./streak";
@@ -37,5 +40,36 @@ describe("celebrations (spec 28)", () => {
     expect(celebrationFor({ ...base, after: before, level: undefined, streakBefore: streak(3, false), streakAfter: streak(4, true) })).toBeNull();
     // An idea remembered before this drill is not celebrated again.
     expect(celebrationFor({ ...base, after, rememberedBefore: new Set(["c1"]), level: undefined, streakBefore: streak(3, true), streakAfter: streak(3, true) })).toBeNull();
+  });
+});
+
+describe("celebration words and the finished drill (spec 28)", () => {
+  it("says one short line for each moment, and fills the ring from where it was", () => {
+    expect(celebrationWords({ kind: "remembered", cards: [card] })).toEqual({ title: "1 Idea Remembered", line: "Typed from memory on two days, a week or more after you first saw it.", from: 0, to: 1 });
+    expect(celebrationWords({ kind: "remembered", cards: [card, { ...card, id: "c2" }] }).title).toBe("2 Ideas Remembered");
+    expect(celebrationWords({ kind: "streak", days: 30 })).toEqual({ title: "30-Day Streak", line: "A month of study in a row.", from: 0, to: 1 });
+    expect(celebrationWords({ kind: "topic", level: 2 })).toEqual({ line: "Level 2 of 5. Finish it again to reach level 3.", from: 0.2, to: 0.4 });
+    expect(celebrationWords({ kind: "topic", level: 5 })).toMatchObject({ line: "Level 5 of 5, the highest.", from: 0.8, to: 1 });
+  });
+
+  it("a lesson's level counts only when it went up", () => {
+    const at = new Date(2026, 9, 12, 12);
+    const lesson = { id: "l", projectId: "p", title: "Being Liked", summary: "", kind: "theme" as const, order: 0, level: 1, sessions: 1 };
+    const before: Library = { ...emptyLibrary(), lessons: [lesson] };
+    const up = recordStreakDay({ ...before, lessons: [{ ...lesson, level: 2, sessions: 2 }] }, at);
+    const o = { rememberedBefore: new Set<string>(), cardIds: [], lessonId: "l", now: at };
+    expect(drillCelebration(before, up, o)).toEqual({ kind: "topic", level: 2 });
+    const top = { ...before, lessons: [{ ...lesson, level: 5 }] };
+    expect(drillCelebration(top, recordStreakDay(top, at), o)).toBeNull();
+    // Outside a pilot run nothing is logged, and the library is the one finished.
+    const out = withCelebration(before, up, o);
+    expect(out.lib).toBe(up);
+    expect(out.celebration).toEqual({ kind: "topic", level: 2 });
+  });
+
+  it("the pilot log keeps the moment's kind and number, nothing else", () => {
+    const e = cleanEvent({ run: "r1", seq: 1, t: "2026-10-12T12:00:00.000Z", day: "2026-10-12", name: "celebration_shown", props: { celebration: "streak", streak: 7, title: "7-Day Streak" } });
+    expect(e?.props).toEqual({ celebration: "streak", streak: 7 });
+    expect(cleanEvent({ run: "r1", seq: 2, t: "2026-10-12T12:00:00.000Z", day: "2026-10-12", name: "celebration_shown", props: { celebration: "confetti" } })?.props).toBeUndefined();
   });
 });
