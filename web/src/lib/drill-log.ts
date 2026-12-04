@@ -392,24 +392,35 @@ function numberReadings(text: string, want: number): { value: number; word: stri
 
 const ALNUM = /[\p{L}\p{N}]/u;
 const SIGN = /[-−–+±]/;
+/** Letters, digits and "_" make one name in code: "my_head" holds no "head". */
+const IDENT = /[\p{L}\p{N}_]/u;
 /**
- * Some piece of the question that a learner could copy, from the start of a word, a sign or a bracket to
- * the end of a word or a sign, and that the grader marks right: "±5%" for "-5%", "head(df)" inside quotes.
- * Never from inside a word ("IPv4" does not give "4", "3D" and "3-D" do not give "3"), from a colon or a comma,
- * or from the digits after a sign or a decimal point ("change:-25" gives "-25", not "25"; ".25%" gives no "25%").
+ * Some piece of the question that a learner could copy and that the grader marks right: "±5%" for
+ * "-5%", "head(df)" or "::" inside quotes or backticks. A piece never starts or ends inside a word (a
+ * name, in code: "my_head" gives no "head"). For a number, it also never starts at a colon or a comma, at
+ * the digits after a sign or a decimal point, or ends before a hyphen and a word ("IPv4", "3D", "3-D",
+ * ".25%", "change:-25" and "RGB(1,0,0)" give no "4", "3", "25" or "100").
  */
-function copyable(text: string, answer: string): boolean {
+function copyable(text: string, answer: string, kind: "quantity" | "code"): boolean {
+  const word = kind === "code" ? IDENT : ALNUM;
+  const inside = (k: number) => k > 0 && k < text.length && word.test(text[k - 1]) && word.test(text[k]);
   const max = answer.length * 2 + 20;
   for (let i = 0; i < text.length; i++) {
-    if (/[\s:;,!?]/.test(text[i]) || (i > 0 && ALNUM.test(text[i - 1]) && ALNUM.test(text[i])) || (text[i] === "." && /\p{N}/u.test(text[i + 1] ?? ""))) continue;
-    if (/\p{N}/u.test(text[i]) && ((SIGN.test(text[i - 1] ?? "") && !ALNUM.test(text[i - 2] ?? "")) || /[.,]/.test(text[i - 1] ?? ""))) continue;
+    if (/\s/.test(text[i]) || inside(i)) continue;
+    if (kind === "quantity") {
+      if (/[:;,!?]/.test(text[i]) || (text[i] === "." && /\p{N}/u.test(text[i + 1] ?? ""))) continue;
+      if (/\p{N}/u.test(text[i]) && ((SIGN.test(text[i - 1] ?? "") && !ALNUM.test(text[i - 2] ?? "")) || /[.,]/.test(text[i - 1] ?? ""))) continue;
+    }
     for (let j = i + 1; j <= Math.min(text.length, i + max); j++) {
-      if (j < text.length && ALNUM.test(text[j]) && ALNUM.test(text[j - 1])) continue;
-      // A number joined to a word by a hyphen is read with it: "3-D" gives no "3".
-      if (/\p{N}/u.test(text[j - 1]) && text[j] === "-" && /\p{L}/u.test(text[j + 1] ?? "")) continue;
+      if (inside(j)) continue;
       const piece = text.slice(i, j).trim();
-      // Commas inside a number only group thousands: "1,0,0" in "RGB(1,0,0)" is not 100.
-      if (!piece || /\d,(?!\d{3}(?!\d))\d/.test(piece)) continue;
+      if (!piece) continue;
+      if (kind === "quantity") {
+        // A number joined to a word by a hyphen is read with it: "3-D" gives no "3".
+        if (/\p{N}/u.test(text[j - 1]) && text[j] === "-" && /\p{L}/u.test(text[j + 1] ?? "")) continue;
+        // Commas inside a number only group thousands: "1,0,0" in "RGB(1,0,0)" is not 100.
+        if (/\d,(?!\d{3}(?!\d))\d/.test(piece)) continue;
+      }
       if (checkTyped(piece, answer) === "correct") return true;
     }
   }
@@ -422,7 +433,7 @@ function printedIn(text: string, answer: string): boolean {
   // accept for it are ("25 percent", "1.5 million").
   const q = quantity(answer);
   if (q) {
-    if (copyable(text, answer)) return true;
+    if (copyable(text, answer, "quantity")) return true;
     const want = answer.split(/\s+/).filter(Boolean).length + 2;
     // A word on the number names what it counts: "3D" or "3rd" does not show "3 meters"; "3m", "3-meter" or "25km" do.
     // A number the grader would accept (within 2%, sign kept) shows it: "1.49m" shows "1,500,000 people".
@@ -430,7 +441,7 @@ function printedIn(text: string, answer: string): boolean {
   }
   // Code is read as the grader reads it, case included: "true" in the question does not show "TRUE".
   if (isCode(answer)) {
-    if (gradedFrom(text, answer) || copyable(text, answer)) return true;
+    if (gradedFrom(text, answer) || copyable(text, answer, "code")) return true;
     const want = typedCodeTokens(answer);
     const have = typedCodeTokens(text);
     if (!want.length) return false;

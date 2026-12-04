@@ -100,6 +100,10 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("In R, `head(df)` shows the first six rows. What call previews the data frame?", "head(df)")).toBe(true);
     expect(q("In R, 'tail(df)' shows the last six rows. What call previews the first rows?", "head(df)")).toBe(false);
     expect(q("A 25kg bag of feed was used in the trial. What percentage of the chicks gained weight?", "25%")).toBe(false);
+    // Code keeps its own pieces: compact arguments and operators can be copied; a longer name holds no shorter one (review round 12).
+    expect(q('c(1, 2, 3) creates a vector, also written "c(1,2,3)" in compact form. Write it compactly.', "c(1,2,3)")).toBe(true);
+    expect(q("What does the R operator `::` look like when you type it?", "::")).toBe(true);
+    expect(q("my_head( df ) is our wrapper for custom previews. What base call shows the first rows?", "head(df)")).toBe(false);
     expect(q("The change was minus 25 percent. What was it last year?", "-30%")).toBe(false);
     expect(q("The 3rd lap took 3 minutes. Which lap had 3 meters of rain?", "3 meters")).toBe(true);
     expect(q("Who finished 3rd? How many meters behind?", "3 meters")).toBe(false);
