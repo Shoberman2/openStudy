@@ -131,7 +131,7 @@ struct HomeView: View {
     func continueCard(_ project: Project, _ lesson: Lesson) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 16) {
-                PathNode(color: project.color, level: lesson.level, locked: false, isQuotes: lesson.isQuotes, isCurrent: true)
+                PathNode(color: project.color, level: lesson.level, isQuotes: lesson.isQuotes, isCurrent: true)
                     .scaleEffect(0.78)
                     .frame(width: 78, height: 82)
                 VStack(alignment: .leading, spacing: 4) {

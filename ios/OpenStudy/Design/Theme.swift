@@ -35,8 +35,6 @@ enum Palette {
     static let greenText = Color(uiColor: .dynamic(0x14874A, 0x5FD596))
     static let inkLip = Color(uiColor: .dynamic(0x000000, 0xB8B8BE))
     static let onInk = Color(uiColor: .dynamic(0xFFFFFF, 0x101012))
-    static let lockedFill = Color(uiColor: .dynamic(0xE5E4DF, 0x2A2A2E))
-    static let lockedLip = Color(uiColor: .dynamic(0xC9C8C2, 0x1E1E22))
 }
 
 extension ProjectColor {

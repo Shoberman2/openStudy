@@ -169,8 +169,6 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(ls[1].kind, "quotes")
         XCTAssertTrue(lib.inbox.isEmpty)
         XCTAssertEqual(lib.cards(of: ls[1].id).count, r.quotes.count)
-        XCTAssertTrue(lib.isUnlocked(ls[1]))
-        XCTAssertFalse(lib.isUnlocked(ls[2]))
     }
 
     // MARK: Grouping (3.3)

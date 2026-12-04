@@ -154,6 +154,7 @@
 		F4D40ADC2BCF532E01B36B53 /* Shown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 113D9FC7454E4656E32894A4 /* Shown.swift */; };
 		F5B129557794748E2423A30B /* AccountController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D766752F7C12056B359E0311 /* AccountController.swift */; };
 		F5EC6BE4FE033C62BBCB9246 /* Grouping.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E9C441AE5C14C561A10CE6 /* Grouping.swift */; };
+		F96BF4BDF9BB5E3A65631612 /* PathRailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2A475CDD94A39BD4E2C730 /* PathRailTests.swift */; };
 		FB285E75B0963E7E68B6FB5B /* DebugFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C647EA1B7C0DADF12520218 /* DebugFixtures.swift */; };
 /* End PBXBuildFile section */
 
@@ -227,6 +228,7 @@
 		6454DBC7AD4DD1F65FBB701E /* book_p12_copy.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = book_p12_copy.png; sourceTree = "<group>"; };
 		685BDBA2ABE46FA7E0799938 /* OpenStudyTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpenStudyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		695C7551F515DC888FC26D59 /* ProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectView.swift; sourceTree = "<group>"; };
+		6A2A475CDD94A39BD4E2C730 /* PathRailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathRailTests.swift; sourceTree = "<group>"; };
 		6AC647C3826C0F06C769A638 /* Mastery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mastery.swift; sourceTree = "<group>"; };
 		71EF3137A040D906CFE7C6A1 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		72C2D9BBC4F8B54D0AF658A7 /* v4-cases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "v4-cases.json"; sourceTree = "<group>"; };
@@ -388,6 +390,7 @@
 				3516D3B3A93C6711A71EBEC5 /* EngineTests.swift */,
 				3E8EE3119E9155B6D115433B /* GradingTests.swift */,
 				0C601A82B18647F5CD0F4C98 /* KindStreakTests.swift */,
+				6A2A475CDD94A39BD4E2C730 /* PathRailTests.swift */,
 				5ACCD5D86504F87B7421CFC4 /* ProofOfRecallTests.swift */,
 				0261407232F12A3A8FD711E0 /* V2Tests.swift */,
 				2F37A68CF41E1147CFB58300 /* V3Tests.swift */,
@@ -898,6 +901,7 @@
 				1B50CE2371533F205C79CAAA /* MemoryXP.swift in Sources */,
 				E2A964E1B723AEC288E9BAC6 /* Models.swift in Sources */,
 				B801BF2E9CFC18EDD1D97145 /* Parsing.swift in Sources */,
+				F96BF4BDF9BB5E3A65631612 /* PathRailTests.swift in Sources */,
 				991D42602A4CED100AC4CFB3 /* Pictures.swift in Sources */,
 				569C5593FD3CF202D05301CC /* Plan.swift in Sources */,
 				010BBDFC8F14A58CDA5EA4D6 /* ProofOfRecallTests.swift in Sources */,

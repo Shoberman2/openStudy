@@ -69,7 +69,7 @@ struct WelcomeView: View {
         }
     }
 
-    /// Sample library with a little progress so the path shows rings, the Start tag and locked nodes.
+    /// Sample library with a little progress so the path shows filled rings, checks and Next up.
     var demoLibrary: Library {
         var lib = Library()
         lib.addSample(store.sample)
