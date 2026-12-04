@@ -8,7 +8,8 @@ import type { Exercise } from "@/engine/exercises";
 import { buildConnection, buildPractice, nextDueDate } from "@/engine/session";
 import type { Grade } from "@/engine/types";
 import { relativeTime } from "@/engine/util";
-import { applyGrades, finishPractice } from "@/lib/actions";
+import { applyGrades, finishPractice, withCelebration } from "@/lib/actions";
+import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
 import { streakOf } from "@/engine/streak";
@@ -21,8 +22,10 @@ function PracticePageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
   const built = useRef(false);
+  // The drill's cards, and those already remembered when it began (spec 28).
+  const drillCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
   // The library's reset id when the drill began: after a Reset in any tab, its finish saves nothing (spec 21).
   const began = useRef<string | undefined>(undefined);
   const drill = useDrillLog(update);
@@ -41,6 +44,8 @@ function PracticePageSession() {
     const recall = new Set(Object.keys(lib.webStudy?.exposures ?? {}));
     const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes, recall });
     setExercises(ex);
+    const ids = ex.flatMap((e) => e.cardIds);
+    drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
     drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
   }, [ready, lib, drill]);
 
@@ -57,11 +62,17 @@ function PracticePageSession() {
   const onFinish = useCallback(
     (s: SessionSummary) => {
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
-      // One clock read for the pilot log and the finish, so midnight cannot split them.
+      // One clock read for the pilot log, the finish and its moment, so midnight cannot split them.
       const now = new Date();
-      const xp = drill.finish(now);
-      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, count, xp, now)));
-      setDone({ xp, s });
+      const { xp, session, run } = drill.finish(now);
+      let celebration: Celebration | null = null;
+      update((l) => {
+        if (l.webStudy?.resetId !== began.current) return l;
+        const out = withCelebration(l, finishPractice(l, s, count, xp, now), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, now, session, run });
+        celebration = out.celebration;
+        return out.lib;
+      });
+      setDone({ xp, s, celebration });
     },
     [update, exercises, drill],
   );
@@ -75,6 +86,7 @@ function PracticePageSession() {
         seconds={done.s.seconds}
         xp={done.xp}
         streak={streakOf(lib)}
+        celebration={done.celebration}
         onContinue={() => router.push("/app")}
       />
     );

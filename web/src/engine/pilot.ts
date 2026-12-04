@@ -33,6 +33,7 @@ export const PILOT_EVENTS = new Set([
   "drill_started",
   "first_production_submitted",
   "drill_finished",
+  "celebration_shown",
   "sets_filed",
   "pages_saved_for_later",
   "pages_restored",
@@ -71,6 +72,7 @@ export const PILOT_FIELDS: Record<string, Field> = {
   verdict: ["correct", "close", "wrong"],
   due: ["new", "due", "early"],
   proof: ["recall", "apply", "connect"],
+  celebration: ["remembered", "streak", "topic"],
 };
 
 type PropValue = string | number | boolean | string[];

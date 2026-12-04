@@ -277,6 +277,12 @@ try {
     "the end screen shows XP from memory and day 1 of the streak (spec 27)",
     (await page.getByText("From memory").isVisible()) && /\d+ XP/.test(await textOf()) && (await page.getByText("Come back tomorrow for day 2.").isVisible()),
   );
+  check(
+    "the end screen celebrates the topic's new level with a ring (spec 28)",
+    (await page.getByTestId("celebration").isVisible()) && (await page.getByText("Level 1 of 5. Finish it again to reach level 2.").isVisible()),
+  );
+  // Let the ring finish filling before the picture.
+  if (process.env.E2E_SHOTS) await page.waitForTimeout(1200);
   await shot("complete");
   if (process.env.E2E_SHOTS) {
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
@@ -295,6 +301,12 @@ try {
   await shot("home");
   await page.goto(`${BASE}${projectHref}`);
   await page.locator('ul[aria-label="Topics"] button').first().waitFor();
+  {
+    const rows = await page.locator('ul[aria-label="Topics"] > li').count();
+    const rings = await page.locator('ul[aria-label="Topics"] > li > button svg circle').count();
+    const begun = await page.locator('ul[aria-label="Topics"] button[aria-label$="level 1 of 5"] .lucide-check').count();
+    check("the set page shows the path: a ring per topic, a check on the one begun (spec 28)", rows > 0 && rings >= 2 * rows && begun === 1, `${rows} rows, ${rings} circles, ${begun} checked`);
+  }
   await shot("project");
   await page.goto(`${BASE}/app`);
   check("Home shows no XP counter", !/\d+ XP/.test(await textOf()));
@@ -308,6 +320,9 @@ try {
     await page.goto(`${BASE}/app`);
     await page.getByRole("heading", { name: "Today" }).waitFor();
     await shot("home-dark");
+    await page.goto(`${BASE}${projectHref}`);
+    await page.locator('ul[aria-label="Topics"] button').first().waitFor();
+    await shot("project-dark");
     await page.goto(`${BASE}/`);
     await page.getByText("Anything you want to learn").first().waitFor();
     check("landing stays light after choosing dark", (await page.evaluate(() => document.documentElement.dataset.theme)) !== "dark");
@@ -334,6 +349,14 @@ try {
   if (await focusSheet.isVisible()) {
     check("focus is asked after the first drill", true);
     await focusSheet.getByRole("button", { name: "Everything", exact: true }).click();
+  }
+  if (process.env.E2E_SHOTS) {
+    // The path with the focus question answered.
+    await focusSheet.waitFor({ state: "hidden" }).catch(() => undefined);
+    await shot("path");
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await shot("path-dark");
+    await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   }
   await page.getByTestId("practice-test").click();
   await page.getByRole("progressbar", { name: "Test progress" }).waitFor();

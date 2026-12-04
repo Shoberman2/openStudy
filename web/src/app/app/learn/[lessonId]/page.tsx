@@ -10,7 +10,8 @@ import { addDays, localDay } from "@/engine/util";
 import { buildSession, conceptExercises } from "@/engine/session";
 import type { Card, Grade } from "@/engine/types";
 import { applyWrittenConcepts, needsWrittenConcepts, writerInput, writerPages } from "@/engine/written";
-import { applyGrades, finishLesson } from "@/lib/actions";
+import { applyGrades, finishLesson, withCelebration } from "@/lib/actions";
+import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { writeConcepts } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
@@ -25,7 +26,9 @@ function LearnPageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
+  // The drill's cards, and those already remembered when it began (spec 28).
+  const drillCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
   // Spec 17.2: a class study set without an exam date asks for one after a drill, not in onboarding.
   const [askExam, setAskExam] = useState(false);
   const built = useRef(false);
@@ -42,6 +45,8 @@ function LearnPageSession() {
     const start = (cards: Card[]) => {
       const ex = buildSession(lesson, cards, lib.profile, new Date(), Math.random, cards.filter((c) => c.projectId === lesson.projectId), { projectType: project.type });
       setExercises(ex);
+      const ids = ex.flatMap((e) => e.cardIds);
+      drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
       drill.start(ex, lib, { kind: "lesson", cards, shortlist: takeShortlistHandoff(lesson.id) });
       update((l) => logEvent(l, "session_start", { lessonKind: lesson.kind, level: lesson.level, concepts: conceptExercises(ex, cards), projectId: lesson.projectId, lessonId: lesson.id }));
     };
@@ -71,11 +76,17 @@ function LearnPageSession() {
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
-      // One clock read for the pilot log and the finish, so midnight cannot split them.
+      // One clock read for the pilot log, the finish and its moment, so midnight cannot split them.
       const now = new Date();
-      const xp = drill.finish(now);
-      update((l) => (l.webStudy?.resetId !== began.current ? l : finishLesson(l, lessonId, s, xp, now)));
-      setDone({ xp, s });
+      const { xp, session, run } = drill.finish(now);
+      let celebration: Celebration | null = null;
+      update((l) => {
+        if (l.webStudy?.resetId !== began.current) return l;
+        const out = withCelebration(l, finishLesson(l, lessonId, s, xp, now), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, lessonId, now, session, run });
+        celebration = out.celebration;
+        return out.lib;
+      });
+      setDone({ xp, s, celebration });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);
     },
@@ -101,6 +112,7 @@ function LearnPageSession() {
         level={lesson.level}
         xp={done.xp}
         streak={streakOf(lib)}
+        celebration={done.celebration}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       >
         {askExam && (
