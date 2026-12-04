@@ -9,21 +9,61 @@ import { withPictures } from "@/engine/pictures";
 import { groupPages, orderByPageNumber, type GroupPage, type SuggestedGroup } from "@/engine/grouping";
 import type { Page, Profile, ProjectType } from "@/engine/types";
 import type { WrittenConcept } from "@/engine/written";
+import { accessToken } from "./auth";
 
-let health: Promise<{ ai: boolean; notes: boolean }> | null = null;
+let health: Promise<{ ai: boolean; notes: boolean; account: boolean }> | null = null;
 
 function getHealth() {
   if (!health)
     health = fetch("/api/health", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : {}))
-      .then((j: { ai?: boolean; notes?: boolean }) => ({ ai: !!j.ai, notes: !!j.notes }))
-      .catch(() => ({ ai: false, notes: false }));
+      .then((j: { ai?: boolean; notes?: boolean; account?: boolean }) => ({ ai: !!j.ai, notes: !!j.notes, account: !!j.account }))
+      .catch(() => ({ ai: false, notes: false, account: false }));
   return health;
 }
+
+/** Served from this computer (a developer's own server), the only place AI may run without an account. */
+const onThisComputer = () => typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+
+/** AI needs a signed-in account here (spec 30): anywhere but this computer, and here when the server says so. */
+const needsAccount = async () => !onThisComputer() || (await getHealth()).account;
+
+/** Tokens the server turned down (a session signed out elsewhere) are never sent again; a new sign-in brings a new one. */
+const rejected = new Set<string>();
+const usableToken = async () => {
+  const t = await accessToken().catch(() => null);
+  return t && !rejected.has(t) ? t : null;
+};
 
 export function smartOrganizeOn(): Promise<boolean> {
   return getHealth().then((h) => h.ai);
 }
+
+/**
+ * Whether AI works for this learner now (spec 30): "off" when the server has no model, "sign_in" when it
+ * needs an account and none is signed in, else "on".
+ */
+export async function aiAccess(): Promise<"on" | "sign_in" | "off"> {
+  if (!(await smartOrganizeOn())) return "off";
+  if ((await needsAccount()) && !(await usableToken())) return "sign_in";
+  return "on";
+}
+
+// After the server says no (spec 30), this tab stops asking: until the server's next day (UTC) once the
+// account used its AI for the day, ten minutes when the site paused AI. A shorter pause never
+// shortens a longer one. The wait is kept on the device clock and on the tab's own clock, and ends when
+// either says it is over: a device clock set back, or a computer asleep, does not stretch it.
+let quietWall = 0;
+let quietTab = 0;
+const quietFor = (ms: number) => {
+  quietWall = Math.max(quietWall, Date.now() + ms);
+  quietTab = Math.max(quietTab, performance.now() + ms);
+};
+const quiet = () => Date.now() < quietWall && performance.now() < quietTab;
+const nextUtcDay = () => {
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+};
 
 /** True when this web app runs locally on a Mac with Apple Notes access turned on (spec 9.2). */
 export function localNotesOn(): Promise<boolean> {
@@ -43,14 +83,39 @@ export async function fetchLocalNotes(): Promise<NotesExport | "permission" | "f
   }
 }
 
-async function post<T>(url: string, body: unknown): Promise<T | null> {
+/**
+ * One AI request with the account's token. `sent: false` when it was not sent at all (signed out, or
+ * this tab is waiting after a limit); `data` is null on any failure, so callers use the offline engine.
+ */
+async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { sent: true; data: T | null }> {
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) return null;
-    return (await r.json()) as T;
+    if (quiet()) return { sent: false };
+    const token = await usableToken();
+    // AI needs an account (spec 30): signed out, the offline engine does the work without a request.
+    if ((await needsAccount()) && !token) return { sent: false };
+    // Another request may have hit a limit while this one waited for its token.
+    if (quiet()) return { sent: false };
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers.authorization = `Bearer ${token}`;
+    const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!r.ok) {
+      const no = (await r.json().catch(() => null)) as { error?: string; retryIn?: number } | null;
+      // Until the end of the day the server counted on, timed from now, so this device's clock does not matter.
+      if (no?.error === "ai_limit") quietFor(typeof no.retryIn === "number" && Number.isFinite(no.retryIn) ? no.retryIn * 1000 : nextUtcDay() - Date.now());
+      else if (no?.error === "ai_paused") quietFor(10 * 60_000);
+      else if (no?.error === "sign_in" && token) rejected.add(token);
+      return { sent: true, data: null };
+    }
+    return { sent: true, data: (await r.json()) as T };
   } catch {
-    return null;
+    return { sent: true, data: null };
   }
+}
+
+/** One AI request; null when it was not sent or failed, so callers use the offline engine. */
+async function post<T>(url: string, body: unknown): Promise<T | null> {
+  const r = await ask<T>(url, body);
+  return r.sent ? r.data : null;
 }
 
 /** Smart organize when the server has a key, else the offline grouping. */
@@ -188,10 +253,13 @@ export async function askNotes(question: string, pages: { id: string; title: str
   };
   const top = retrieve(question, pages);
   if (!top.length || !(await smartOrganizeOn())) return offline();
-  const r = await post<{ answer: string; grounded: boolean; citations: { pageId: string; quote: string }[] }>("/api/ask", {
+  const sent = await ask<{ answer: string; grounded: boolean; citations: { pageId: string; quote: string }[] }>("/api/ask", {
     question,
     pages: top.map(({ page }) => ({ id: page.id, title: page.title, text: page.text.slice(0, 3000) })),
   });
+  // Not asked at all (signed out, or this tab is waiting after a limit): the offline answer, as with AI off.
+  if (!sent.sent) return offline();
+  const r = sent.data;
   if (!r?.grounded || !r.citations?.length) return offline(true);
   return { smart: true, answer: r.answer, citations: r.citations.map((c) => ({ pageId: c.pageId, text: c.quote })) };
 }

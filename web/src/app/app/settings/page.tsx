@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary, weekStats } from "@/engine/library";
 import type { Bringing, DailyGoal, Goal, PracticePref } from "@/engine/types";
 import { localDay } from "@/engine/util";
-import { smartOrganizeOn } from "@/lib/ai";
+import { aiAccess } from "@/lib/ai";
+import { supabase } from "@/lib/auth";
 import { setSharingUsage, sharingUsage } from "@/lib/events";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
@@ -59,15 +61,31 @@ export default function SettingsPage() {
   const { lib, ready, update, replace } = useLibrary();
   const router = useRouter();
   const now = useLocalDay();
-  const [smart, setSmart] = useState<boolean | null>(null);
+  const [smart, setSmart] = useState<"on" | "sign_in" | "off" | null>(null);
   const [msg, setMsg] = useState("");
   const [theme, setTheme] = useThemeSetting();
   // Read after hydration: the server can't see this device's choice.
   const stored = useSyncExternalStore(noSubscribe, sharingUsage, () => null);
   const [chosen, setShare] = useState<boolean | null>(null);
   const share = chosen ?? stored;
+  // Checked again when the account changes, here or in another tab, and when this tab is shown.
   useEffect(() => {
-    void smartOrganizeOn().then(setSmart);
+    let alive = true;
+    const check = () => void aiAccess().then((a) => alive && setSmart(a));
+    check();
+    let stop = () => {};
+    void supabase().then((sb) => {
+      if (!sb || !alive) return;
+      const { data } = sb.auth.onAuthStateChange(() => check());
+      stop = () => data.subscription.unsubscribe();
+    });
+    const shown = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      alive = false;
+      stop();
+      document.removeEventListener("visibilitychange", shown);
+    };
   }, []);
   if (!ready) return <Loading />;
 
@@ -173,9 +191,17 @@ export default function SettingsPage() {
           </div>
         </Section>
 
-        {smart && (
+        {smart === "on" && (
           <Section title="Smart organize">
-            <p className="text-[16px] text-muted">On. Sorting, lesson building and Ask use Claude on the server.</p>
+            <p className="text-[16px] text-muted">On. Sorting, lesson building and Ask use Claude on the server, up to 40 times a day.</p>
+          </Section>
+        )}
+        {smart === "sign_in" && (
+          <Section title="Smart organize">
+            <p className="text-[16px] text-muted">Sign in to use it. Sorting, lesson building and Ask then use Claude on the server, up to 40 times a day.</p>
+            <Link className="btn btn-ghost btn-block mt-2" href="/app/signin?next=/app/settings">
+              Sign in
+            </Link>
           </Section>
         )}
 
