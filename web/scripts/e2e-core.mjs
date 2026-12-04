@@ -110,12 +110,13 @@ const fixture = (projectId, makeReady = false) => page.evaluate(async ({ project
   }
 }, { projectId, makeReady });
 
-// E2E_ONLY=triage runs just the triage journey, for its screenshots at each width and theme.
-if (process.env.E2E_ONLY === "triage") {
+// E2E_ONLY=triage (or proof) runs just that journey, for its screenshots at each width and theme.
+if (process.env.E2E_ONLY === "triage" || process.env.E2E_ONLY === "proof") {
   try {
-    await triageJourney();
+    if (process.env.E2E_ONLY === "triage") await triageJourney();
+    else await proofJourney();
   } catch (e) {
-    check("triage journey finished without an exception", false, String(e).split("\n")[0]);
+    check(`${process.env.E2E_ONLY} journey finished without an exception`, false, String(e).split("\n")[0]);
   }
   await browser.close();
   const failedOnly = results.filter((r) => !r.ok).length;
@@ -426,6 +427,10 @@ try {
   // 8g. Triage (spec 23), in its own browser profile: Star, Skip and Undo on the shortlist, Save for
   // later, File suggested sets with a starter bite, Inbox clear, Restore, and Find more ideas.
   await triageJourney();
+
+  // 8h. Proof of recall (spec 26), in its own browser profile with a controlled clock: a lesson, then
+  // reviews when due across more than a week, typed from memory, until the evidence says Remembered.
+  await proofJourney();
 
   // 9. Pages that must always load.
   for (const p of ["/app/excerpt", "/app/remember", "/app/plan", "/app/practice", "/app/profile", "/app/settings", "/app/import", "/privacy", "/terms"]) {
@@ -891,3 +896,192 @@ async function pilotJourney() {
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
+
+async function proofJourney() {
+  const qctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
+  if (process.env.E2E_SCHEME === "dark") await qctx.addInitScript(() => localStorage.setItem("openstudy.theme", "dark"));
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await qctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const p = await qctx.newPage();
+  p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  p.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const pText = async () => (await p.locator("body").innerText()).replace(/\s+/g, " ");
+  let now = new Date("2026-03-02T10:00:00").getTime();
+  await p.clock.install({ time: now });
+  const stored = () =>
+    p.evaluate(async () => {
+      const db = await new Promise((res, rej) => {
+        const q = indexedDB.open("openstudy");
+        q.onsuccess = () => res(q.result);
+        q.onerror = () => rej(q.error);
+      });
+      const lib = await new Promise((res) => {
+        const q = db.transaction("library").objectStore("library").get("library-v1");
+        q.onsuccess = () => res(q.result);
+      });
+      db.close();
+      return { cards: lib.cards, exposures: lib.webStudy?.exposures ?? {}, proofs: Object.values(lib.webStudy?.proofs ?? {}), projects: lib.projects };
+    });
+  // Answers the open question right (a typed answer typed in full): "typed", "more" (a chip question
+  // with chips still to place) or "answered".
+  const answerOne = async () => {
+    const body = await pText();
+    const ex = await p.evaluate(() => window.__osEx);
+    const answer = ex?.answer ?? ex?.target ?? "";
+    if (await p.getByLabel("Your answer").isVisible().catch(() => false)) {
+      await p.getByLabel("Your answer").fill(answer || "x");
+      await p.getByRole("button", { name: "Check", exact: true }).click();
+      return "typed";
+    } else if (await p.getByRole("button", { name: "Compare with the source" }).isVisible().catch(() => false)) {
+      await p.getByLabel("Your explanation").fill("I would use this to look at a data set in R for class.");
+      await p.getByRole("button", { name: "Compare with the source" }).click();
+      await p.getByRole("button", { name: "Got it" }).click();
+    } else if (/^.{0,40}Match the pairs/.test(body)) {
+      const tiles = await p.locator("button.tile").all();
+      const half = tiles.length / 2;
+      for (let i = 0; i < half; i++)
+        for (let j = half; j < tiles.length; j++) {
+          if (!(await tiles[i].isEnabled()) || !(await tiles[j].isEnabled())) continue;
+          await tiles[i].click();
+          await tiles[j].click();
+          await p.waitForTimeout(450);
+          if (!(await tiles[i].isEnabled())) break;
+        }
+    } else if (await p.locator("button.chip:not(.is-used)").first().isVisible().catch(() => false)) {
+      const chips = p.locator("button.chip:not(.is-used)");
+      const want = ex?.answers?.[0];
+      const match = want ? chips.filter({ hasText: want }) : chips;
+      await ((await match.count()) ? match.first() : chips.first()).click();
+      const c = p.getByRole("button", { name: "Check", exact: true });
+      if (await c.isEnabled()) await c.click();
+      else return "more";
+    } else if (ex?.type === "tf") {
+      await p.getByRole("button", { name: ex.truth ? /True/ : /False/ }).click();
+      await p.getByRole("button", { name: "Check", exact: true }).click();
+    } else {
+      const tiles = p.locator("button.tile");
+      const pick = answer ? tiles.filter({ hasText: answer }) : tiles;
+      await ((await pick.count()) ? pick.first() : tiles.first()).click();
+      const c = p.getByRole("button", { name: "Check", exact: true });
+      if (await c.isVisible().catch(() => false)) await c.click();
+    }
+    return "answered";
+  };
+  // Plays the open drill to its end, answering everything right (typed answers typed in full).
+  const playToEnd = async () => {
+    let typed = 0;
+    await p.getByRole("button", { name: "Check", exact: true }).waitFor({ timeout: 20_000 });
+    for (let step = 0; step < 80; step++) {
+      const body = await pText();
+      if (/Accuracy/.test(body) && !(await p.locator('[role="status"]').count())) break;
+      const r = await answerOne();
+      if (r === "more") continue;
+      if (r === "typed") typed++;
+      await p.locator('[role="status"]').waitFor({ timeout: 5000 }).catch(() => undefined);
+      const cont = p.getByRole("button", { name: "Continue", exact: true });
+      if (await cont.isVisible().catch(() => false)) await cont.click();
+    }
+    return typed;
+  };
+  try {
+    await p.goto(`${BASE}/app`);
+    await p.waitForURL(/\/app\/welcome/);
+    await p.getByRole("button", { name: /^Classes/ }).click();
+    await p.getByRole("button", { name: "Continue", exact: true }).click();
+    await p.getByRole("button", { name: /^10 minutes a day/ }).click();
+    await p.getByRole("button", { name: "Continue", exact: true }).click();
+    await p.getByRole("button", { name: /^Upload files/ }).click();
+    await p.waitForURL(/\/app\/import/);
+    await p.evaluate(() => localStorage.setItem("os-debug", "1"));
+    await p.locator('input[type="file"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
+    await p.getByText(/Added \d+ pages? from 1 file/).first().waitFor({ timeout: 20_000 });
+    await p.goto(`${BASE}/app/sort`);
+    const group = p.getByTestId("sort-group").first();
+    await group.waitFor({ timeout: 20_000 });
+    await group.getByRole("button", { name: "Create study set", exact: true }).click();
+    await p.waitForURL(/\/app\/learn\//, { timeout: 30_000 });
+    await playToEnd();
+    // Changes are journaled, then folded into the stored library: wait for the fold.
+    let lib = await stored();
+    for (let i = 0; i < 40 && !Object.keys(lib.exposures).length; i++) {
+      await p.waitForTimeout(250);
+      lib = await stored();
+    }
+    const own = lib.cards.filter((c) => !lib.projects.find((x) => x.id === c.projectId)?.sample);
+    const exposed = own.filter((c) => lib.exposures[c.id]);
+    check("a first lesson records when each card was first studied, and proves nothing yet", exposed.length > 0 && !lib.proofs.some((a) => a.dueAt), `${exposed.length} exposed, ${lib.proofs.length} attempts`);
+    const projectId = exposed[0].projectId;
+
+    // Reviews when due, typed from memory, until one idea is Remembered (at most five reviews).
+    let reviews = 0;
+    let typedInReviews = 0;
+    const startDay = now;
+    for (; reviews < 5; reviews++) {
+      lib = await stored();
+      const dues = lib.cards.filter((c) => lib.exposures[c.id] && c.srs.state !== "new").map((c) => Date.parse(c.srs.due));
+      if (!dues.length) break;
+      // The next due time, and never under a day later.
+      now = Math.max(Math.min(...dues), now + 86_400_000) + 3_600_000;
+      await p.clock.setSystemTime(now);
+      await p.goto(`${BASE}/app/practice`);
+      typedInReviews += await playToEnd();
+      await p.waitForTimeout(1000);
+      lib = await stored();
+      const counted = lib.proofs.filter((a) => a.dueAt && !a.assisted && a.verdict === "correct");
+      const days = new Set(counted.map((a) => a.day));
+      if (days.size >= 2 && (now - startDay) >= 8 * 86_400_000) break;
+    }
+    lib = await stored();
+    check("reviews of studied cards ask for answers typed from memory, recorded when due and unaided", typedInReviews > 0 && lib.proofs.some((a) => a.dueAt && !a.assisted && a.verdict === "correct"), `${reviews + 1} reviews, ${typedInReviews} typed`);
+    await p.goto(`${BASE}/app/p/${projectId}`);
+    // A set's first visit asks what to focus on; closing it means everything.
+    const everything = p.getByRole("button", { name: "Everything", exact: true });
+    await everything.waitFor({ timeout: 5000 }).catch(() => undefined);
+    if (await everything.isVisible().catch(() => false)) await everything.click();
+    await p.getByRole("button", { name: "View practice evidence" }).click();
+    const sheet = p.getByRole("dialog", { name: "Practice evidence" });
+    await sheet.waitFor();
+    const sheetText = (await sheet.innerText()).replace(/\s+/g, " ");
+    check("the evidence sheet shows an idea Remembered with its date", /Remembered (Jan|Feb|Mar|Apr) \d+/.test(sheetText), sheetText.slice(0, 200));
+    check("the evidence sheet says application practice is not available yet", sheetText.includes("Application practice unavailable"));
+    await shot(`evidence-${process.env.E2E_SCHEME === "dark" ? "dark" : "light"}`, p);
+
+    // Review round 2: with the source sheet open, Enter does not move the drill on underneath it, and
+    // moving on closes the sheet (it never shows the next question's source).
+    lib = await stored();
+    const nextDue = lib.cards.filter((c) => lib.exposures[c.id] && c.srs.state !== "new").map((c) => Date.parse(c.srs.due));
+    now = Math.max(Math.max(...nextDue), now + 86_400_000) + 3_600_000;
+    await p.clock.setSystemTime(now);
+    await p.goto(`${BASE}/app/practice`);
+    await p.getByRole("button", { name: "Check", exact: true }).waitFor({ timeout: 20_000 });
+    let sourceChecked = "";
+    for (let step = 0; step < 15 && !sourceChecked; step++) {
+      if ((await answerOne()) === "more") continue;
+      await p.locator('[role="status"]').waitFor({ timeout: 5000 }).catch(() => undefined);
+      const from = p.getByRole("button", { name: /^From / });
+      if (await from.isVisible().catch(() => false)) {
+        const before = await p.evaluate(() => window.__osEx?.id);
+        await from.click();
+        const src = p.getByRole("dialog", { name: "Source page" });
+        await src.waitFor();
+        await p.keyboard.press("Enter");
+        await p.waitForTimeout(400);
+        const after = await p.evaluate(() => window.__osEx?.id);
+        const open = await src.isVisible();
+        await src.getByRole("button", { name: "Close" }).last().click();
+        await src.waitFor({ state: "detached" });
+        await p.getByRole("button", { name: "Continue", exact: true }).click();
+        await p.waitForTimeout(300);
+        sourceChecked = before === after && open && !(await src.isVisible()) ? "ok" : `before ${before}, after ${after}, open ${open}`;
+      } else {
+        const cont = p.getByRole("button", { name: "Continue", exact: true });
+        if (await cont.isVisible().catch(() => false)) await cont.click();
+      }
+    }
+    check("with the source sheet open, Enter does not move the drill on, and Continue closes the sheet", sourceChecked === "ok", sourceChecked || "no source shown");
+  } finally {
+    await qctx.close();
+  }
+}

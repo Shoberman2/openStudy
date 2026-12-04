@@ -134,7 +134,7 @@ function LearnPageSession() {
         </Link>
       </div>
     );
-  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onFinish={onFinish} onClose={() => router.push(`/app/p/${project.id}`)} />;
+  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push(`/app/p/${project.id}`)} />;
 }
 
 /** Studying your own projects needs OpenStudy Plus (spec 11.5); sample projects stay open. */

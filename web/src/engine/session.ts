@@ -38,6 +38,8 @@ import type { Card, Grade, Lesson, Profile, ProjectType } from "./types";
 export type SessionProjectOptions = {
   projectType?: ProjectType;
   projectTypes?: ReadonlyMap<string, ProjectType | undefined>;
+  /** Cards in the proof lane (spec 26): a review asks them to be typed from memory where a typed form exists. */
+  recall?: ReadonlySet<string>;
 };
 
 function usesDrillRules(opts: SessionProjectOptions, projectId: string): boolean {
@@ -437,8 +439,11 @@ function lessonSession(picker: CardPicker, ctx: GenCtx, mine: Card[], lvl: numbe
   return out;
 }
 
-/** A constrained blank needs plausible choices of its own. Generic fallback words are omitted. */
-function drillBlank(card: Card, blankOf: BlankFinder): Card | undefined {
+/**
+ * A constrained blank needs plausible choices of its own. Generic fallback words are omitted. `typed`:
+ * the blank is typed, not chosen (spec 26's review lane), so it needs no choices.
+ */
+function drillBlank(card: Card, blankOf: BlankFinder, typed = false): Card | undefined {
   if (isConcept(card) || card.kind !== "fact") return undefined;
   const notation = /^[OΘΩ]\(/;
   const statedBound = card.statement.match(/(?:takes |runs in |is written as )([OΘΩ]\([^()]+\))(?= (?:time|space)\b|[.!?]?$)/)?.[1];
@@ -447,7 +452,7 @@ function drillBlank(card: Card, blankOf: BlankFinder): Card | undefined {
   const shape = shapeClass(word);
   const distractors = notation.test(word) ? complexityDistractors(card.statement, word)
     : (card.distractors ?? []).filter((d) => !containsTerm(card.statement, d) && !isCode(d) && shapeClass(d) === shape);
-  if (distractors.length < 2) return undefined;
+  if (distractors.length < 2 && !typed) return undefined;
   const statement = notation.test(word) ? `Use the tightest bound. ${card.statement}` : card.statement;
   return { ...card, statement, cloze: word, question: undefined, answer: undefined, distractors };
 }
@@ -499,7 +504,7 @@ function insertPictures(out: Exercise[], pics: Card[], rand: () => number): Exer
 function reviewedFact(card: Card, ctx: GenCtx, blankOf: BlankFinder, drill: boolean, index: number, slot: "M" | "bank" | "type" | "tf"): Exercise | null {
   if (slot === "tf" && tfReady(card)) return genTF(card, ctx);
   if (slot === "bank" || slot === "type") {
-    const blank = drill ? drillBlank(card, blankOf) : blankOf(card) ? withBlank(card, blankOf) : null;
+    const blank = drill ? drillBlank(card, blankOf, slot === "type") : blankOf(card) ? withBlank(card, blankOf) : null;
     if (blank) {
       const ex = slot === "type" ? genType(blank) : genBank(blank, drill ? { ...ctx, pool: [] } : ctx);
       if (ex) return ex;
@@ -533,8 +538,11 @@ export function buildPractice(cards: Card[], now: Date, rand: () => number = Mat
       ex = rand() < 0.5 ? genQuoteBank(card, ctx, 3) : genQuoteLetters(card);
       if (!ex) ex = genQuoteLetters(card);
     } else if (isDefinition(card)) {
-      const t: ExType = out.length === 0 || rand() < 0.5 ? "def-mc" : "term-type";
+      const t: ExType = opts.recall?.has(card.id) ? "term-type" : out.length === 0 || rand() < 0.5 ? "def-mc" : "term-type";
       ex = genFor(t, card, ctx) ?? (drill ? drillMC(card, ctx, blankOf) ?? genTermType(card) : genMC(card, ctx));
+    } else if (opts.recall?.has(card.id)) {
+      // Proof lane: the key word typed from memory, or as before when the card has none.
+      ex = reviewedFact(card, ctx, blankOf, drill, out.length, "type");
     } else {
       // Mostly multiple choice, some fill-ins on key words, a few true or false (spec 13.8).
       const r = out.length ? rand() : 0;

@@ -43,14 +43,21 @@ export function ImageViewer({ url, onClose }: { url: string; onClose: () => void
   );
 }
 
-/** Small "From your page" thumbnail (spec 11.1). Renders nothing until the image loads. */
-export function SourceThumb({ imageKey, pageNumber, className = "" }: { imageKey?: string; pageNumber?: number; className?: string }) {
+/** Small "From your page" thumbnail (spec 11.1). Renders nothing until the image loads. `onOpen`: the full page was opened. */
+export function SourceThumb({ imageKey, pageNumber, className = "", onOpen }: { imageKey?: string; pageNumber?: number; className?: string; onOpen?: () => void }) {
   const url = useImageUrl(imageKey);
   const [open, setOpen] = useState(false);
   if (!url) return null;
   return (
     <>
-      <button onClick={() => setOpen(true)} className={`flex items-center gap-3 text-left ${className}`} aria-label="Open your page">
+      <button
+        onClick={() => {
+          setOpen(true);
+          onOpen?.();
+        }}
+        className={`flex items-center gap-3 text-left ${className}`}
+        aria-label="Open your page"
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={url} alt="" className="max-h-[96px] w-auto max-w-[120px] rounded-[10px] border-2 border-line object-cover object-top" />
         <span className="text-[14px] font-bold text-muted">

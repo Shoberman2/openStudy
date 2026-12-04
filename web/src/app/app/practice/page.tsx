@@ -33,7 +33,9 @@ function PracticePageSession() {
     const b = q.get("b");
     // Class and other study sets use the drill rules (spec 17.1), books keep theirs.
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
-    const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes });
+    // Cards studied since proof of recall began are asked from memory in a review (spec 26).
+    const recall = new Set(Object.keys(lib.webStudy?.exposures ?? {}));
+    const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes, recall });
     setExercises(ex);
     drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
   }, [ready, lib, drill]);
@@ -94,7 +96,7 @@ function PracticePageSession() {
       </>
     );
   }
-  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onFinish={onFinish} onClose={() => router.push("/app")} />;
+  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push("/app")} />;
 }
 
 /** Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5). */
