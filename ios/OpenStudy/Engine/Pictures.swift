@@ -19,7 +19,7 @@ public enum PictureCards {
         let heading = p.heading?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let body = text.isEmpty ? heading : text
         guard !body.isEmpty else { return nil }
-        return BuiltPicture(pageId: p.id, statement: TextKit.truncate(body, 280),
+        return BuiltPicture(pageId: p.id, statement: WebText.truncate(body, 280),
                             question: heading.isEmpty ? "What does this page show?" : "What's on this page about \(heading)?")
     }
 

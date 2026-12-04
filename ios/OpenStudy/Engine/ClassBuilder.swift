@@ -1,8 +1,8 @@
 import Foundation
 
 // Lessons for class material and definition cards (spec 8.4), a port of web/src/engine/classbuilder.ts.
-// The iPhone keeps a file's title in `header` on pdf, slides and doc pages, where the web keeps it in
-// `sourceTitle` and leaves `header` empty; `fileTitle(_:)` and `pageHeader(_:)` map between the two.
+// The web keeps a file's title in `sourceTitle`. The iPhone's own imports keep it in `header` on pdf, slides
+// and doc pages and leave `sourceTitle` empty; `fileTitle(_:)` and `pageHeader(_:)` read both.
 
 public struct Definition: Equatable {
     public var term: String
@@ -25,7 +25,7 @@ public enum DefinitionDetector {
 
     static func cleanTerm(_ t: String) -> String? {
         let term = t.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"^[-*\x{2022}\d.)\s]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^[-*\x{2022}0-9.)\s]+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"^(the|a|an)\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: #"[\s,;]+$"#, with: "", options: .regularExpression)
         let ws = TextKit.words(term)
@@ -81,11 +81,15 @@ public enum ClassBuilder {
     typealias Sent = LessonBuilder.Sent
 
     static let bulletKinds: Set<String> = ["slides", "doc", "photo", "pdf"]
-    /// Kinds whose `header` holds the file's title on the iPhone (the web's `sourceTitle`).
+    /// Kinds whose `header` holds the file's title when the iPhone imported them (the web's `sourceTitle`).
     static let titledKinds: Set<String> = ["pdf", "slides", "doc"]
 
-    static func fileTitle(_ p: Page) -> String? { titledKinds.contains(p.kind) ? p.header : nil }
-    static func pageHeader(_ p: Page) -> String? { titledKinds.contains(p.kind) ? nil : p.header }
+    /// A page made on the web has `sourceTitle`; one the iPhone imported keeps the title in `header`.
+    static func fileTitle(_ p: Page) -> String? {
+        if let t = p.sourceTitle { return t }
+        return titledKinds.contains(p.kind) ? p.header : nil
+    }
+    static func pageHeader(_ p: Page) -> String? { p.sourceTitle == nil && titledKinds.contains(p.kind) ? nil : p.header }
 
     // MARK: Definition cards
 
@@ -140,7 +144,7 @@ public enum ClassBuilder {
             let bullets = bulletKinds.contains(p.kind)
             let lines = bullets ? p.text.components(separatedBy: "\n").filter { !$0.isEmpty } : [p.text]
             for line in lines {
-                let body = line.replacingOccurrences(of: #"^\s*(?:[-*\x{2022}]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+                let body = line.replacingOccurrences(of: #"^\s*(?:[-*\x{2022}]|[0-9]+[.)])\s+"#, with: "", options: .regularExpression)
                 for s in WebText.splitSentences(body) {
                     let n = TextKit.wordCount(s)
                     if n > 45 || (n < (bullets ? 4 : 7) && CodeNotes.detectDefinition(s) == nil) { continue }

@@ -3,17 +3,12 @@ import XCTest
 /// Spec 37: the iPhone builds the same lessons and cards as the web from the same notes.
 /// Fixtures/build-parity.json holds note sets (R, Python and algorithms class notes, biology files,
 /// mixed file names, headings, photos, word lists, the sample library, book prose, a book from titled PDFs,
-/// R notes with Chinese glosses, "Maße" next to "Masse", 70 numbered and unnumbered files, and photos and
-/// diagrams that become picture cards) with the cards
+/// R notes with Chinese glosses, "Maße" next to "Masse", 70 numbered and unnumbered files, photos and
+/// diagrams that become picture cards, documents titled on the web, Arabic-Indic numbered lines and a long
+/// photo caption) with the cards
 /// the web's buildProject made from them (web/src/engine/classbuilder.ts at the time of this step).
 /// Quotes are not compared: the iPhone's quote picker is older and differs in order (spec 37, "Not in this step").
 final class BuildParityTests: XCTestCase {
-    struct FWord: Decodable { let term: String; let definition: String? }
-    struct FPage: Decodable {
-        let id: String; let text: String; let createdAt: String; let kind: String?; let sourceName: String?; let header: String?
-        let heading: String?; let sourceTitle: String?; let sourceIndex: Int?; let verbatim: Bool?; let suggestedAuthor: String?; let words: [FWord]?
-        let image: String?
-    }
     struct FProject: Decodable { let title: String; let author: String?; let type: String }
     struct FCard: Decodable {
         let pageId: String?; let statement: String; let cloze: String; let question: String; let answer: String; let distractors: [String]
@@ -22,28 +17,28 @@ final class BuildParityTests: XCTestCase {
     struct FPicture: Decodable { let pageId: String; let statement: String; let question: String }
     struct FLesson: Decodable { let title: String; let summary: String; let cards: [FCard]; let pictures: [FPicture]? }
     struct FResult: Decodable { let lessons: [FLesson] }
-    struct FCase: Decodable { let name: String; let project: FProject; let pages: [FPage]; let result: FResult }
+    /// Pages are decoded by Page itself, as the iPhone reads them from the web.
+    struct FCase: Decodable { let name: String; let project: FProject; let pages: [Page]; let result: FResult }
 
     func cases() throws -> [FCase] {
         let url = try XCTUnwrap(Bundle(for: BuildParityTests.self).url(forResource: "build-parity", withExtension: "json"))
         return try JSONDecoder().decode([FCase].self, from: Data(contentsOf: url))
     }
 
-    /// The web keeps a file's title in `sourceTitle`; the iPhone keeps it in `header` on pdf, slides and doc pages.
-    func page(_ f: FPage) -> Page {
-        let kind = f.kind ?? "note"
-        let header = ["pdf", "slides", "doc"].contains(kind) ? f.sourceTitle : f.header
-        return Page(id: f.id, kind: kind, text: f.text, header: header, suggestedAuthor: f.suggestedAuthor, image: f.image, createdAt: f.createdAt,
-                    sourceName: f.sourceName, sourceIndex: f.sourceIndex, heading: f.heading, verbatim: f.verbatim,
-                    words: f.words?.map { WordEntry(term: $0.term, definition: $0.definition) })
+    /// The same page as the iPhone's own import makes it: the file's title in `header` on pdf, slides and doc pages.
+    func iPhonePage(_ p: Page) -> Page {
+        var p = p
+        if ClassBuilder.titledKinds.contains(p.kind) { p.header = p.sourceTitle; p.sourceTitle = nil }
+        return p
     }
 
     func testEveryCardMatchesTheWeb() throws {
         let all = try cases()
-        XCTAssertGreaterThanOrEqual(all.count, 27)
+        XCTAssertGreaterThanOrEqual(all.count, 30)
         var cards = 0
-        for c in all {
-            let r = LessonFactory.build(pages: c.pages.map(page), title: c.project.title, author: c.project.author, type: c.project.type)
+        // Pages from the web, and the same pages as the iPhone's own import keeps them.
+        for c in all + all.map({ FCase(name: $0.name + " (iPhone import)", project: $0.project, pages: $0.pages.map(iPhonePage), result: $0.result) }) {
+            let r = LessonFactory.build(pages: c.pages, title: c.project.title, author: c.project.author, type: c.project.type)
             XCTAssertEqual(r.lessons.map(\.title), c.result.lessons.map(\.title), c.name)
             XCTAssertEqual(r.lessons.map(\.summary), c.result.lessons.map(\.summary), c.name)
             for (l, w) in zip(r.lessons, c.result.lessons) {
@@ -67,12 +62,12 @@ final class BuildParityTests: XCTestCase {
                 }
             }
         }
-        XCTAssertGreaterThan(cards, 250)
+        XCTAssertGreaterThan(cards, 500)
     }
 
     func testCodeNotesBecomeSyntaxCards() throws {
         let r = try XCTUnwrap(cases().first { $0.name == "R programming notes" })
-        let built = LessonFactory.build(pages: r.pages.map(page), title: r.project.title, author: nil, type: "class")
+        let built = LessonFactory.build(pages: r.pages, title: r.project.title, author: nil, type: "class")
         let head = try XCTUnwrap(built.lessons.flatMap(\.cards).first { $0.term == "head(df)" })
         XCTAssertEqual(head.question, "What does head(df) do?")
         XCTAssertEqual(head.definition, "Returns the first six rows of a data frame")

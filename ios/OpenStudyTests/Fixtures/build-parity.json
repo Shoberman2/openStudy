@@ -8030,5 +8030,384 @@
    ],
    "quotes": []
   }
+ },
+ {
+  "name": "Web documents keep their file titles",
+  "project": {
+   "title": "BIO 120",
+   "type": "class"
+  },
+  "pages": [
+   {
+    "id": "wd1",
+    "text": "The plasma membrane surrounds the cytoplasm of every cell.\nThe nucleus holds the chromosomes of a eukaryotic cell.\nMitochondria produce most of the ATP a cell uses.\nRibosomes read messenger RNA to assemble proteins.",
+    "createdAt": "2026-11-07T10:00:00.000Z",
+    "kind": "doc",
+    "sourceName": "lecture1.docx",
+    "sourceIndex": 1,
+    "sourceTitle": "Cell Structure"
+   },
+   {
+    "id": "wd2",
+    "text": "Diffusion moves particles from high to low concentration.\nOsmosis moves water across a selectively permeable membrane.\nActive transport uses ATP to pump ions against their gradient.\nChannel proteins let specific ions cross the membrane quickly.",
+    "createdAt": "2026-11-07T10:00:00.000Z",
+    "kind": "doc",
+    "sourceName": "lecture2.docx",
+    "sourceIndex": 1,
+    "sourceTitle": "Membrane Transport"
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Cell Structure",
+     "summary": "The nucleus holds the chromosomes of a eukaryotic cell.",
+     "cards": [
+      {
+       "pageId": "wd1",
+       "statement": "The plasma membrane surrounds the cytoplasm of every cell.",
+       "cloze": "plasma membrane surrounds",
+       "question": "The ____ the cytoplasm of every cell.",
+       "answer": "plasma membrane surrounds",
+       "distractors": [
+        "particles",
+        "nucleus",
+        "selectively permeable membrane"
+       ],
+       "falseStatement": "The particles the cytoplasm of every cell."
+      },
+      {
+       "pageId": "wd1",
+       "statement": "The nucleus holds the chromosomes of a eukaryotic cell.",
+       "cloze": "nucleus",
+       "question": "The ____ holds the chromosomes of a eukaryotic cell.",
+       "answer": "nucleus",
+       "distractors": [
+        "particles",
+        "plasma membrane surrounds",
+        "transport"
+       ],
+       "falseStatement": "The particles holds the chromosomes of a eukaryotic cell."
+      },
+      {
+       "pageId": "wd1",
+       "statement": "Mitochondria produce most of the ATP a cell uses.",
+       "cloze": "cell",
+       "question": "Mitochondria produce most of the ATP a ____ uses.",
+       "answer": "cell",
+       "distractors": [
+        "read",
+        "transport",
+        "selectively permeable membrane"
+       ],
+       "falseStatement": "Mitochondria produce most of the ATP a read uses."
+      },
+      {
+       "pageId": "wd1",
+       "statement": "Ribosomes read messenger RNA to assemble proteins.",
+       "cloze": "read",
+       "question": "Ribosomes ____ messenger RNA to assemble proteins.",
+       "answer": "read",
+       "distractors": [
+        "cell",
+        "transport",
+        "selectively permeable membrane"
+       ],
+       "falseStatement": "Ribosomes cell messenger RNA to assemble proteins."
+      }
+     ]
+    },
+    {
+     "title": "Membrane Transport",
+     "summary": "Diffusion moves particles from high to low concentration.",
+     "cards": [
+      {
+       "pageId": "wd2",
+       "statement": "Diffusion moves particles from high to low concentration.",
+       "cloze": "particles",
+       "question": "Diffusion moves ____ from high to low concentration.",
+       "answer": "particles",
+       "distractors": [
+        "nucleus",
+        "plasma membrane surrounds",
+        "transport"
+       ],
+       "falseStatement": "Diffusion moves nucleus from high to low concentration."
+      },
+      {
+       "pageId": "wd2",
+       "statement": "Osmosis moves water across a selectively permeable membrane.",
+       "cloze": "selectively permeable membrane",
+       "question": "Osmosis moves water across a ____.",
+       "answer": "selectively permeable membrane",
+       "distractors": [
+        "transport",
+        "cell",
+        "read"
+       ],
+       "falseStatement": "Osmosis moves water across a transport."
+      },
+      {
+       "pageId": "wd2",
+       "statement": "Active transport uses ATP to pump ions against their gradient.",
+       "cloze": "transport",
+       "question": "Active ____ uses ATP to pump ions against their gradient.",
+       "answer": "transport",
+       "distractors": [
+        "cell",
+        "read",
+        "selectively permeable membrane"
+       ],
+       "falseStatement": "Active cell uses ATP to pump ions against their gradient."
+      },
+      {
+       "pageId": "wd2",
+       "statement": "Channel proteins let specific ions cross the membrane quickly.",
+       "cloze": "membrane quickly",
+       "question": "Channel proteins let specific ions cross the ____.",
+       "answer": "membrane quickly",
+       "distractors": [
+        "particles",
+        "transport",
+        "nucleus"
+       ],
+       "falseStatement": "Channel proteins let specific ions cross the particles."
+      }
+     ]
+    }
+   ],
+   "quotes": []
+  }
+ },
+ {
+  "name": "Arabic-Indic numbered lines",
+  "project": {
+   "title": "Membranes",
+   "type": "class"
+  },
+  "pages": [
+   {
+    "id": "ai1",
+    "text": "Transport\n١) Osmosis: water moves across a selectively permeable membrane\n٢) Diffusion: particles spread from high to low concentration over time\n3) Active transport: a pump uses ATP to move ions against their gradient\nChannel proteins let specific ions cross the membrane quickly.",
+    "createdAt": "2026-11-07T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Membranes.pdf",
+    "sourceIndex": 1
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Membrane & Move",
+     "summary": "١) Osmosis: water moves across a selectively permeable membrane",
+     "cards": [
+      {
+       "pageId": "ai1",
+       "term": "Active transport",
+       "definition": "A pump uses ATP to move ions against their gradient",
+       "statement": "Active transport: a pump uses ATP to move ions against their gradient.",
+       "cloze": "Active transport",
+       "question": "What is an active transport?",
+       "answer": "Active transport",
+       "distractors": [],
+       "falseStatement": "Active transport: a pump uses ATP to move ions against their gradient."
+      },
+      {
+       "pageId": "ai1",
+       "statement": "١) Osmosis: water moves across a selectively permeable membrane",
+       "cloze": "selectively permeable membrane",
+       "question": "١) Osmosis: water moves across a ____",
+       "answer": "selectively permeable membrane",
+       "distractors": [
+        "active transport",
+        "membrane quickly",
+        "diffusion"
+       ],
+       "falseStatement": "١) Osmosis: water moves across a active transport"
+      },
+      {
+       "pageId": "ai1",
+       "statement": "٢) Diffusion: particles spread from high to low concentration over time",
+       "cloze": "Diffusion",
+       "question": "٢) ____: particles spread from high to low concentration over time",
+       "answer": "Diffusion",
+       "distractors": [
+        "active transport",
+        "membrane quickly",
+        "selectively permeable membrane"
+       ],
+       "falseStatement": "٢) Active transport: particles spread from high to low concentration over time"
+      },
+      {
+       "pageId": "ai1",
+       "statement": "Channel proteins let specific ions cross the membrane quickly.",
+       "cloze": "membrane quickly",
+       "question": "Channel proteins let specific ions cross the ____.",
+       "answer": "membrane quickly",
+       "distractors": [
+        "active transport",
+        "diffusion",
+        "selectively permeable membrane"
+       ],
+       "falseStatement": "Channel proteins let specific ions cross the active transport."
+      }
+     ]
+    }
+   ],
+   "quotes": []
+  }
+ },
+ {
+  "name": "Long photo caption",
+  "project": {
+   "title": "Neurons",
+   "type": "class"
+  },
+  "pages": [
+   {
+    "id": "lc1",
+    "text": "Neurons\nA neuron carries electrical signals along its axon to other cells.\nSynapses pass signals from one neuron to the next with neurotransmitters.\nMyelin speeds up the signal by insulating the axon.",
+    "createdAt": "2026-11-07T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Lecture 3 - Neurons.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "lc2",
+    "text": "The drawing labels the soma, the axon and the myelin sheath. Arrows trace each impulse from the dendrites through the cell body to the terminals. Each terminal releases neurotransmitters into the synapse. The dendrites branch out to collect incoming chemical signals. Electrochemical channels are shown in blue along the whole membrane.",
+    "createdAt": "2026-11-07T10:00:00.000Z",
+    "kind": "photo",
+    "image": "img:lc2"
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Neurons",
+     "summary": "Myelin speeds up the signal by insulating the axon.",
+     "cards": [
+      {
+       "pageId": "lc1",
+       "statement": "A neuron carries electrical signals along its axon to other cells.",
+       "cloze": "neuron carries electrical",
+       "question": "A ____ signals along its axon to other cells.",
+       "answer": "neuron carries electrical",
+       "distractors": [
+        "dendrites branch",
+        "drawing labels",
+        "whole membrane"
+       ],
+       "falseStatement": "A dendrites branch signals along its axon to other cells."
+      },
+      {
+       "pageId": "lc1",
+       "statement": "Synapses pass signals from one neuron to the next with neurotransmitters.",
+       "cloze": "next",
+       "question": "Synapses pass signals from one neuron to the ____ with neurotransmitters.",
+       "answer": "next",
+       "distractors": [
+        "axon",
+        "synapse",
+        "whole membrane"
+       ],
+       "falseStatement": "Synapses pass signals from one neuron to the axon with neurotransmitters."
+      },
+      {
+       "pageId": "lc1",
+       "statement": "Myelin speeds up the signal by insulating the axon.",
+       "cloze": "axon",
+       "question": "Myelin speeds up the signal by insulating the ____.",
+       "answer": "axon",
+       "distractors": [
+        "next",
+        "synapse",
+        "whole membrane"
+       ],
+       "falseStatement": "Myelin speeds up the signal by insulating the next."
+      }
+     ],
+     "pictures": []
+    },
+    {
+     "title": "Terminal & Dendrites",
+     "summary": "Each terminal releases neurotransmitters into the synapse.",
+     "cards": [
+      {
+       "pageId": "lc2",
+       "statement": "The drawing labels the soma, the axon and the myelin sheath.",
+       "cloze": "drawing labels",
+       "question": "The ____ the soma, the axon and the myelin sheath.",
+       "answer": "drawing labels",
+       "distractors": [
+        "dendrites",
+        "whole membrane",
+        "dendrites branch"
+       ],
+       "falseStatement": "The dendrites the soma, the axon and the myelin sheath."
+      },
+      {
+       "pageId": "lc2",
+       "statement": "Arrows trace each impulse from the dendrites through the cell body to the terminals.",
+       "cloze": "dendrites",
+       "question": "Arrows trace each impulse from the ____ through the cell body to the terminals.",
+       "answer": "dendrites",
+       "distractors": [
+        "drawing labels",
+        "synapse",
+        "axon"
+       ],
+       "falseStatement": "Arrows trace each impulse from the drawing labels through the cell body to the terminals."
+      },
+      {
+       "pageId": "lc2",
+       "statement": "Each terminal releases neurotransmitters into the synapse.",
+       "cloze": "synapse",
+       "question": "Each terminal releases neurotransmitters into the ____.",
+       "answer": "synapse",
+       "distractors": [
+        "axon",
+        "next",
+        "whole membrane"
+       ],
+       "falseStatement": "Each terminal releases neurotransmitters into the axon."
+      },
+      {
+       "pageId": "lc2",
+       "statement": "The dendrites branch out to collect incoming chemical signals.",
+       "cloze": "dendrites branch",
+       "question": "The ____ out to collect incoming chemical signals.",
+       "answer": "dendrites branch",
+       "distractors": [
+        "whole membrane",
+        "synapse",
+        "axon"
+       ],
+       "falseStatement": "The whole membrane out to collect incoming chemical signals."
+      },
+      {
+       "pageId": "lc2",
+       "statement": "Electrochemical channels are shown in blue along the whole membrane.",
+       "cloze": "whole membrane",
+       "question": "Electrochemical channels are shown in blue along the ____.",
+       "answer": "whole membrane",
+       "distractors": [
+        "dendrites branch",
+        "synapse",
+        "axon"
+       ],
+       "falseStatement": "Electrochemical channels are shown in blue along the dendrites branch."
+      }
+     ],
+     "pictures": [
+      {
+       "pageId": "lc2",
+       "statement": "The drawing labels the soma, the axon and the myelin sheath. Arrows trace each impulse from the dendrites through the cell body to the terminals. Each terminal releases neurotransmitters into the synapse. The dendrites branch out to collect incoming chemical signals.…",
+       "question": "What does this page show?"
+      }
+     ]
+    }
+   ],
+   "quotes": []
+  }
  }
 ]
