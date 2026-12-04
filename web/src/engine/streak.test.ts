@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { memoryPoint } from "../lib/drill-log";
-import { applyDelta, diffLibrary } from "./delta";
+import { applyDelta, diffLibrary, restrictDelta, touchedBy } from "./delta";
 import { finishLesson, finishPractice } from "../lib/actions";
 import type { Exercise } from "./exercises";
-import { emptyLibrary, normalizeLibrary, weekStats } from "./library";
+import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary, weekStats } from "./library";
+import { untilNextCheck } from "../lib/use-local-day";
 import { profileStats } from "./profile";
 import { recordStreakDay, shiftDay, streakDays, streakOf } from "./streak";
 import type { Library } from "./types";
@@ -63,6 +64,31 @@ describe("kind streak (spec 27)", () => {
   it("moves across a month end", () => {
     expect(shiftDay("2026-03-01", -1)).toBe("2026-02-28");
     expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01");
+  });
+
+  it("the legacy freeze counter never raises the longest streak", () => {
+    const base = emptyLibrary();
+    let lib: Library = { ...base, stats: { ...base.stats, freezes: 2 } };
+    const summary = { total: 1, correctFirst: 1, applyCorrect: 0, mistakes: 0, accuracy: 1, seconds: 30, maxCombo: 1 };
+    for (const d of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19]) lib = finishPractice(lib, summary, 1, 1, at(d));
+    // The 15th is repaired; the 17th is within 7 days of it, so a new streak starts on the 18th.
+    expect(streakOf(lib, at(19))).toMatchObject({ current: 2, longest: 16 });
+    expect(profileStats(lib, at(19)).longestStreak).toBe(16);
+  });
+
+  it("a day added later that moves a free repair never lowers the longest streak", () => {
+    const lib = studied(1, 5, 7, 8, 9, 10);
+    expect(streakOf(lib, at(10))).toMatchObject({ current: 6, longest: 6 });
+    // A second device's backup with the 3rd: the repair now falls on the 2nd, so the 6th is not repaired.
+    const merged = mergeLibrary(lib, normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(studied(3))))));
+    expect(streakOf(merged, at(10))).toMatchObject({ current: 4, longest: 6 });
+    expect(profileStats(merged, at(10)).longestStreak).toBe(6);
+  });
+
+  it("looks at the date again at local midnight, and at least once a minute", () => {
+    expect(untilNextCheck(new Date(2026, 9, 10, 23, 59, 30))).toBe(31_000);
+    expect(untilNextCheck(new Date(2026, 9, 10, 12))).toBe(60_000);
+    expect(untilNextCheck(new Date(2026, 9, 10, 23, 59, 59, 999))).toBe(1001);
   });
 
   it("Profile and Your week read the streak days", () => {
@@ -128,6 +154,32 @@ describe("XP and streak days between two tabs (spec 27)", () => {
       expect(out.stats.xp).toBe(12);
       expect(out.stats.dayXP).toEqual({ [iso(9)]: 10, [iso(10)]: 2 });
     }
+  });
+
+  it("XP earned in two tabs at once adds up, and a change applied again counts once", () => {
+    const stored = finishPractice(emptyLibrary(), summary, 5, 10, at(9));
+    const a = diffLibrary(stored, finishPractice(stored, summary, 5, 2, at(10)))!;
+    const b = diffLibrary(stored, finishPractice(stored, summary, 5, 3, at(10)))!;
+    for (const order of [[a, b], [b, a]]) {
+      const out = order.reduce(applyDelta, stored);
+      expect(out.stats.xp).toBe(15);
+      expect(out.stats.dayXP).toEqual({ [iso(9)]: 10, [iso(10)]: 5 });
+      // Written again after a failed write, whole or limited to what a later change touched.
+      const again = applyDelta(applyDelta(out, order[0]), restrictDelta(order[1], touchedBy([order[0]]))!);
+      expect(again.stats.xp).toBe(15);
+      expect(again.stats.dayXP[iso(10)]).toBe(5);
+      // A backup has the total, without the gain ids.
+      const backup = normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(out))));
+      expect(backup.stats.xp).toBe(15);
+      expect(backup.stats.recentXP).toBeUndefined();
+      expect(mergeLibrary(emptyLibrary(), backup).stats.xp).toBe(15);
+    }
+    // Either side of midnight, the total and both days add up too.
+    const late = diffLibrary(stored, finishPractice(stored, summary, 5, 2, new Date(2026, 9, 9, 23, 59)))!;
+    const early = diffLibrary(stored, finishPractice(stored, summary, 5, 3, new Date(2026, 9, 10, 0, 1)))!;
+    const out = [early, late].reduce(applyDelta, stored);
+    expect(out.stats.xp).toBe(15);
+    expect(out.stats.dayXP).toEqual({ [iso(9)]: 12, [iso(10)]: 3 });
   });
 
   it("across midnight, each tab's day is kept, so a backup keeps the streak", () => {

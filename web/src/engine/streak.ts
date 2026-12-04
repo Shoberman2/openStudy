@@ -1,7 +1,8 @@
 // The kind streak (spec 27). A streak day is a local date on which you finished a drill: a lesson, a
 // review or a Practice Test. Days in a row make the streak. One missed day between two streak days is
 // repaired for free when you study the day after it, at most once in 7 days; a repaired day counts.
-// Worked out from the days each time, never stored, so every tab and device agrees.
+// Worked out from the days each time, so every tab and device agrees; only the longest is also kept,
+// so it never goes down.
 import type { Library } from "./types";
 import { dayDiff, localDay } from "./util";
 
@@ -32,7 +33,7 @@ export function streakDays(lib: Library, now: Date = new Date()): string[] {
 export type Streak = {
   /** Days in a row, repaired days included, while the streak is alive (ending today or yesterday, or the day before with a free repair ready). 0 otherwise. */
   current: number;
-  /** The longest streak there has been, the one recorded before the kind streak included. */
+  /** The longest streak there has been: never less than `stats.longestStreak`, where it is kept. */
   longest: number;
   studiedToday: boolean;
   /** Yesterday was missed and a free repair is ready: studying today repairs it. */
@@ -76,16 +77,29 @@ export function streakOf(lib: Library, now: Date = new Date()): Streak {
   return out;
 }
 
-/** Records today as a streak day (a drill was finished). Kept in two places: see `streakDays`. */
+/**
+ * Records today as a streak day (a drill was finished). Kept in two places: see `streakDays`. The
+ * longest streak is kept in `stats.longestStreak`, so a day added later (from a backup) that moves a
+ * free repair never lowers it.
+ */
 export function recordStreakDay(lib: Library, now: Date = new Date()): Library {
   const today = localDay(now);
   const web = lib.webStudy ?? { schema: 1 as const };
   const has = Object.prototype.hasOwnProperty.call(web.streakDays ?? {}, today);
   const hasXP = Object.prototype.hasOwnProperty.call(lib.stats.dayXP ?? {}, today);
-  if (has && hasXP) return lib;
-  return {
-    ...lib,
-    webStudy: has ? web : { ...web, schema: 1, streakDays: { ...(web.streakDays ?? {}), [today]: 1 } },
-    stats: hasXP ? lib.stats : { ...lib.stats, dayXP: { ...lib.stats.dayXP, [today]: 0 } },
-  };
+  const next: Library =
+    has && hasXP
+      ? lib
+      : {
+          ...lib,
+          webStudy: has ? web : { ...web, schema: 1, streakDays: { ...(web.streakDays ?? {}), [today]: 1 } },
+          stats: hasXP ? lib.stats : { ...lib.stats, dayXP: { ...lib.stats.dayXP, [today]: 0 } },
+        };
+  return keepLongest(next, now);
+}
+
+/** The library with its longest streak kept in `stats.longestStreak` (unchanged when it already is). */
+export function keepLongest(lib: Library, now: Date = new Date()): Library {
+  const longest = streakOf(lib, now).longest;
+  return longest > (lib.stats.longestStreak ?? 0) ? { ...lib, stats: { ...lib.stats, longestStreak: longest } } : lib;
 }

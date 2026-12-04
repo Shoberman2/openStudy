@@ -9,6 +9,7 @@ import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscription
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
+import { useLocalDay } from "@/lib/use-local-day";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 
 export default function ProfilePage() {
@@ -17,6 +18,7 @@ export default function ProfilePage() {
   // Trial and subscription controls show only on a fresh answer that Plus is for sale (spec 24).
   const forSale = usePlusForSale();
   const router = useRouter();
+  const now = useLocalDay();
   const [name, setName] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +57,7 @@ export default function ProfilePage() {
     reload();
   };
 
-  const stats = profileStats(lib);
+  const stats = profileStats(lib, now);
   const shownName = name ?? lib.profile.name ?? "";
   const initial = avatarInitial(shownName, account.email);
   const saveName = () => {
