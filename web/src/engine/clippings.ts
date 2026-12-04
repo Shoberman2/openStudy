@@ -76,7 +76,7 @@ const MAX_LOCATION = 10_000_000;
 
 /** "345-48" is Kindle shorthand for 345 to 348. */
 function locationOf(meta: string): [number, number] | undefined {
-  const m = meta.match(/(?:location|loc\.?|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement|locatie)\s*(\d+)(?:\s*-\s*(\d+))?/i);
+  const m = meta.match(/(?:location|loc\.?|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement|locatie|位置\s*No\.?)\s*(\d+)(?:\s*-\s*(\d+))?/i);
   if (!m) return undefined;
   const start = Number(m[1]);
   let end = m[2] ? Number(m[2]) : start;
@@ -170,15 +170,16 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     }
     let idx = books.get(book);
     if (!idx) books.set(book, (idx = { exact: new Map(), near: new Map(), byPage: new Map() }));
-    const page = c.page ?? -1;
+    const page = c.page;
     let i = idx.exact.get(t);
     if (i === undefined) {
-      // Extended (one holds the other) where the locations overlap, or with no locations, on one page.
-      const candidates = c.location ? [...new Set(bucketsOf(c.location).flatMap((b) => idx!.near.get(b) ?? []))] : (idx.byPage.get(page) ?? []);
+      // Extended (one holds the other) where the locations overlap, or with no locations, on one printed
+      // page. With neither, nothing says where it is, so only the exact same text is the same highlight.
+      const candidates = c.location ? [...new Set(bucketsOf(c.location).flatMap((b) => idx!.near.get(b) ?? []))] : page !== undefined ? (idx.byPage.get(page) ?? []) : [];
       i = candidates.find((j) => {
         const h = highlights[j];
         const k = squashed[j];
-        return (holdsWords(k, t) || holdsWords(t, k)) && (overlaps(h.location, c.location) || (!h.location && !c.location && (h.page ?? -1) === page));
+        return (holdsWords(k, t) || holdsWords(t, k)) && (overlaps(h.location, c.location) || (!h.location && !c.location && page !== undefined && h.page === page));
       });
     }
     if (i === undefined) {
@@ -191,7 +192,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     } else continue;
     idx.exact.set(t, i);
     if (c.location) for (const b of bucketsOf(c.location)) addTo(idx.near, b, i);
-    else addTo(idx.byPage, page, i);
+    else if (page !== undefined) addTo(idx.byPage, page, i);
   }
   // Each note goes after the first highlight of its book whose locations hold it.
   const after = new Map<number, Clipping[]>();

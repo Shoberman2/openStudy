@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { hasBridgeMarker, importNotes, isNotesExport, notesSummary, parseBridgeText, type AppleNote } from "@/engine/applenotes";
 import { logEvent } from "@/engine/library";
 import { parseNotes, stripHtml } from "@/engine/notes";
-import { dropDuplicates } from "@/engine/dedupe";
+import { dropDuplicates, keepSourceBook } from "@/engine/dedupe";
 import { parseWordList, wordListText } from "@/engine/words";
 import type { Library, Page as LibPage } from "@/engine/types";
 import { localDay, newId } from "@/engine/util";
@@ -26,7 +26,7 @@ type Mode = "files" | "notes";
 /** Adds pages, dropping duplicates of the library and of each other (spec 10.3). */
 function addPages(lib: Library, pages: LibPage[]): { lib: Library; added: number; duplicates: number } {
   const { fresh, duplicates } = dropDuplicates(lib.pages, pages.filter((p) => p.text.trim()));
-  return { lib: { ...lib, pages: [...lib.pages, ...fresh] }, added: fresh.length, duplicates };
+  return { lib: { ...lib, pages: [...lib.pages, ...fresh.map(keepSourceBook)] }, added: fresh.length, duplicates };
 }
 
 const dupLine = (n: number) => (n ? ` ${n} ${n === 1 ? "was a duplicate" : "were duplicates"}.` : "");

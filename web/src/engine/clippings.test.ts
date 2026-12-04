@@ -4,7 +4,7 @@ import { dropDuplicates } from "./dedupe";
 import { fileKind, readRMarkdown, readRScript, readTextFile, yamlTitle } from "./formats";
 import { commitPages } from "./imports";
 import { emptyLibrary } from "./library";
-import { saveForLater, savedPages } from "./triage";
+import { nameGroupPages, saveForLater, savedPages } from "./triage";
 import type { Page } from "./types";
 
 const SEP = "==========";
@@ -279,6 +279,53 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
       "El comienzo más famoso.",
       "先生と私",
     ]);
+  });
+
+  it("review round 7: renaming a book's group on Sort does not make its highlights new on the next import", () => {
+    const fear = entry(DUNE, at("100-101"), "Fear is the mind-killer.");
+    const first = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(fear)), "a"), { hash: "1" }).lib;
+    expect(first.pages[0].sourceBook).toBe("dune\u0000frank herbert");
+    const renamed = nameGroupPages(first, [{ title: "Dune excerpts", author: "Frank Herbert", pageIds: ["a0"] }], { title: true });
+    expect(renamed.pages[0].suggestedTitle).toBe("Dune excerpts");
+    // The same file with one more highlight adds only that one.
+    const more = commitPages(renamed, saved(clippingsToPages(parseKindleClippings(fear + entry(DUNE, at("200-201"), "I will face my fear."))), "b"), { hash: "2" });
+    expect(more.lib.pages.map((p) => p.text)).toEqual(["Fear is the mind-killer.", "I will face my fear."]);
+    // The old highlight made longer extends the renamed inbox page in place.
+    const longer = commitPages(renamed, saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("100-104"), "Fear is the mind-killer. Fear is the little-death."))), "c"), { hash: "3" });
+    expect(longer.lib.pages.map((p) => [p.id, p.text, p.suggestedTitle])).toEqual([["a0", "Fear is the mind-killer. Fear is the little-death.", "Dune excerpts"]]);
+  });
+
+  it("review round 7: R pages that differ only in a variable's case are both kept", () => {
+    const script = [
+      "# Upper ----",
+      "# Calculate net demand as the difference between these variables",
+      "Demand-Supply",
+      "# Lower ----",
+      "# Calculate net demand as the difference between these variables",
+      "demand-supply",
+    ].join("\n");
+    const pages = readRScript(script).pages.map((p) => ({ ...p, sourceName: "demand.R" }));
+    expect(pages).toHaveLength(2);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+    expect(dropDuplicates(pages.slice(0, 1), pages.slice(1)).fresh).toHaveLength(1);
+    expect(dropDuplicates(pages, pages).fresh).toHaveLength(0);
+    // Prose from other files still ignores case and punctuation, as before.
+    const prose = (text: string) => ({ text, sourceName: "notes.txt" });
+    expect(dropDuplicates([prose("Supply and demand set the price of goods in a market.")], [prose("supply and demand set the price of goods, in a market")]).fresh).toHaveLength(0);
+  });
+
+  it("review round 7: highlights with no page or location are never merged; Japanese Kindle locations are read", () => {
+    const jp = (loc: string, text: string) => entry("Statistics (Doe, Jane)", `- 位置No. ${loc}のハイライト |作成日: 2019年1月1日 火曜日 12:00:00`, text);
+    const mixed = entry(DUNE, at("90-90"), "I must not fear.") + jp("1234-1235", "Reject the null hypothesis.") + jp("8400-8408", "Reject the null hypothesis. Report the effect size.");
+    const clips = parseKindleClippings(mixed);
+    expect(clips.slice(1).map((c) => c.location)).toEqual([
+      [1234, 1235],
+      [8400, 8408],
+    ]);
+    expect(clippingsToPages(clips).map((p) => p.text)).toEqual(["I must not fear.", "Reject the null hypothesis.", "Reject the null hypothesis. Report the effect size."]);
+    const bare = (text: string) => entry("Statistics (Doe, Jane)", "- Zvýraznění | Přidáno 1. ledna 2019 12:00:00", text);
+    const nowhere = clippingsToPages(parseKindleClippings(entry(DUNE, at("90-90"), "I must not fear.") + bare("Reject the null hypothesis.") + bare("Reject the null hypothesis. Report the effect size.")));
+    expect(nowhere.map((p) => p.text)).toEqual(["I must not fear.", "Reject the null hypothesis.", "Reject the null hypothesis. Report the effect size."]);
   });
 
   it("10,000 highlights from one book with shared wording, with or without locations, are read and checked in well under a second each", () => {

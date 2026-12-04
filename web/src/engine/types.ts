@@ -82,6 +82,8 @@ export type Page = {
   pageNumber?: number;
   /** A Kindle highlight's or note's location range, start to end (spec 25). */
   kindleLocation?: [number, number];
+  /** The book its source named at import (lowercased title and author): its identity for import duplicates, kept when Sort renames the group (spec 25). */
+  sourceBook?: string;
   createdAt: string;
 };
 

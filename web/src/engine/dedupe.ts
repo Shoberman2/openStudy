@@ -44,6 +44,10 @@ type DupPage = {
   id?: string;
   projectId?: string | null;
   kindleLocation?: [number, number];
+  /** The file the page came from. */
+  sourceName?: string;
+  /** The book as its source named it at import (see `bookOf`), kept when Sort renames the group. */
+  sourceBook?: string;
 };
 
 function jaccard(a: Set<string>, b: Set<string>): number {
@@ -65,7 +69,17 @@ export function isDuplicate(a: DupPage, b: DupPage): boolean {
 
 const spaced = (s: string) => s.replace(/\s+/g, " ").trim();
 /** The book a page was saved from (Kindle, Apple Books): its title and author, punctuation kept ("C" and "C++" are two books); null for other pages. */
-const bookOf = (p: DupPage) => (p.suggestedTitle?.trim() ? `${spaced(p.suggestedTitle).toLowerCase()}\u0000${spaced(p.suggestedAuthor ?? "").toLowerCase()}` : null);
+const bookNamed = (p: DupPage) => (p.suggestedTitle?.trim() ? `${spaced(p.suggestedTitle).toLowerCase()}\u0000${spaced(p.suggestedAuthor ?? "").toLowerCase()}` : null);
+/**
+ * A saved page's book is the one its source named when it was imported, so renaming the group on Sort
+ * ("Dune" to "Dune excerpts") does not make the same highlights new again; a new page's is its title now.
+ */
+export const bookOf = (p: DupPage) => p.sourceBook || bookNamed(p);
+/** A page about to be saved, with the book its source names kept on it (spec 25). */
+export function keepSourceBook<T extends DupPage>(p: T): T {
+  const book = bookOf(p);
+  return book && !p.sourceBook ? { ...p, sourceBook: book } : p;
+}
 /** Word for word, punctuation and case kept: "a <- b" and "a > b", "pH" and "PH" are different notes. */
 const exact = spaced;
 /**
@@ -75,8 +89,13 @@ const exact = spaced;
 const SYMBOLS = /[<>=!&|+*/%^~$@[\](){}\\`]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
 /** Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends and trailing spaces aside. */
 const verbatim = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
-/** Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning. */
-const longKey = (text: string) => (SYMBOLS.test(text) ? `\u0003${verbatim(text)}` : normalizeLookup(text));
+/** Pages from an R script, R Markdown or Quarto file are code: "Demand-Supply" and "demand-supply" are two. */
+const CODE_FILE = /\.(?:r|rmd|qmd)$/i;
+/**
+ * Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning
+ * or the page is from a code file; those are compared character for character.
+ */
+const longKey = (p: DupPage) => (SYMBOLS.test(p.text) || CODE_FILE.test(p.sourceName ?? "") ? `\u0003${verbatim(p.text)}` : normalizeLookup(p.text));
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {
@@ -137,7 +156,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     }
   };
   const remember = (p: DupPage, book: string | null, existingPage: boolean) => {
-    if (wordCount(p.text) >= 8) keys.add(longKey(p.text));
+    if (wordCount(p.text) >= 8) keys.add(longKey(p));
     if (book) keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`);
     if (p.imageHash) hashed.push(p);
     const loc = located(p);
@@ -150,7 +169,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   for (const p of incoming) {
     const book = bookOf(p);
     if (!book) {
-      const dup = (wordCount(p.text) >= 8 && keys.has(longKey(p.text))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
+      const dup = (wordCount(p.text) >= 8 && keys.has(longKey(p))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
       if (dup) duplicates++;
       else {
         fresh.push(p);
@@ -174,7 +193,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
       if (host) {
         extended.push({ id: host.id!, page: p });
         keys.add(`${book}\u0002quote\u0002${t}`);
-        if (wordCount(p.text) >= 8) keys.add(longKey(p.text));
+        if (wordCount(p.text) >= 8) keys.add(longKey(p));
         host.t = t;
         host.loc = [Math.min(host.loc[0], loc[0]), Math.max(host.loc[1], loc[1])];
         place(book, host);
