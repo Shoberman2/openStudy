@@ -3,11 +3,12 @@ import { applyDelta, diffLibrary, restrictDelta, touchedBy } from "./delta";
 import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
 import {
   appendPilotEvent,
+  dailyActivity,
   exportPilotRun,
-  latestBatch,
   opaqueId,
   openRun,
   PILOT_CAP,
+  prunePilot,
   recordActivity,
   startPilot,
   stopPilot,
@@ -38,11 +39,12 @@ describe("pilot log (spec 23)", () => {
       ["capture_finished", 2],
     ]);
     expect(ex.truncated).toBe(false);
-    lib = stopPilot(lib, T0);
+    const stopAt = at("2026-12-04T15:01:00.000Z");
+    lib = stopPilot(lib, stopAt);
     expect(openRun(lib)).toBeNull();
     // A stopped run records nothing more but can still be downloaded.
-    expect(appendPilotEvent(lib, "drill_started", {}, T0, "e3")).toBe(lib);
-    expect(exportPilotRun(lib)!.endedAt).toBe(T0.toISOString());
+    expect(appendPilotEvent(lib, "drill_started", {}, stopAt, "e3")).toBe(lib);
+    expect(exportPilotRun(lib, stopAt)!.endedAt).toBe(stopAt.toISOString());
   });
 
   it("records the same event id once (a replayed change does not double count)", () => {
@@ -50,42 +52,93 @@ describe("pilot log (spec 23)", () => {
     expect(appendPilotEvent(once, "drill_finished", { qualifying: 2 }, T0, "s1:finish")).toBe(once);
   });
 
-  it("keeps only counts, flags and id-like strings: never sentences, file names with spaces or nested data", () => {
+  it("ignores names the app does not record", () => {
+    const lib = enrolled();
+    expect(appendPilotEvent(lib, "my_answer_was", { count: 1 }, T0, "e1")).toBe(lib);
+    expect(appendPilotEvent(lib, "run_stopped", {}, T0, "e2")).toBe(lib);
+  });
+
+  it("keeps only known fields with counts, flags and id-like values: never sentences, file names or nested data", () => {
     const lib = appendPilotEvent(
       enrolled(),
-      "x",
+      "drill_started",
       {
-        n: 3,
-        ok: true,
-        id: "abc:123",
-        sentence: "binary search halves the list",
-        file: "My Notes.pdf",
-        bad: Number.NaN,
-        ids: ["a1", "has space", "b2"],
-        nested: { a: 1 } as unknown as string,
+        items: 3,
+        sample: true,
+        session: "abc:123",
+        kind: "binary search halves the list",
+        file: "notes.pdf",
+        seconds: Number.NaN,
+        ideas: ["a1", "has space", "b2"],
+        count: { a: 1 } as unknown as string,
       },
       T0,
       "e1",
     );
-    expect(exportPilotRun(lib)!.events[0].props).toEqual({ n: 3, ok: true, id: "abc:123", ids: ["a1", "b2"] });
+    expect(exportPilotRun(lib, T0)!.events[0].props).toEqual({ items: 3, sample: true, session: "abc:123", ideas: ["a1", "b2"] });
   });
 
-  it("stops at the cap and says the run is incomplete", () => {
+  it("a stale tab cannot reopen a stopped run, and its late events stay out of the download", () => {
+    const base = appendPilotEvent(enrolled(), "drill_started", { items: 1 }, at("2026-12-04T15:00:01.000Z"), "e1");
+    const stoppedA = stopPilot(base, at("2026-12-04T15:05:00.000Z"));
+    const staleB = appendPilotEvent(base, "drill_finished", { answered: 1 }, at("2026-12-04T15:06:00.000Z"), "e2");
+    let stored = applyDelta(base, diffLibrary(base, stoppedA)!);
+    stored = applyDelta(stored, diffLibrary(base, staleB)!);
+    expect(openRun(stored)).toBeNull();
+    expect(exportPilotRun(stored, at("2026-12-04T16:00:00.000Z"))!.events.map((e) => e.name)).toEqual(["drill_started"]);
+  });
+
+  it("two tabs joining at once log to the same run, and Stop closes both", () => {
+    const base = emptyLibrary();
+    const a = startPilot(base, at("2026-12-04T15:00:00.000Z"), "runA");
+    const b = startPilot(base, at("2026-12-04T15:00:01.000Z"), "runB");
+    let stored = applyDelta(base, diffLibrary(base, a)!);
+    stored = applyDelta(stored, diffLibrary(base, b)!);
+    expect(openRun(stored)!.id).toBe("runA");
+    expect(openRun(stopPilot(stored, T0))).toBeNull();
+  });
+
+  it("caps a run even when two tabs both add the last event, and stays stopped after old events age out", () => {
     let lib = enrolled();
     const pilot: NonNullable<Library["webStudy"]>["pilot"] = {};
-    for (let i = 0; i < PILOT_CAP; i++) pilot[`e${i}`] = { run: "run1", seq: i + 1, t: T0.toISOString(), day: "2026-12-04", name: "x" };
+    for (let i = 0; i < PILOT_CAP - 1; i++) pilot[`e${i}`] = { run: "run1", seq: i + 1, t: T0.toISOString(), day: "2026-12-04", name: "drill_started" };
     lib = { ...lib, webStudy: { ...lib.webStudy!, pilot } };
-    const full = appendPilotEvent(lib, "x", {}, T0, "over");
-    expect(Object.keys(full.webStudy!.pilot!)).toHaveLength(PILOT_CAP);
-    const ex = exportPilotRun(full)!;
+    const later = at("2026-12-04T16:00:00.000Z");
+    const tabA = appendPilotEvent(lib, "drill_finished", {}, later, "a");
+    const tabB = appendPilotEvent(lib, "drill_finished", {}, later, "b");
+    let stored = applyDelta(lib, diffLibrary(lib, tabA)!);
+    stored = applyDelta(stored, diffLibrary(lib, tabB)!);
+    const ex = exportPilotRun(stored, later)!;
+    expect(ex.events).toHaveLength(PILOT_CAP);
+    expect(new Set(ex.events.map((e) => e.seq)).size).toBe(PILOT_CAP);
     expect(ex.truncated).toBe(true);
     expect(ex.warning).toMatch(/incomplete/);
+    // The next event marks the run truncated; it stays truncated after the early events age out.
+    const marked = appendPilotEvent(stored, "drill_started", {}, later, "c");
+    expect(Object.keys(marked.webStudy!.pilot!)).toContain("run1:run_truncated");
+    const monthLater = at("2027-01-10T12:00:00.000Z");
+    expect(Object.values(appendPilotEvent(marked, "drill_started", {}, monthLater, "d").webStudy!.pilot!).some((e) => e.name === "drill_started" && e.t === monthLater.toISOString())).toBe(false);
   });
 
   it("drops events older than 30 days when recording", () => {
-    let lib = appendPilotEvent(enrolled(), "old", {}, at("2026-11-01T12:00:00.000Z"), "old");
-    lib = appendPilotEvent(lib, "new", {}, T0, "new");
+    let lib = appendPilotEvent(enrolled(), "drill_started", {}, at("2026-11-01T12:00:00.000Z"), "old");
+    lib = appendPilotEvent(lib, "drill_finished", {}, T0, "new");
     expect(Object.keys(lib.webStudy!.pilot!)).toEqual(["new"]);
+  });
+
+  it("expired data is not downloadable months later, and an old stopped run is cleared", () => {
+    let lib = appendPilotEvent(enrolled(), "drill_started", {}, T0, "e1");
+    lib = recordActivity(lib, 2, T0, "s1");
+    lib = stopPilot(lib, T0);
+    const later = at("2027-02-10T12:00:00.000Z");
+    const ex = exportPilotRun(lib, later)!;
+    expect(ex.events).toEqual([]);
+    expect(ex.studyDays).toEqual({});
+    const pruned = prunePilot(lib, later);
+    expect(pruned.webStudy!.pilotRuns).toEqual({});
+    expect(pruned.webStudy!.pilot).toEqual({});
+    expect(exportPilotRun(pruned, later)).toBeNull();
+    expect(prunePilot(pruned, later)).toBe(pruned);
   });
 
   it("gives content stable opaque ids within a run and different ids in another run", () => {
@@ -93,18 +146,12 @@ describe("pilot log (spec 23)", () => {
     expect(opaqueId("run1", "p1:head(df)")).not.toBe(opaqueId("run2", "p1:head(df)"));
     expect(opaqueId("run1", "p1:head(df)")).toMatch(/^[0-9a-f]{16}$/);
     const lib = appendPilotEvent(enrolled(), "shortlist_shown", (run) => ({ ideas: [opaqueId(run, "p1:head(df)")] }), T0, "e1");
-    expect(exportPilotRun(lib)!.events[0].props!.ideas).toEqual([opaqueId("run1", "p1:head(df)")]);
-  });
-
-  it("links a shortlist to the latest selected batch", () => {
-    let lib = appendPilotEvent(enrolled(), "capture_selected", { batch: "b1" }, at("2026-12-04T15:00:00.000Z"), "e1");
-    lib = appendPilotEvent(lib, "capture_selected", { batch: "b2" }, at("2026-12-04T16:00:00.000Z"), "e2");
-    expect(latestBatch(lib)).toBe("b2");
+    expect(exportPilotRun(lib, T0)!.events[0].props!.ideas).toEqual([opaqueId("run1", "p1:head(df)")]);
   });
 
   it("stays out of backups and survives a reload", () => {
-    let lib = appendPilotEvent(enrolled(), "x", { n: 1 }, T0, "e1");
-    lib = recordActivity(lib, 2, T0);
+    let lib = appendPilotEvent(enrolled(), "drill_started", { items: 1 }, T0, "e1");
+    lib = recordActivity(lib, 2, T0, "s1");
     expect("webStudy" in exportLibrary(lib)).toBe(false);
     const again = normalizeLibrary(JSON.parse(JSON.stringify(lib)));
     expect(again.webStudy!.pilotRuns).toEqual(lib.webStudy!.pilotRuns);
@@ -119,17 +166,22 @@ describe("pilot log (spec 23)", () => {
         schema: 1,
         choices: { a: { d: "star", at: "t" }, b: { d: "maybe", at: "t" } },
         later: { p1: { at: "t" }, p2: {} },
-        activity: { "2026-12-04": 2, "2026-12-03": -1, "2026-12-02": "x" },
+        activity: { "2026-12-04|s1": 2, "2026-12-03|s2": -1, "2026-12-02|s3": "x", "not a date": 3 },
         pilotRuns: { r: { startedAt: "t" }, s: { endedAt: "t" } },
-        pilot: { e: { run: "r", seq: 1, t: "t", day: "d", name: "n" }, f: { run: "r" } },
+        pilot: {
+          e: { run: "r", seq: 1, t: "t", day: "d", name: "drill_started", props: { items: 2, answer: "the whole answer", file: "notes.pdf" } },
+          f: { run: "r" },
+          g: { run: "r", seq: 2, t: "t", day: "d", name: "my_answer" },
+        },
       },
     };
     const w = normalizeLibrary(raw as unknown as Parameters<typeof normalizeLibrary>[0]).webStudy!;
     expect(Object.keys(w.choices!)).toEqual(["a"]);
     expect(Object.keys(w.later!)).toEqual(["p1"]);
-    expect(w.activity).toEqual({ "2026-12-04": 2 });
+    expect(w.activity).toEqual({ "2026-12-04|s1": 2 });
     expect(Object.keys(w.pilotRuns!)).toEqual(["r"]);
     expect(Object.keys(w.pilot!)).toEqual(["e"]);
+    expect(w.pilot!.e.props).toEqual({ items: 2 });
   });
 });
 
@@ -137,16 +189,26 @@ describe("study days (spec 23)", () => {
   it("counts days with qualifying answers in the last 7 local dates", () => {
     const now = new Date(2026, 11, 10, 12);
     let lib = emptyLibrary();
-    for (const d of [10, 9, 7, 3]) lib = recordActivity(lib, 1, new Date(2026, 11, d, 9));
+    for (const d of [10, 9, 7, 3]) lib = recordActivity(lib, 1, new Date(2026, 11, d, 9), `s${d}`);
     // Dec 3 is 7 days before Dec 10, outside a 7-date window that includes today.
     expect(studyDays(lib, now)).toBe(3);
     expect(recordActivity(lib, 0, now)).toBe(lib);
   });
 
   it("forgets days older than 60", () => {
-    let lib = recordActivity(emptyLibrary(), 1, new Date(2026, 8, 1, 9));
-    lib = recordActivity(lib, 1, new Date(2026, 11, 10, 9));
-    expect(Object.keys(lib.webStudy!.activity!)).toEqual(["2026-12-10"]);
+    let lib = recordActivity(emptyLibrary(), 1, new Date(2026, 8, 1, 9), "s1");
+    lib = recordActivity(lib, 1, new Date(2026, 11, 10, 9), "s2");
+    expect(Object.keys(lib.webStudy!.activity!)).toEqual(["2026-12-10|s2"]);
+  });
+
+  it("two tabs finishing drills on the same day both count", () => {
+    const base = emptyLibrary();
+    const now = new Date(2026, 11, 10, 12);
+    const a = recordActivity(base, 2, now, "sA");
+    const b = recordActivity(base, 3, now, "sB");
+    let stored = applyDelta(base, diffLibrary(base, a)!);
+    stored = applyDelta(stored, diffLibrary(base, b)!);
+    expect(dailyActivity(stored, now)).toEqual({ "2026-12-10": 5 });
   });
 });
 
@@ -172,7 +234,7 @@ describe("keyed web maps across tabs (spec 23)", () => {
 
   it("leaves imports and the reset id alone", () => {
     const base: Library = { ...emptyLibrary(), webStudy: { schema: 1, resetId: "r1", imports: { h: { pageIds: ["x"], at: "t" } } } };
-    const next = recordActivity(base, 1, T0);
+    const next = recordActivity(base, 1, T0, "s1");
     const d = diffLibrary(base, next)!;
     expect(d.imports).toBeUndefined();
     expect(Object.keys(d.web!)).toEqual(["activity"]);

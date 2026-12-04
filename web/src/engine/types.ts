@@ -143,8 +143,8 @@ export type IdeaChoice = { d: "star" | "skip"; at: string };
 /** An inbox page put aside with Save for later (spec 23). It stays an ordinary inbox page everywhere else. */
 export type LaterHold = { at: string };
 
-/** One pilot recording on this device (spec 23). At most one is open (no `endedAt`). */
-export type PilotRun = { startedAt: string; endedAt?: string; truncated?: true };
+/** One pilot recording on this device (spec 23). Written once; stopping and truncation are marker events. */
+export type PilotRun = { startedAt: string };
 
 /** A pilot observation: counts, flags and opaque ids only, never page text, answers, file names or people. */
 export type PilotEvent = {
@@ -167,7 +167,7 @@ export type WebStudy = {
   choices?: Record<string, IdeaChoice>;
   /** Inbox pages saved for later, by page id. */
   later?: Record<string, LaterHold>;
-  /** Qualifying answers per local date (YYYY-MM-DD), kept for the last 60 days. */
+  /** Qualifying answers per finished drill, keyed `<YYYY-MM-DD>|<session>`, kept for the last 60 days. */
   activity?: Record<string, number>;
   /** Pilot recordings, by run id. */
   pilotRuns?: Record<string, PilotRun>;

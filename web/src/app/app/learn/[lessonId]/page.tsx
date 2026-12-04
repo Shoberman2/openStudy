@@ -38,7 +38,7 @@ function LearnPageSession() {
     const start = (cards: Card[]) => {
       const ex = buildSession(lesson, cards, lib.profile, new Date(), Math.random, cards.filter((c) => c.projectId === lesson.projectId), { projectType: project.type });
       setExercises(ex);
-      drill.start(ex, cards, { sample: !!project.sample, kind: "lesson", shortlist: takeShortlistHandoff(lesson.id) });
+      drill.start(ex, lib, { kind: "lesson", cards, shortlist: takeShortlistHandoff(lesson.id) });
       update((l) => logEvent(l, "session_start", { lessonKind: lesson.kind, level: lesson.level, concepts: conceptExercises(ex, cards), projectId: lesson.projectId, lessonId: lesson.id }));
     };
     if (!needsWrittenConcepts(lib, lesson.id)) return start(lib.cards);

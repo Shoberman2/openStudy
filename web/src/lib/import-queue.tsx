@@ -41,6 +41,7 @@ type Ctx = {
   retryFailed: () => void;
   fileFor: (id: string) => File | undefined;
   dismissInterrupted: () => void;
+  currentBatch: () => string | undefined;
 };
 
 const FINAL = new Set<FileStatus["status"]>(["done", "empty", "skipped", "duplicate", "error"]);
@@ -113,8 +114,8 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
   const libRef = useRef<Library>(lib);
   const names = useRef<string[]>([]);
   const logged = useRef(true);
-  // The pilot's id for this batch and when it was chosen (spec 23).
-  const batch = useRef<{ id: string; at: number } | null>(null);
+  // The pilot's id for this tab's current batch and when it was chosen (spec 23). `open` until the batch is logged as finished.
+  const batch = useRef<{ id: string; at: number; open: boolean } | null>(null);
 
   useEffect(() => {
     libRef.current = lib;
@@ -148,6 +149,7 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
         stop();
         names.current = [];
         logged.current = true;
+        batch.current = null;
         writeMark(null);
         setItems({});
         setOrder([]);
@@ -196,6 +198,7 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     logged.current = true;
     const n = names.current;
     const b = batch.current;
+    if (b) b.open = false;
     update((l) => {
       const next = logEvent(l, "import", { kind: "files", count: counts.pages, skipped: counts.attention, files: counts.total, duplicates: counts.duplicates, types: typesSummary(n) });
       if (!b) return next;
@@ -208,6 +211,10 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     async (files: File[]) => {
       if (!files.length) return;
       setInterrupted(null);
+      // Logged before the reader loads or any file is read: the selection itself, by kind of file.
+      if (!batch.current?.open) batch.current = { id: newId(), at: Date.now(), open: true };
+      const b = batch.current;
+      update((l) => appendPilotEvent(l, "capture_selected", { batch: b.id, files: files.length, ...kindCounts(files.map((f) => f.name)) }));
       const mine = run.current;
       const imp = await getImporter();
       // Reset (or unmount) while the reader loaded: these files belong to the stopped run.
@@ -217,13 +224,9 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
         names.current = [];
         setItems({});
         setOrder([]);
-        batch.current = { id: newId(), at: Date.now() };
       }
       logged.current = false;
       names.current.push(...files.map((f) => f.name));
-      // Logged before any file is read: the selection itself, by kind of file.
-      const b = batch.current;
-      if (b) update((l) => appendPilotEvent(l, "capture_selected", { batch: b.id, files: files.length, ...kindCounts(files.map((f) => f.name)) }));
       const added = imp.add(files);
       setOrder((o) => [...o, ...added.map((a) => a.id)]);
     },
@@ -246,10 +249,12 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
   }, [order, items]);
   const fileFor = useCallback((id: string) => importer.current?.file(id), []);
   const dismissInterrupted = useCallback(() => setInterrupted(null), []);
+  /** This tab's latest import batch, so a shortlist is linked only to files chosen here (spec 23). */
+  const currentBatch = useCallback(() => batch.current?.id, []);
 
   const value = useMemo(
-    () => ({ items: list, counts, reading, paused, worker, interrupted, add, pause, resume, retryFailed, fileFor, dismissInterrupted }),
-    [list, counts, reading, paused, worker, interrupted, add, pause, resume, retryFailed, fileFor, dismissInterrupted],
+    () => ({ items: list, counts, reading, paused, worker, interrupted, add, pause, resume, retryFailed, fileFor, dismissInterrupted, currentBatch }),
+    [list, counts, reading, paused, worker, interrupted, add, pause, resume, retryFailed, fileFor, dismissInterrupted, currentBatch],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

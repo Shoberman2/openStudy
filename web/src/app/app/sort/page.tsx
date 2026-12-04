@@ -25,7 +25,8 @@ import { ProgressBar, Sheet } from "@/components/ui/basics";
 import { OptionTile } from "@/components/ui/OptionTile";
 import { StudyShortlist } from "@/components/app/StudyShortlist";
 import { buildShortlist, type Shortlist } from "@/engine/salience";
-import { appendPilotEvent, latestBatch, opaqueId } from "@/engine/pilot";
+import { appendPilotEvent, opaqueId } from "@/engine/pilot";
+import { useImportQueue } from "@/lib/import-queue";
 import { SHORTLIST_HANDOFF } from "@/lib/drill-log";
 
 type Group = { key: string; title: string; author: string; pageIds: string[]; type: ProjectType; category: string };
@@ -67,6 +68,7 @@ const TYPES: [ProjectType, string][] = [
 export default function SortPage() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
+  const { currentBatch } = useImportQueue();
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [creating, setCreating] = useState<Group | null>(null);
   const [movePage, setMovePage] = useState<{ pageId: string; from: string } | null>(null);
@@ -102,7 +104,8 @@ export default function SortPage() {
       const list = buildShortlist(named, new Map(toBuildPages(inbox).map((p) => [p.id, p])));
       setShortlist(list);
       const sid = shortlistId.current;
-      if (!list && !named.length) return;
+      if (!list && !groups.length) return;
+      const batch = currentBatch();
       update((l) => {
         const next = list ? logEvent(l, "shortlist_shown", { ideas: list.ideas.length, typed: list.ideas.filter((i) => i.typed).length }) : l;
         // Pilot (spec 23): an inbox with no shortlist is recorded too, with a count of 0.
@@ -111,7 +114,7 @@ export default function SortPage() {
           "shortlist_shown",
           (run) => ({
             shortlist: sid,
-            batch: latestBatch(l),
+            batch,
             count: list?.ideas.length ?? 0,
             typed: list?.ideas.filter((i) => i.typed).length ?? 0,
             groups: named.length,
@@ -123,7 +126,7 @@ export default function SortPage() {
       });
     }, 0);
     return () => clearTimeout(t);
-  }, [groups, inbox, update]);
+  }, [groups, inbox, update, currentBatch]);
 
   // Newly imported pages that are not in any group yet go to Unsorted.
   useEffect(() => {

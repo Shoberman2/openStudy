@@ -2,6 +2,7 @@
 import type { BuildResult, QuoteDraft } from "./builder";
 import { categorize } from "./categories";
 import { defDraft, WORDS_PER_LESSON, wordEntries, wordLessonTitle } from "./classbuilder";
+import { cleanEvent } from "./pilot";
 import { newSrs } from "./srs";
 import { normalizeForDedupe } from "./text";
 import {
@@ -88,17 +89,10 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const r = raw as Record<string, unknown>;
   const choices = keep<IdeaChoice>(r.choices, (v) => (v.d === "star" || v.d === "skip") && typeof v.at === "string" ? { d: v.d, at: v.at } : null);
   const later = keep<LaterHold>(r.later, (v) => (typeof v.at === "string" ? { at: v.at } : null));
-  const activity = keep<number>(r.activity, () => null, (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
-  const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) =>
-    typeof v.startedAt === "string"
-      ? { startedAt: v.startedAt, ...(typeof v.endedAt === "string" ? { endedAt: v.endedAt } : {}), ...(v.truncated === true ? { truncated: true as const } : {}) }
-      : null,
-  );
-  const pilot = keep<PilotEvent>(r.pilot, (v) =>
-    typeof v.run === "string" && typeof v.seq === "number" && typeof v.t === "string" && typeof v.day === "string" && typeof v.name === "string"
-      ? { run: v.run, seq: v.seq, t: v.t, day: v.day, name: v.name, ...(v.props && typeof v.props === "object" ? { props: v.props as PilotEvent["props"] } : {}) }
-      : null,
-  );
+  const activityRaw = keep<number>(r.activity, () => null, (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+  const activity = activityRaw && Object.fromEntries(Object.entries(activityRaw).filter(([k]) => /^\d{4}-\d{2}-\d{2}(\|[A-Za-z0-9_-]{1,40})?$/.test(k)));
+  const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) => (typeof v.startedAt === "string" ? { startedAt: v.startedAt } : null));
+  const pilot = keep<PilotEvent>(r.pilot, cleanEvent);
   return {
     webStudy: {
       schema: 1,
@@ -106,7 +100,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       ...(typeof resetId === "string" ? { resetId } : {}),
       ...(choices ? { choices } : {}),
       ...(later ? { later } : {}),
-      ...(activity ? { activity } : {}),
+      ...(activity && Object.keys(activity).length ? { activity } : {}),
       ...(pilotRuns ? { pilotRuns } : {}),
       ...(pilot ? { pilot } : {}),
     },

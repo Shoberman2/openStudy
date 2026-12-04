@@ -11,7 +11,7 @@ import { dropDuplicates } from "@/engine/dedupe";
 import { parseWordList, wordListText } from "@/engine/words";
 import type { Library, Page as LibPage } from "@/engine/types";
 import { localDay, newId } from "@/engine/util";
-import { exportPilotRun, latestRun, startPilot, stopPilot } from "@/engine/pilot";
+import { exportPilotRun, latestRun, openRun, prunePilot, startPilot, stopPilot } from "@/engine/pilot";
 import type { FileKind } from "@/engine/formats";
 import type { FileStatus } from "@/lib/importer";
 import { useImportQueue } from "@/lib/import-queue";
@@ -110,8 +110,13 @@ function PilotFooter({ lib, update, join }: { lib: Library; update: (fn: (l: Lib
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, [join, update]);
   const run = latestRun(lib);
+  const hasRun = !!run;
+  // Old pilot data goes when the footer is seen, not only when something new is recorded.
+  useEffect(() => {
+    if (hasRun) update((l) => prunePilot(l));
+  }, [hasRun, update]);
   if (!run) return null;
-  const recording = !run.run.endedAt;
+  const recording = !!openRun(lib);
   const download = () => {
     const data = exportPilotRun(lib);
     if (!data) return;

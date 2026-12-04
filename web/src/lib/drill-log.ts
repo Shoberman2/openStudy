@@ -23,7 +23,19 @@ export function eligibilityOf(card: Card | undefined, now: Date): Eligibility {
   return isDue(card.srs, now) ? "due" : "early";
 }
 
-type Track = { id: string; started: number; sample: boolean; eligible: Map<string, Eligibility>; firstProduction: boolean; qualifying: number; answered: number };
+type Track = {
+  id: string;
+  started: number;
+  sample: boolean;
+  /** Per card, from the library as it was when the drill began. */
+  eligible: Map<string, Eligibility>;
+  sampleCards: Set<string>;
+  /** The Reset epoch the drill began under; nothing is written once another Reset happened. */
+  resetId: string | undefined;
+  firstProduction: boolean;
+  qualifying: number;
+  answered: number;
+};
 
 /** sessionStorage handoff from "Start this drill" to the drill it opens. */
 export const SHORTLIST_HANDOFF = "openstudy.pilot.shortlist";
@@ -45,13 +57,30 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
   const track = useRef<Track | null>(null);
 
   const start = useCallback(
-    (exercises: Exercise[], cards: Card[], opts: { sample: boolean; kind: "lesson" | "review" | "connection"; shortlist?: string }) => {
+    (exercises: Exercise[], lib: Library, opts: { kind: "lesson" | "review" | "connection"; shortlist?: string; cards?: Card[] }) => {
       if (!exercises.length) return;
       const now = new Date();
-      const byId = new Map(cards.map((c) => [c.id, c]));
+      const byId = new Map((opts.cards ?? lib.cards).map((c) => [c.id, c]));
+      const sampleProjects = new Set(lib.projects.filter((p) => p.sample).map((p) => p.id));
       const eligible = new Map<string, Eligibility>();
-      for (const e of exercises) for (const id of e.cardIds) eligible.set(id, eligibilityOf(byId.get(id), now));
-      const t: Track = { id: newId(), started: now.getTime(), sample: opts.sample, eligible, firstProduction: false, qualifying: 0, answered: 0 };
+      const sampleCards = new Set<string>();
+      for (const e of exercises)
+        for (const id of e.cardIds) {
+          const card = byId.get(id);
+          eligible.set(id, eligibilityOf(card, now));
+          if (!card || sampleProjects.has(card.projectId)) sampleCards.add(id);
+        }
+      const t: Track = {
+        id: newId(),
+        started: now.getTime(),
+        sample: exercises.every((e) => sampleProjects.has(e.projectId)),
+        eligible,
+        sampleCards,
+        resetId: lib.webStudy?.resetId,
+        firstProduction: false,
+        qualifying: 0,
+        answered: 0,
+      };
       track.current = t;
       const n = { new: 0, due: 0, early: 0 };
       for (const v of eligible.values()) n[v]++;
@@ -62,7 +91,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
           {
             session: t.id,
             kind: opts.kind,
-            sample: opts.sample,
+            sample: t.sample,
             shortlist: opts.shortlist,
             items: exercises.length,
             production: exercises.filter((e) => PRODUCTION.has(e.type)).length,
@@ -85,7 +114,8 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       t.answered++;
       if (!PRODUCTION.has(a.ex.type)) return;
       const eligible = a.ex.cardIds.every((id) => t.eligible.get(id) === "new" || t.eligible.get(id) === "due");
-      if (eligible) t.qualifying++;
+      // Sample cards never count toward a study day, even inside a mixed review.
+      if (eligible && !a.ex.cardIds.some((id) => t.sampleCards.has(id))) t.qualifying++;
       if (t.firstProduction) return;
       t.firstProduction = true;
       const now = new Date();
@@ -103,6 +133,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
     track.current = null;
     const now = new Date();
     update((l) => {
+      if (l.webStudy?.resetId !== t.resetId) return l;
       const next = appendPilotEvent(
         l,
         "drill_finished",
@@ -110,7 +141,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         now,
         `${t.id}:finish`,
       );
-      return t.sample ? next : recordActivity(next, t.qualifying, now);
+      return t.sample ? next : recordActivity(next, t.qualifying, now, t.id);
     });
   }, [update]);
 

@@ -2,35 +2,103 @@
 // it is stripped from backups and exports, never joins `lib.events`, and is never uploaded.
 // The pilot log holds counts, flags, timings and opaque ids. It never holds page text, answers,
 // file names, names or email.
+//
+// Every entry is written once under its own key and never edited, so two tabs writing at the same
+// time merge (spec 21's record-level changes) instead of overwriting each other. A run is started by
+// its `pilotRuns` entry and stopped or truncated by marker events; a marker can't be undone by a
+// stale tab, so stopping is final.
 import type { Library, PilotEvent, PilotRun, WebStudy } from "./types";
 import { addDays, localDay, newId } from "./util";
 
 /** Events kept per run. Past this the run is marked truncated and stops recording. */
 export const PILOT_CAP = 3000;
-/** Events older than this are dropped. */
+/** Events older than this are dropped (and a stopped run with nothing left goes too). */
 export const PILOT_KEEP_DAYS = 30;
 /** Study days kept for the Profile and the pilot's attendance metric. */
 export const ACTIVITY_KEEP_DAYS = 60;
+
+const STOPPED = "run_stopped";
+const TRUNCATED = "run_truncated";
+const MARKERS = new Set([STOPPED, TRUNCATED]);
+
+/** The events the app records. Anything else found in storage is dropped on load and export. */
+export const PILOT_EVENTS = new Set([
+  STOPPED,
+  TRUNCATED,
+  "capture_selected",
+  "capture_finished",
+  "shortlist_shown",
+  "shortlist_started",
+  "suggestion_decided",
+  "drill_started",
+  "first_production_submitted",
+  "drill_finished",
+  "sets_filed",
+  "pages_saved_for_later",
+  "pages_restored",
+  "more_ideas_built",
+]);
+
+/** The only fields an event may carry. */
+export const PILOT_FIELDS = new Set(
+  (
+    "batch files pdf images slides docs other added duplicates attention failed ms shortlist count typed groups ideas pages existing " +
+    "idea decision session kind sample items production eligible_new eligible_due eligible_early mode verdict eligible assisted " +
+    "qualifying answered seconds sets starter built"
+  ).split(" "),
+);
 
 type PropValue = string | number | boolean | string[];
 export type PilotProps = Record<string, PropValue | undefined>;
 
 const web = (lib: Library): WebStudy => lib.webStudy ?? { schema: 1 };
 const withWeb = (lib: Library, patch: Partial<WebStudy>): Library => ({ ...lib, webStudy: { ...web(lib), ...patch, schema: 1 } });
+const markerId = (run: string, name: string) => `${run}:${name}`;
+
+/** A value safe to keep: numbers, flags, and short id-like strings (no spaces, so no sentences). */
+const SAFE = /^[A-Za-z0-9_:.-]{0,64}$/;
+export function cleanProps(props: Record<string, unknown>): PilotEvent["props"] | undefined {
+  const out: Record<string, PropValue> = {};
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || !PILOT_FIELDS.has(k)) continue;
+    if (typeof v === "number") {
+      if (Number.isFinite(v)) out[k] = v;
+    } else if (typeof v === "boolean") out[k] = v;
+    else if (typeof v === "string") {
+      if (SAFE.test(v)) out[k] = v;
+    } else if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string" && SAFE.test(x)).slice(0, 50);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** A stored event in the expected shape, with only known names and safe values; otherwise null. */
+export function cleanEvent(v: Record<string, unknown>): PilotEvent | null {
+  if (typeof v.run !== "string" || typeof v.seq !== "number" || typeof v.t !== "string" || typeof v.day !== "string" || typeof v.name !== "string") return null;
+  if (!PILOT_EVENTS.has(v.name) || !SAFE.test(v.run) || !SAFE.test(v.day)) return null;
+  const props = v.props && typeof v.props === "object" && !Array.isArray(v.props) ? cleanProps(v.props as Record<string, unknown>) : undefined;
+  return { run: v.run, seq: v.seq, t: v.t, day: v.day, name: v.name, ...(props ? { props } : {}) };
+}
+
+const has = (lib: Library, run: string, name: string) => !!web(lib).pilot?.[markerId(run, name)];
+
+/** Runs not stopped, earliest first (two tabs joining at once agree on the earliest). */
+function openRuns(lib: Library): { id: string; run: PilotRun }[] {
+  return Object.entries(web(lib).pilotRuns ?? {})
+    .filter(([id]) => !has(lib, id, STOPPED))
+    .sort((a, b) => a[1].startedAt.localeCompare(b[1].startedAt) || a[0].localeCompare(b[0]))
+    .map(([id, run]) => ({ id, run }));
+}
 
 /** The open pilot run, if this device is enrolled. */
 export function openRun(lib: Library): { id: string; run: PilotRun } | null {
-  const runs = Object.entries(web(lib).pilotRuns ?? {}).filter(([, r]) => !r.endedAt);
-  if (!runs.length) return null;
-  runs.sort((a, b) => b[1].startedAt.localeCompare(a[1].startedAt));
-  return { id: runs[0][0], run: runs[0][1] };
+  return openRuns(lib)[0] ?? null;
 }
 
 /** The run to download: the open one, else the latest. */
 export function latestRun(lib: Library): { id: string; run: PilotRun } | null {
   const open = openRun(lib);
   if (open) return open;
-  const runs = Object.entries(web(lib).pilotRuns ?? {}).sort((a, b) => b[1].startedAt.localeCompare(a[1].startedAt));
+  const runs = Object.entries(web(lib).pilotRuns ?? {}).sort((a, b) => b[1].startedAt.localeCompare(a[1].startedAt) || b[0].localeCompare(a[0]));
   return runs.length ? { id: runs[0][0], run: runs[0][1] } : null;
 }
 
@@ -40,27 +108,46 @@ export function startPilot(lib: Library, now: Date = new Date(), id: string = ne
   return withWeb(lib, { pilotRuns: { ...(web(lib).pilotRuns ?? {}), [id]: { startedAt: now.toISOString() } } });
 }
 
-/** Stops recording. The run's events stay for download until they age out. */
-export function stopPilot(lib: Library, now: Date = new Date()): Library {
-  const open = openRun(lib);
-  if (!open) return lib;
-  return withWeb(lib, { pilotRuns: { ...(web(lib).pilotRuns ?? {}), [open.id]: { ...open.run, endedAt: now.toISOString() } } });
+function marker(run: string, name: string, now: Date, seq: number): PilotEvent {
+  return { run, seq, t: now.toISOString(), day: localDay(now), name };
 }
 
-/** A value safe to keep: numbers, flags, and short id-like strings (no spaces, so no sentences). */
-const SAFE = /^[A-Za-z0-9_:.-]{0,64}$/;
-function cleanProps(props: PilotProps): PilotEvent["props"] | undefined {
-  const out: Record<string, PropValue> = {};
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined) continue;
-    if (typeof v === "number") {
-      if (Number.isFinite(v)) out[k] = v;
-    } else if (typeof v === "boolean") out[k] = v;
-    else if (typeof v === "string") {
-      if (SAFE.test(v)) out[k] = v;
-    } else if (Array.isArray(v)) out[k] = v.filter((x) => typeof x === "string" && SAFE.test(x)).slice(0, 50);
+/** Stops every open run. Final: the stop marker is never removed while the run is kept. */
+export function stopPilot(lib: Library, now: Date = new Date()): Library {
+  const open = openRuns(lib);
+  if (!open.length) return lib;
+  const pilot = { ...(web(lib).pilot ?? {}) };
+  for (const r of open) pilot[markerId(r.id, STOPPED)] = marker(r.id, STOPPED, now, 0);
+  return withWeb(lib, { pilot });
+}
+
+/**
+ * Drops events older than 30 days (markers stay with their run) and stopped runs whose events are
+ * all gone. Returns the same library when nothing is old.
+ */
+export function prunePilot(lib: Library, now: Date = new Date()): Library {
+  const w = web(lib);
+  const cutoff = addDays(now, -PILOT_KEEP_DAYS).toISOString();
+  const all = w.pilot ?? {};
+  const runs = w.pilotRuns ?? {};
+  const live = new Set<string>();
+  const pilot: Record<string, PilotEvent> = {};
+  for (const [id, e] of Object.entries(all)) {
+    if (MARKERS.has(e.name) || e.t >= cutoff) pilot[id] = e;
+    if (!MARKERS.has(e.name) && e.t >= cutoff) live.add(e.run);
   }
-  return Object.keys(out).length ? out : undefined;
+  const keptRuns: Record<string, PilotRun> = {};
+  for (const [id, r] of Object.entries(runs)) {
+    const stoppedAt = all[markerId(id, STOPPED)]?.t;
+    const gone = stoppedAt !== undefined && stoppedAt < cutoff && !live.has(id);
+    if (!gone) keptRuns[id] = r;
+  }
+  // Events of runs that are gone (or never existed) go too.
+  for (const [id, e] of Object.entries(pilot)) if (!keptRuns[e.run]) delete pilot[id];
+  const sameEvents = Object.keys(pilot).length === Object.keys(all).length;
+  const sameRuns = Object.keys(keptRuns).length === Object.keys(runs).length;
+  if (sameEvents && sameRuns) return lib;
+  return withWeb(lib, { pilot, pilotRuns: keptRuns });
 }
 
 /**
@@ -75,29 +162,21 @@ export function appendPilotEvent(
   eventId: string = newId(),
 ): Library {
   const open = openRun(lib);
-  if (!open) return lib;
-  const w = web(lib);
-  const all = w.pilot ?? {};
-  if (all[eventId]) return lib;
-  const cutoff = addDays(now, -PILOT_KEEP_DAYS).toISOString();
-  const kept: Record<string, PilotEvent> = {};
+  if (!open || !PILOT_EVENTS.has(name) || MARKERS.has(name)) return lib;
+  if (web(lib).pilot?.[eventId] || has(lib, open.id, TRUNCATED)) return lib;
+  const pruned = prunePilot(lib, now);
+  const kept = web(pruned).pilot ?? {};
   let count = 0;
   let seq = 0;
-  for (const [id, e] of Object.entries(all)) {
-    if (e.t < cutoff) continue;
-    kept[id] = e;
-    if (e.run === open.id) {
+  for (const e of Object.values(kept))
+    if (e.run === open.id && !MARKERS.has(e.name)) {
       count++;
       seq = Math.max(seq, e.seq);
     }
-  }
-  if (count >= PILOT_CAP) {
-    if (open.run.truncated) return Object.keys(kept).length === Object.keys(all).length ? lib : withWeb(lib, { pilot: kept });
-    return withWeb(lib, { pilot: kept, pilotRuns: { ...(w.pilotRuns ?? {}), [open.id]: { ...open.run, truncated: true } } });
-  }
+  if (count >= PILOT_CAP) return withWeb(pruned, { pilot: { ...kept, [markerId(open.id, TRUNCATED)]: marker(open.id, TRUNCATED, now, seq + 1) } });
   const p = cleanProps(typeof props === "function" ? props(open.id) : props);
   const event: PilotEvent = { run: open.id, seq: seq + 1, t: now.toISOString(), day: localDay(now), name, ...(p ? { props: p } : {}) };
-  return withWeb(lib, { pilot: { ...kept, [eventId]: event } });
+  return withWeb(pruned, { pilot: { ...kept, [eventId]: event } });
 }
 
 /**
@@ -118,17 +197,6 @@ export function opaqueId(runId: string, key: string): string {
   return fnv(s, 2166136261) + fnv(s, 3735928559);
 }
 
-/** The import batch most recently selected in the open run, to link a shortlist to its capture. */
-export function latestBatch(lib: Library): string | undefined {
-  const open = openRun(lib);
-  if (!open) return undefined;
-  let best: PilotEvent | undefined;
-  for (const e of Object.values(web(lib).pilot ?? {}))
-    if (e.run === open.id && e.name === "capture_selected" && (!best || e.t > best.t || (e.t === best.t && e.seq > best.seq))) best = e;
-  const b = best?.props?.batch;
-  return typeof b === "string" ? b : undefined;
-}
-
 export type PilotExport = {
   format: "openstudy-pilot";
   version: 1;
@@ -143,43 +211,66 @@ export type PilotExport = {
   events: (PilotEvent & { id: string })[];
 };
 
-/** The separate pilot download. Contains no page text, answers, file names, names or email. */
+/**
+ * The separate pilot download. Contains no page text, answers, file names, names or email. The
+ * window, the cap and the stop are applied here too, so the file is right even if storage is not
+ * (an old event not yet pruned, a few events two tabs added past the cap, a tab that missed the stop).
+ */
 export function exportPilotRun(lib: Library, now: Date = new Date()): PilotExport | null {
   const r = latestRun(lib);
   if (!r) return null;
-  const events = Object.entries(web(lib).pilot ?? {})
-    .filter(([, e]) => e.run === r.id)
-    .map(([id, e]) => ({ id, ...e }))
-    .sort((a, b) => a.t.localeCompare(b.t) || a.seq - b.seq || a.id.localeCompare(b.id));
+  const all = web(lib).pilot ?? {};
+  const cutoff = addDays(now, -PILOT_KEEP_DAYS).toISOString();
+  const endedAt = all[markerId(r.id, STOPPED)]?.t;
+  const sorted = Object.entries(all)
+    .filter(([, e]) => e.run === r.id && !MARKERS.has(e.name) && e.t >= cutoff && (!endedAt || e.t <= endedAt))
+    .map(([id, e]) => ({ id, e: cleanEvent(e as unknown as Record<string, unknown>) }))
+    .filter((x): x is { id: string; e: PilotEvent } => !!x.e)
+    .sort((a, b) => a.e.t.localeCompare(b.e.t) || a.e.seq - b.e.seq || a.id.localeCompare(b.id));
+  const truncated = sorted.length > PILOT_CAP || !!all[markerId(r.id, TRUNCATED)];
+  const events = sorted.slice(0, PILOT_CAP).map(({ id, e }, i) => ({ id, ...e, seq: i + 1 }));
   return {
     format: "openstudy-pilot",
     version: 1,
     run: r.id,
     startedAt: r.run.startedAt,
-    ...(r.run.endedAt ? { endedAt: r.run.endedAt } : {}),
+    ...(endedAt ? { endedAt } : {}),
     exportedAt: now.toISOString(),
-    truncated: !!r.run.truncated,
-    ...(r.run.truncated ? { warning: `This run reached ${PILOT_CAP} events and stopped recording. Metrics after that point are incomplete.` } : {}),
-    studyDays: { ...(web(lib).activity ?? {}) },
+    truncated,
+    ...(truncated ? { warning: `This run reached ${PILOT_CAP} events and stopped recording. Metrics after that point are incomplete.` } : {}),
+    studyDays: dailyActivity(lib, now),
     events,
   };
 }
 
-/** Counts qualifying answers toward today's study day; days older than 60 are dropped. */
-export function recordActivity(lib: Library, n: number, now: Date = new Date()): Library {
+/** Qualifying answers by local date, from the per-drill entries (`<date>|<session>`), last 60 days. */
+export function dailyActivity(lib: Library, now: Date = new Date()): Record<string, number> {
+  const cutoff = localDay(addDays(now, -ACTIVITY_KEEP_DAYS));
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(web(lib).activity ?? {})) {
+    const day = k.slice(0, 10);
+    if (day >= cutoff) out[day] = (out[day] ?? 0) + n;
+  }
+  return out;
+}
+
+/**
+ * Adds one drill's qualifying answers to today's study day. Each drill has its own entry, so two
+ * tabs finishing drills on the same day both count. Days older than 60 are dropped.
+ */
+export function recordActivity(lib: Library, n: number, now: Date = new Date(), session: string = newId()): Library {
   if (n <= 0) return lib;
-  const day = localDay(now);
   const cutoff = localDay(addDays(now, -ACTIVITY_KEEP_DAYS));
   const activity: Record<string, number> = {};
-  for (const [d, c] of Object.entries(web(lib).activity ?? {})) if (d >= cutoff) activity[d] = c;
-  activity[day] = (activity[day] ?? 0) + n;
+  for (const [k, c] of Object.entries(web(lib).activity ?? {})) if (k.slice(0, 10) >= cutoff) activity[k] = c;
+  activity[`${localDay(now)}|${session}`] = n;
   return withWeb(lib, { activity });
 }
 
 /** Days with qualifying study among the last `days` local dates, today included. */
 export function studyDays(lib: Library, now: Date = new Date(), days = 7): number {
-  const activity = web(lib).activity ?? {};
+  const daily = dailyActivity(lib, now);
   let n = 0;
-  for (let i = 0; i < days; i++) if ((activity[localDay(addDays(now, -i))] ?? 0) > 0) n++;
+  for (let i = 0; i < days; i++) if ((daily[localDay(addDays(now, -i))] ?? 0) > 0) n++;
   return n;
 }

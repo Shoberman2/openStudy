@@ -35,9 +35,8 @@ function PracticePageSession() {
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
     const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes });
     setExercises(ex);
-    const sampleIds = new Set(lib.projects.filter((p) => p.sample).map((p) => p.id));
-    drill.start(ex, lib.cards, { sample: ex.every((e) => sampleIds.has(e.projectId)), kind: a && b ? "connection" : "review" });
-  }, [ready, lib.cards, lib.projects, drill]);
+    drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
+  }, [ready, lib, drill]);
 
   const sourceFor = useCallback(
     (ex: Exercise): Source | null => {
