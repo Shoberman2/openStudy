@@ -1,6 +1,6 @@
 // Kindle highlights (spec 25): "My Clippings.txt" from a Kindle's documents folder. Pure: text in,
 // page drafts out. Each highlight is an exact quote from its book; a note is the reader's own words.
-import { bookKey, holdsWords } from "./dedupe";
+import { bookKey, holdsWords, sameText } from "./dedupe";
 import type { PageDraft } from "./formats";
 
 export type Clipping = {
@@ -147,7 +147,6 @@ export function parseKindleClippings(raw: string): Clipping[] {
 }
 
 const overlaps = (a?: [number, number], b?: [number, number]) => !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
-const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Two books are the same only with the same title and author. */
 const bookOf = (c: Clipping) => `${c.title}\u0000${c.author ?? ""}`;
 // Locations are bucketed so a highlight is compared only with highlights near it (a file can hold
@@ -189,7 +188,8 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
   for (const c of clippings) {
     if (c.type === "bookmark" || !c.text || (c.type === "highlight" && isKindleMessage(c.text.trim()))) continue;
     const book = bookOf(c);
-    const t = squash(c.text);
+    // Compared as the importer compares them: spacing kept where symbols carry meaning (spec 25).
+    const t = sameText(c.text);
     if (c.type === "note") {
       // The same note at another location, or on another printed page, is another note.
       const key = `${book}\u0000${t}\u0000${c.location?.[0] ?? ""}\u0000${c.page ?? ""}`;

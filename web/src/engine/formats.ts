@@ -308,6 +308,28 @@ export function yamlTitle(front: string): string | undefined {
 const ATTR = String.raw`(?:#[^\s{}]+|\.[^\s{}=]+|-|[A-Za-z_][\w.-]*=(?:"[^"]*"|'[^']*'|[^\s{}"']*))`;
 const PANDOC_ATTRS = new RegExp(String.raw`\s*\{\s*${ATTR}(?:\s+${ATTR})*\s*\}\s*$`);
 
+/** A line with the tabs of its indentation (and after a list marker) read as spaces to the next multiple of 4, as CommonMark reads them. */
+function expandIndent(raw: string): string {
+  const lead = raw.match(/^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?/)![0];
+  if (!lead.includes("\t")) return raw;
+  let out = "";
+  for (const ch of lead) out += ch === "\t" ? " ".repeat(4 - (out.length % 4)) : ch;
+  return out + raw.slice(lead.length);
+}
+
+/** A line without up to `n` columns of indentation (a tab is kept when it would go past them). */
+function dropIndent(raw: string, n: number): string {
+  let col = 0;
+  let i = 0;
+  while (i < raw.length && (raw[i] === " " || raw[i] === "\t")) {
+    const next = raw[i] === "\t" ? col + 4 - (col % 4) : col + 1;
+    if (next > n) break;
+    col = next;
+    i++;
+  }
+  return raw.slice(i);
+}
+
 /**
  * An .Rmd or .qmd file: Markdown headings and text, with R chunks read as R (a "#" in one is a comment)
  * and any other fenced block (```text, ```bash, ```python) kept exactly as written.
@@ -337,9 +359,11 @@ export function readRMarkdown(content: string): FileResult {
   for (const raw of text.split("\n")) {
     // A fence may be indented, or follow a list marker ("1. ```{r}"), as under a numbered step; "    ```"
     // inside a chunk opened at the margin is code, not its end.
-    let f = chunk ? raw.match(/^( *)(`{3,}|~{3,})/) : raw.match(/^( *(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}|~{3,})/);
+    // Tabs in the indentation count as spaces to the next multiple of 4, for the opening fence and the closing one alike.
+    const view = expandIndent(raw);
+    let f = chunk ? view.match(/^( *)(`{3,}|~{3,})/) : view.match(/^( *(?:(?:[-*+]|\d{1,9}[.)]) +)?)(`{3,}|~{3,})/);
     // A backtick fence's info string has no backtick (CommonMark): "``` `r mean(x)` ```" is inline code in a line of text.
-    if (!chunk && f && f[2][0] === "`" && raw.slice(f[1].length + f[2].length).includes("`")) f = null;
+    if (!chunk && f && f[2][0] === "`" && view.slice(f[1].length + f[2].length).includes("`")) f = null;
     const fence = f?.[2];
     if (chunk) {
       const close = raw.trim();
@@ -347,7 +371,7 @@ export function readRMarkdown(content: string): FileResult {
         endChunk(chunk);
         chunk = null;
         // The chunk's lines lose the indentation its fence had (the list item's), and no more.
-      } else chunk.push(raw.replace(new RegExp(`^ {0,${indent}}`), ""));
+      } else chunk.push(dropIndent(raw, indent));
       continue;
     }
     if (fence) {
@@ -355,7 +379,7 @@ export function readRMarkdown(content: string): FileResult {
       opened = fence;
       indent = f![1].length;
       // "```{r}", "```{r setup, echo=FALSE}" or "```r" is R; anything else is kept as written.
-      isR = /^\{?\s*r(?![\w.])/i.test(raw.slice(f![1].length + fence.length).trim());
+      isR = /^\{?\s*r(?![\w.])/i.test(view.slice(f![1].length + fence.length).trim());
       continue;
     }
     const line = raw.trim();

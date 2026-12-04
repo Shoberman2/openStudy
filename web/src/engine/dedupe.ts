@@ -91,12 +91,15 @@ export function keepSourceBook<T extends DupPage>(p: T): T {
  * Where symbols carry meaning, spacing inside lines is kept too (`paste0(" ", x)` and `paste0("  ", x)`).
  */
 const exact = (s: string) => (symbolic(s) ? verbatim(s) : spaced(s));
+/** The text two clippings must share to be the same one, within a Kindle file too (spec 25). */
+export const sameText = exact;
 /**
  * Operators, brackets, minus signs and punctuation inside numbers that change what a line means ("x > 0"
- * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15", "5" and ".5"). A "!" is an
- * operator only before a name, a bracket or "=" ("!is.na(x)", "!="), never at the end of a sentence.
+ * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15", "5" and ".5", "−5" and "5"
+ * with the minus sign U+2212). A "!" is an operator only before a name, a bracket or "=" ("!is.na(x)",
+ * "!="), never at the end of a sentence.
  */
-const SYMBOLS = /[<>=&|+*/%^~$@[\](){}\\`]|![=\p{L}\p{N}(!]|(?<!\p{L})-|\p{N}[.,:]\p{N}|(?<![\p{L}\p{N}])[.,]\p{N}/u;
+const SYMBOLS = /[<>=&|+*/%^~$@[\](){}\\`\u2212]|![=\p{L}\p{N}(!]|(?<!\p{L})-|\p{N}[.,:]\p{N}|(?<![\p{L}\p{N}])[.,]\p{N}/u;
 /**
  * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); only line
  * ends and trailing spaces aside. Any other edit to such a page, punctuation included, makes a new page:

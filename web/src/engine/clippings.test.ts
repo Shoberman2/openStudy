@@ -873,3 +873,32 @@ describe("Kindle and R import: review round 19 (spec 25)", () => {
     expect(readRScript(["x <- 'a  ", "b'"].join("\n")).pages[0].text).toBe("x <- 'a  \nb'");
   });
 });
+
+describe("Kindle and R import: review round 20 (spec 25)", () => {
+  it("a Kindle file that holds a note and its edit (a space added inside a string) keeps both", () => {
+    const at = "- Your Note on page 8 | Location 90 | Added on Monday, 3 June 2024";
+    const book = "R for Data Science (Hadley Wickham)";
+    const first = clippingsToPages(parseKindleClippings(entry(book, at, 'Use paste0(" ", name) here.')));
+    const saved = dropDuplicates([], first).fresh;
+    const both = clippingsToPages(parseKindleClippings(entry(book, at, 'Use paste0(" ", name) here.') + entry(book, at, 'Use paste0("  ", name) here.')));
+    expect(both).toHaveLength(2);
+    expect(dropDuplicates(saved, both).fresh.map((p) => p.text)).toEqual(['Use paste0("  ", name) here.']);
+  });
+
+  it("removing a minus sign (U+2212) from a number is a new page", () => {
+    const md = (text: string) => [{ text, sourceName: "calibration.md", sourceIndex: 0 }];
+    const saved = dropDuplicates([], md("Set the calibration offset to \u22125 volts before starting the next measurement.")).fresh;
+    expect(dropDuplicates(saved, md("Set the calibration offset to 5 volts before starting the next measurement.")).fresh).toHaveLength(1);
+  });
+
+  it("a fence after a list marker and a tab closes on a tab-indented fence, and the next section is its own page", () => {
+    const qmd = ["# Setup", "", "1.\t```{r}", "\tx <- 1", "\t```", "", "## Results", "", "Record the value of x."].join("\n");
+    const pages = readRMarkdown(qmd).pages;
+    expect(pages.map((p) => p.heading)).toEqual(["Setup", "Results"]);
+    expect(pages[0].text).toBe("x <- 1");
+    expect(pages[1].text).toBe("Record the value of x.");
+    // A tab inside a kept block's code stays a tab.
+    const py = readRMarkdown(["```python", "def f():", "\treturn 1", "```"].join("\n")).pages;
+    expect(py[0].text).toBe("def f():\n\treturn 1");
+  });
+});
