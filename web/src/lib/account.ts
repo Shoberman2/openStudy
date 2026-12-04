@@ -40,7 +40,9 @@ export function needsPlus(account: AccountState | null): boolean {
  * Whether Plus is for sale now (spec 24). Free is believed at once; for sale only from a fresh answer
  * that no newer one contradicts, so nothing locks and no offer shows on an old or failed answer.
  */
-export async function plusForSaleNow(): Promise<boolean> {
+export async function plusForSaleNow(fresh = false): Promise<boolean> {
+  // `fresh`: back online, a free answer cached from a failed request is not believed.
+  if (fresh) return forSaleAnswer();
   const c = await serverConfig();
   if (!(c.accounts && c.payments)) return false;
   return forSaleAnswer();
@@ -60,8 +62,8 @@ export async function needsPlusNow(account: AccountState | null): Promise<boolea
 /**
  * Whether Plus is for sale, from the server config alone (null while it is asked); spec 24. Asked again
  * when the tab comes back into view or online, and 5 minutes after each answer, so an open screen
- * follows the switch. A "for sale" answer lasts 5 minutes, even in a tab that slept: then it is null
- * (no offer, no lock) until answered again. Offline, nothing is for sale.
+ * follows the switch. A "for sale" answer lasts 5 minutes, even in a tab that slept or whose clock was
+ * set back: then it is null (no offer, no lock) until answered again. Offline, nothing is for sale.
  */
 export function usePlusForSale(): boolean | null {
   const [forSale, setForSale] = useState<boolean | null>(null);
@@ -69,20 +71,23 @@ export function usePlusForSale(): boolean | null {
     let alive = true;
     let asked = 0;
     let next: ReturnType<typeof setTimeout> | undefined;
-    // The answer shown now, and when it came: a "for sale" older than 5 minutes is not shown.
-    let shown: { f: boolean; at: number } | null = null;
+    // The answer shown now, and when it came: a "for sale" older than 5 minutes is not shown. Its age
+    // is read on both clocks: the wall clock runs on while the computer sleeps, the monotonic one
+    // when the wall clock is set back.
+    let shown: { f: boolean; at: number; mono: number } | null = null;
     const show = (f: boolean | null) => {
-      shown = f === null ? null : { f, at: Date.now() };
+      shown = f === null ? null : { f, at: Date.now(), mono: performance.now() };
       setForSale(f);
     };
-    const ask = () => {
-      if (shown?.f && Date.now() - shown.at >= CONFIG_MAX_AGE) show(null);
+    const expired = (s: { at: number; mono: number }) => Date.now() - s.at >= CONFIG_MAX_AGE || performance.now() - s.mono >= CONFIG_MAX_AGE;
+    const ask = (fresh = false) => {
+      if (shown?.f && expired(shown)) show(null);
       const mine = ++asked;
-      void plusForSaleNow().then((f) => {
+      void plusForSaleNow(fresh).then((f) => {
         if (!alive || mine !== asked) return;
         show(f);
         clearTimeout(next);
-        next = setTimeout(ask, CONFIG_MAX_AGE);
+        next = setTimeout(() => ask(), CONFIG_MAX_AGE);
       });
     };
     const onShow = () => {
@@ -92,17 +97,18 @@ export function usePlusForSale(): boolean | null {
       asked++;
       show(false);
     };
+    const onOnline = () => ask(true);
     ask();
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("focus", onShow);
-    window.addEventListener("online", ask);
+    window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       alive = false;
       clearTimeout(next);
       document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("focus", onShow);
-      window.removeEventListener("online", ask);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
   }, []);

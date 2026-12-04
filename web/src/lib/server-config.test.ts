@@ -141,6 +141,51 @@ describe("accounts without payments (spec 24)", () => {
     expect(await account.needsPlusNow({ ...loadedFree, billing: "off" })).toBe(false);
   });
 
+  it("a stalled /api/config counts as free after a few seconds, so a free action never waits on it", async () => {
+    const { auth, account } = await fresh("2026-12-04T19:00:00Z");
+    const ctl = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(ctl.signal);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_: string, init: RequestInit) => new Promise<Response>((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("timeout"))))),
+    );
+    const loadedFree: AccountState = { billing: "on", plus: false, signedIn: false, entitlement: { active: false, status: "none" } };
+    const pending = account.needsPlusNow(loadedFree);
+    expect(timeout).toHaveBeenCalledWith(auth.CONFIG_TIMEOUT);
+    ctl.abort();
+    expect(await pending).toBe(false);
+    timeout.mockRestore();
+  });
+
+  it("back online, a free answer from a failed request is not believed", async () => {
+    const { account } = await fresh("2026-12-04T20:00:00Z");
+    const responses = [Promise.reject(new Error("offline")), answer({ billing: true, accounts: true }), answer({ billing: true, accounts: true })];
+    vi.stubGlobal("fetch", vi.fn(() => responses.shift()!));
+    expect(await account.plusForSaleNow()).toBe(false);
+    // Within 5 minutes the cached (failed, so free) answer is used...
+    expect(await account.plusForSaleNow()).toBe(false);
+    // ...unless the browser just came back online.
+    expect(await account.plusForSaleNow(true)).toBe(true);
+  });
+
+  it("the delete confirmation names Apple only for an App Store subscription that still renews", async () => {
+    const { renewsWithApple } = await import("@/engine/profile");
+    expect(renewsWithApple({ active: true, status: "active", source: "apple" })).toBe(true);
+    expect(renewsWithApple({ active: true, status: "trialing", source: "apple" })).toBe(true);
+    expect(renewsWithApple({ active: true, status: "canceled", source: "apple" })).toBe(false);
+    expect(renewsWithApple({ active: false, status: "expired", source: "apple" })).toBe(false);
+    expect(renewsWithApple({ active: true, status: "active", source: "stripe" })).toBe(false);
+  });
+
+  it("the homepage offers a trial only when the server would sell Plus", async () => {
+    const { paymentsEnabled } = await import("./server/billing");
+    vi.stubEnv("OPENSTUDY_PAYMENTS", "1");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_URL", "");
+    expect(paymentsEnabled()).toBe(false);
+    vi.unstubAllEnvs();
+  });
+
   it("the welcome email offers Plus only while it is for sale", async () => {
     const { welcomeEmail } = await import("./server/mail");
     for (const plus of [true, false]) {

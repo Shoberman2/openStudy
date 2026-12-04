@@ -125,7 +125,7 @@ struct ProfileView: View {
         .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
         } message: {
-            Text(state.entitlement.source == "apple"
+            Text(state.entitlement.renewsWithApple
                  ? "This deletes your account. Your library stays on this iPhone. Cancel your subscription in Settings > Apple ID > Subscriptions too."
                  : state.plusForSale ? "This deletes your account and cancels a web subscription. Your library stays on this iPhone."
                  : "This deletes your account. Your library stays on this iPhone.")

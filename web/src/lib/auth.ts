@@ -99,7 +99,8 @@ export function readConfig(c: { billing?: boolean; accounts?: boolean }): Server
  */
 async function askConfig(at: number): Promise<ServerConfig | null> {
   try {
-    const r = await fetch("/api/config", { cache: "no-store" });
+    // A stalled request counts as failed (free) after a few seconds, so a free action never waits on it.
+    const r = await fetch("/api/config", { cache: "no-store", signal: AbortSignal.timeout(CONFIG_TIMEOUT) });
     if (r.ok) {
       const cfg = readConfig((await r.json()) as { billing?: boolean; accounts?: boolean });
       recordPayments({ p: cfg.payments, at });
@@ -116,6 +117,8 @@ let configCheck: Promise<{ cfg: ServerConfig | null; at: number }> | null = null
 let configAt = 0;
 /** How long an answer is used before /api/config is asked again (spec 24), as on iOS. */
 export const CONFIG_MAX_AGE = 5 * 60_000;
+/** How long /api/config is waited for before the request counts as failed (spec 24). */
+export const CONFIG_TIMEOUT = 5_000;
 /**
  * Asks /api/config, again once the last answer is older than `maxAge` (pass 0 to ask now), so a tab
  * left open sees Plus go off or on sale. Only a definite answer turns accounts off; if the request
