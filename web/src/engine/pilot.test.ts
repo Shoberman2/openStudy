@@ -107,6 +107,17 @@ describe("pilot log (spec 23)", () => {
     expect(ex.events).toHaveLength(1);
   });
 
+  it("downloads the run that holds the log even when its last event predates the other run's start", () => {
+    const base = emptyLibrary();
+    const a = appendPilotEvent(startPilot(base, at("2026-12-04T15:00:00.000Z"), "runA"), "drill_started", { items: 1 }, at("2026-12-04T15:00:30.000Z"), "e1");
+    const b = startPilot(base, at("2026-12-04T15:01:00.000Z"), "runB");
+    let stored = applyDelta(base, diffLibrary(base, a)!);
+    stored = applyDelta(stored, diffLibrary(base, b)!);
+    const ex = exportPilotRun(stopPilot(stored, at("2026-12-04T15:02:00.000Z")), at("2026-12-04T15:03:00.000Z"))!;
+    expect(ex.run).toBe("runA");
+    expect(ex.events).toHaveLength(1);
+  });
+
   it("a drill keeps the run it began in", () => {
     const lib = enrolled();
     expect(appendPilotEvent(lib, "drill_finished", {}, T0, "e1", "otherRun")).toBe(lib);
@@ -133,7 +144,11 @@ describe("pilot log (spec 23)", () => {
     expect(Object.keys(marked.webStudy!.pilot!)).toContain("run1:run_truncated");
     const monthLater = at("2027-01-10T12:00:00.000Z");
     expect(Object.values(appendPilotEvent(marked, "drill_started", {}, monthLater, "d").webStudy!.pilot!).some((e) => e.name === "drill_started" && e.t === monthLater.toISOString())).toBe(false);
-    // Even with no event after the overflow, pruning the old events first records the truncation.
+    // Even with no event after the overflow, pruning the old events first records the truncation,
+    // and the first event after that is not recorded either.
+    const afterExpiry = appendPilotEvent(stored, "drill_started", {}, monthLater, "late");
+    expect(afterExpiry.webStudy!.pilot!.late).toBeUndefined();
+    expect(exportPilotRun(afterExpiry, monthLater)!.events).toEqual([]);
     const pruned = prunePilot(stored, monthLater);
     expect(Object.keys(pruned.webStudy!.pilot!)).toEqual(["run1:run_truncated"]);
     expect(appendPilotEvent(pruned, "drill_started", {}, monthLater, "e")).toBe(pruned);
@@ -187,12 +202,13 @@ describe("pilot log (spec 23)", () => {
         choices: { a: { d: "star", at: "t" }, b: { d: "maybe", at: "t" } },
         later: { p1: { at: "t" }, p2: {} },
         activity: { "2026-12-04|s1": 2, "2026-12-03|s2": -1, "2026-12-02|s3": "x", "not a date": 3 },
-        pilotRuns: { r: { startedAt: "t" }, s: { endedAt: "t" } },
+        pilotRuns: { r: { startedAt: "2026-12-04T15:00:00.000Z" }, s: { endedAt: "t" }, u: { startedAt: "2026-12-04 (private)" } },
         pilot: {
           e: { run: "r", seq: 1, t: "2026-12-04T15:00:00.000Z", day: "2026-12-04", name: "drill_started", props: { items: 2, answer: "the whole answer", file: "notes.pdf", files: "PrivateClass.pdf" } },
           f: { run: "r" },
           g: { run: "r", seq: 2, t: "2026-12-04T15:00:00.000Z", day: "2026-12-04", name: "my_answer" },
           h: { run: "r", seq: 3, t: "not a time", day: "2026-12-04", name: "drill_started" },
+          i: { run: "r", seq: 4, t: "2026-12-04 (private text)", day: "2026-12-04", name: "drill_started" },
         },
       },
     };

@@ -40,6 +40,9 @@ export const PILOT_EVENTS = new Set([
 ]);
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** A time as the app writes it (`toISOString`), nothing more. */
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+export const isIsoTime = (t: unknown): t is string => typeof t === "string" && ISO.test(t) && !Number.isNaN(Date.parse(t));
 const HEX = /^[0-9a-f]{16}$/;
 type Field = "n" | "b" | "id" | "ids" | string[];
 const counts = (names: string) => Object.fromEntries(names.split(" ").map((k) => [k, "n" as Field]));
@@ -93,7 +96,7 @@ export function cleanProps(props: Record<string, unknown>): PilotEvent["props"] 
 /** A stored event in the expected shape, with only known names and safe values; otherwise null. */
 export function cleanEvent(v: Record<string, unknown>): PilotEvent | null {
   if (typeof v.run !== "string" || typeof v.seq !== "number" || typeof v.t !== "string" || typeof v.day !== "string" || typeof v.name !== "string") return null;
-  if (!PILOT_EVENTS.has(v.name) || !ID.test(v.run) || !/^\d{4}-\d{2}-\d{2}$/.test(v.day) || Number.isNaN(Date.parse(v.t)) || !Number.isFinite(v.seq)) return null;
+  if (!PILOT_EVENTS.has(v.name) || !ID.test(v.run) || !/^\d{4}-\d{2}-\d{2}$/.test(v.day) || !isIsoTime(v.t) || !Number.isFinite(v.seq)) return null;
   const props = v.props && typeof v.props === "object" && !Array.isArray(v.props) ? cleanProps(v.props as Record<string, unknown>) : undefined;
   return { run: v.run, seq: v.seq, t: v.t, day: v.day, name: v.name, ...(props ? { props } : {}) };
 }
@@ -122,10 +125,13 @@ export function latestRun(lib: Library): { id: string; run: PilotRun } | null {
   if (open) return open;
   const lastAt = new Map<string, string>();
   for (const e of Object.values(web(lib).pilot ?? {})) if (!MARKERS.has(e.name) && e.t > (lastAt.get(e.run) ?? "")) lastAt.set(e.run, e.t);
+  // A run with events beats an empty one; then the latest event (or start) wins.
   const runs = Object.entries(web(lib).pilotRuns ?? {}).sort((a, b) => {
+    const ea = lastAt.has(a[0]) ? 1 : 0;
+    const eb = lastAt.has(b[0]) ? 1 : 0;
     const ta = lastAt.get(a[0]) ?? a[1].startedAt;
     const tb = lastAt.get(b[0]) ?? b[1].startedAt;
-    return tb.localeCompare(ta) || b[0].localeCompare(a[0]);
+    return eb - ea || tb.localeCompare(ta) || b[0].localeCompare(a[0]);
   });
   return runs.length ? { id: runs[0][0], run: runs[0][1] } : null;
 }
@@ -205,6 +211,8 @@ export function appendPilotEvent(
   if (onlyRun !== undefined && open.id !== onlyRun) return lib;
   if (web(lib).pilot?.[eventId] || has(lib, open.id, TRUNCATED)) return lib;
   const pruned = prunePilot(lib, now);
+  // Pruning may have just recorded the run's truncation (its overflow aged out): stop here too.
+  if (has(pruned, open.id, TRUNCATED)) return pruned;
   const kept = web(pruned).pilot ?? {};
   let count = 0;
   let seq = 0;

@@ -79,7 +79,8 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         eligible,
         sampleCards,
         resetId: lib.webStudy?.resetId,
-        run: openRun(lib)?.id ?? "",
+        // Set from the stored library when the start is recorded below (the passed copy can be older).
+        run: "",
         firstProduction: false,
         qualifying: 0,
         answered: 0,
@@ -87,8 +88,9 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       track.current = t;
       const n = { new: 0, due: 0, early: 0 };
       for (const v of eligible.values()) n[v]++;
-      update((l) =>
-        appendPilotEvent(
+      update((l) => {
+        t.run = openRun(l)?.id ?? "";
+        return appendPilotEvent(
           l,
           "drill_started",
           {
@@ -105,8 +107,8 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
           now,
           `${t.id}:start`,
           t.run,
-        ),
-      );
+        );
+      });
     },
     [update],
   );
