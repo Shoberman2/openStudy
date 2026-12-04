@@ -227,7 +227,7 @@ function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((
     if (l.webStudy?.resetId !== t.resetId) return l;
     let next = l;
     for (const card of cards) {
-      const dueAt = t.eligible.get(card) === "new" ? undefined : t.dueAt.get(card);
+      const dueAt = stillDue(next, card, t.eligible.get(card) === "new" ? undefined : t.dueAt.get(card));
       next = recordStudyAttempt(
         next,
         { card, mode: "recall", session: t.id, at: now.toISOString(), day: proofDay(now), dueAt, began: new Date(t.started).toISOString(), assisted, verdict: a.verdict },
@@ -275,6 +275,16 @@ function chosenChange(t: Track, a: AttemptInfo, now: Date): ((l: Library) => Lib
   };
 }
 
+/**
+ * The due date a drill read for a card, while it is still the card's: once another tab, a Practice Test
+ * or another drill reviewed the card, its due date moved, and an answer on the old one earns nothing (spec 26).
+ */
+export function stillDue(lib: Library, card: string, read: string | undefined): string | undefined {
+  if (read === undefined) return undefined;
+  const c = lib.cards.find((x) => x.id === card);
+  return c && c.srs.state !== "new" && c.srs.due === read ? read : undefined;
+}
+
 /** The cards a source page shows the answers of: the exercise's own, and every card from the same page. */
 export function helpedBySource(pageOf: Map<string, string>, cardIds: string[]): string[] {
   const pages = new Set(cardIds.map((id) => pageOf.get(id)).filter((p): p is string => !!p));
@@ -286,17 +296,23 @@ export function helpedBySource(pageOf: Map<string, string>, cardIds: string[]): 
  * question for the answer "25%", or a number written with commas. Copying it is not recall.
  */
 function gradedFrom(text: string, answer: string): boolean {
-  // Split at dashes, slashes and brackets too: "result—25 percent" shows "25 percent".
-  const words = text.split(/[\s—–/()[\]{}"“”]+/).filter(Boolean);
-  const longest = Math.min(words.length, answer.split(/\s+/).filter(Boolean).length + 3);
-  for (let n = 1; n <= longest; n++)
-    for (let i = 0; i + n <= words.length; i++) {
-      const span = words
-        .slice(i, i + n)
-        .join(" ")
-        .replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
-      if (span && checkTyped(span, answer) === "correct") return true;
-    }
+  // Split at dashes, slashes and brackets ("result—25 percent" shows "25 percent"), and once more at
+  // anything that is not part of a word or a number ("result-25 percent", "result:25 percent"), while
+  // the first split keeps a minus sign ("-25 percent").
+  const splits = [/[\s—–/()[\]{}"“”]+/, /[^\p{L}\p{N}%$€£¥.,'’]+/u];
+  const want = answer.split(/\s+/).filter(Boolean).length + 3;
+  for (const split of splits) {
+    const words = text.split(split).filter(Boolean);
+    const longest = Math.min(words.length, want);
+    for (let n = 1; n <= longest; n++)
+      for (let i = 0; i + n <= words.length; i++) {
+        const span = words
+          .slice(i, i + n)
+          .join(" ")
+          .replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
+        if (span && checkTyped(span, answer) === "correct") return true;
+      }
+  }
   return false;
 }
 

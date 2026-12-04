@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { answerShown, helpedBySource } from "../lib/drill-log";
+import { answerShown, helpedBySource, stillDue } from "../lib/drill-log";
+import { emptyLibrary } from "./library";
 import { buildPractice } from "./session";
 import { newSrs } from "./srs";
 import type { Card } from "./types";
@@ -49,6 +50,23 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("The label reads result—25 percent. What percentage is printed?", "25%")).toBe(true);
     expect(q("Speed/25 percent of the limit. What share?", "25%")).toBe(true);
     expect(q("The label reads result—30 percent. What percentage is off?", "25%")).toBe(false);
+    // A plain hyphen, a colon or an equals sign (review round 4); a minus sign still counts as part of the number.
+    expect(q("The label reads result-25 percent. What percentage is printed?", "25%")).toBe(true);
+    expect(q("The label reads result:25 percent. What percentage is printed?", "25%")).toBe(true);
+    expect(q("The label reads share=25 percent. What percentage is printed?", "25%")).toBe(true);
+    expect(q("The change was -25 percent. What was the change?", "-25%")).toBe(true);
+    expect(q("The label reads result-30 percent. What percentage is off?", "25%")).toBe(false);
+  });
+
+  it("an answer counts toward proof only on the due date the drill read, while it is still the card's (review round 4)", () => {
+    const lib = emptyLibrary();
+    const card = { id: "c", srs: { ...newSrs(), state: "review" as const, due: "2026-03-08T05:00:00.000Z" } } as Card;
+    const withCard = (due: string) => ({ ...lib, cards: [{ ...card, srs: { ...card.srs, due } }] });
+    expect(stillDue(withCard("2026-03-08T05:00:00.000Z"), "c", "2026-03-08T05:00:00.000Z")).toBe("2026-03-08T05:00:00.000Z");
+    // A Practice Test or another tab reviewed it since: its due date moved on.
+    expect(stillDue(withCard("2026-03-20T05:00:00.000Z"), "c", "2026-03-08T05:00:00.000Z")).toBeUndefined();
+    expect(stillDue(withCard("2026-03-08T05:00:00.000Z"), "c", undefined)).toBeUndefined();
+    expect(stillDue(lib, "c", "2026-03-08T05:00:00.000Z")).toBeUndefined();
   });
 
   it("opening a source page helps every card of the drill from that page (review round 2)", () => {

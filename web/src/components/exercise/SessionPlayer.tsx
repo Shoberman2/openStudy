@@ -59,8 +59,10 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
       const { state: next, newlyGraded } = answerCurrent(state, r.verdict, r.grade);
       setResult(r);
       setPending(next);
-      if (Object.keys(newlyGraded).length) onGraded?.(newlyGraded);
+      // The attempt is logged before the grade moves the card on, so the log still sees the due date
+      // this drill read (spec 26: an answer on a due date another tab already moved earns nothing).
       onAttempt?.({ ex, verdict: r.verdict, first });
+      if (Object.keys(newlyGraded).length) onGraded?.(newlyGraded);
       if (typeof navigator !== "undefined" && "vibrate" in navigator && full) {
         try {
           navigator.vibrate(r.verdict === "wrong" ? [30, 40, 30] : 12);
@@ -155,6 +157,7 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
         onSubmit={(a) => check(a)}
         compact={!full}
         image={source?.image ? { key: source.image, pageNumber: source.pageNumber } : undefined}
+        onReveal={() => onSource?.(ex)}
       />
     </div>
   );
