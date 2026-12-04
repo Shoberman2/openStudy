@@ -212,6 +212,19 @@ describe("XP and streak days between two tabs (spec 27)", () => {
     expect(out.stats.dayXP).toEqual({ [iso(9)]: 12, [iso(10)]: 3 });
   });
 
+  it("two tabs' days either side of midnight keep the longer streak they make together", () => {
+    // The 2nd is repaired; one tab finishes on the 6th just before midnight, the other on the 7th just after.
+    const stored = studied(1, 3, 4, 5);
+    const late = diffLibrary(stored, finishPractice(stored, summary, 5, 0, new Date(2026, 9, 6, 23, 59)))!;
+    const early = diffLibrary(stored, finishPractice(stored, summary, 5, 0, new Date(2026, 9, 7, 0, 1)))!;
+    for (const order of [[late, early], [early, late]]) {
+      const out = order.reduce(applyDelta, stored);
+      expect(out.stats.longestStreak).toBe(7);
+      // Seen from the 6th (a time zone where the 7th has not come yet), the longest stays 7.
+      expect(streakOf(out, at(6)).longest).toBe(7);
+    }
+  });
+
   it("across midnight, each tab's day is kept, so a backup keeps the streak", () => {
     const stored = studied(7, 8);
     const late = diffLibrary(stored, finishPractice(stored, summary, 5, 0, new Date(2026, 9, 9, 23, 59)))!;
