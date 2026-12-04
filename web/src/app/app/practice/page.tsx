@@ -23,11 +23,14 @@ function PracticePageSession() {
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
   const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
   const built = useRef(false);
+  // The library's reset id when the drill began: after a Reset in any tab, its finish saves nothing (spec 21).
+  const began = useRef<string | undefined>(undefined);
   const drill = useDrillLog(update);
 
   useEffect(() => {
     if (!ready || built.current) return;
     built.current = true;
+    began.current = lib.webStudy?.resetId;
     // "Practice both" from a connection on Home (spec 10.8).
     const q = new URLSearchParams(window.location.search);
     const a = q.get("a");
@@ -57,6 +60,7 @@ function PracticePageSession() {
       const xp = drill.finish();
       let streak = streakOf(lib);
       update((l) => {
+        if (l.webStudy?.resetId !== began.current) return l;
         const next = finishPractice(l, s, count, xp);
         streak = streakOf(next);
         return next;

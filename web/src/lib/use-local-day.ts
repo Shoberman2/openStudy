@@ -11,25 +11,18 @@ export function untilNextCheck(t: Date): number {
 }
 
 /**
- * Now, refreshed when the local date changes (spec 27): at midnight while the page is open, within a
- * minute after the time zone changes, and when the page is shown or focused again after a sleep, so a
- * streak or a plan never shows yesterday's day.
+ * Now, refreshed at least once a minute, just after local midnight, and when the page is shown or
+ * focused again after a sleep (spec 27), so a streak, a plan or a due count never shows an old time or
+ * yesterday's day, even after a time-zone change.
  */
 export function useLocalDay(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const day = localDay(now);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(check, untilNextCheck(new Date()));
-    };
-    function check() {
+    const timer = setTimeout(() => setNow(new Date()), untilNextCheck(new Date()));
+    const check = () => {
       const t = new Date();
-      if (localDay(t) !== day) setNow(t);
-      else schedule();
-    }
-    schedule();
+      if (localDay(t) !== localDay(now) || t.getTime() - now.getTime() >= 60_000) setNow(t);
+    };
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
     return () => {

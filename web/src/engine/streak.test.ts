@@ -76,6 +76,23 @@ describe("kind streak (spec 27)", () => {
     expect(profileStats(lib, at(19)).longestStreak).toBe(16);
   });
 
+  it("XP gains are kept for 30 dates; an older one a stale tab still holds is not counted again", () => {
+    const summary = { total: 1, correctFirst: 1, applyCorrect: 0, mistakes: 0, accuracy: 1, seconds: 30, maxCombo: 1 };
+    const old = finishPractice(emptyLibrary(), summary, 1, 2, new Date(2026, 8, 1, 12));
+    const now = finishPractice(old, summary, 1, 3, at(10));
+    expect(now.stats.recentXP?.map((g) => g.day)).toEqual([iso(10)]);
+    // A tab still on the September library finishes a drill today: only its new gain is added.
+    const stale = diffLibrary(old, finishPractice(old, summary, 1, 1, at(10)))!;
+    expect(applyDelta(now, stale).stats.xp).toBe(6);
+  });
+
+  it("a backup merged in keeps the longest streak the merged days make", () => {
+    const merged = mergeLibrary(studied(1, 2), normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(studied(3, 4))))));
+    expect(merged.stats.longestStreak).toBe(4);
+    // Seen from the 3rd (a time zone where the 4th has not come yet), the longest stays 4.
+    expect(streakOf(merged, at(3))).toMatchObject({ longest: 4 });
+  });
+
   it("a day added later that moves a free repair never lowers the longest streak", () => {
     const lib = studied(1, 5, 7, 8, 9, 10);
     expect(streakOf(lib, at(10))).toMatchObject({ current: 6, longest: 6 });
@@ -174,6 +191,19 @@ describe("XP and streak days between two tabs (spec 27)", () => {
       expect(backup.stats.recentXP).toBeUndefined();
       expect(mergeLibrary(emptyLibrary(), backup).stats.xp).toBe(15);
     }
+    // A later change that overtakes one whose write failed carries both gains; the failed one, written
+    // after it, counts nothing again.
+    const a1 = finishPractice(stored, summary, 5, 2, at(10));
+    const failed = diffLibrary(stored, a1)!;
+    const later = diffLibrary(a1, finishPractice(a1, summary, 5, 3, at(10)))!;
+    const overtaken = applyDelta(applyDelta(stored, later), failed);
+    expect(overtaken.stats.xp).toBe(15);
+    expect(overtaken.stats.dayXP[iso(10)]).toBe(5);
+    // With another tab's 4 XP stored first, everything adds up once.
+    const other = applyDelta(stored, diffLibrary(stored, finishPractice(stored, summary, 5, 4, at(10)))!);
+    const mixed = applyDelta(applyDelta(other, later), failed);
+    expect(mixed.stats.xp).toBe(19);
+    expect(mixed.stats.dayXP[iso(10)]).toBe(9);
     // Either side of midnight, the total and both days add up too.
     const late = diffLibrary(stored, finishPractice(stored, summary, 5, 2, new Date(2026, 9, 9, 23, 59)))!;
     const early = diffLibrary(stored, finishPractice(stored, summary, 5, 3, new Date(2026, 9, 10, 0, 1)))!;
