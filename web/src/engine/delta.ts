@@ -8,11 +8,23 @@ type Rec = { id: string };
  * `add`: records that are new. `change`: the fields an edit changed, by record id, applied only while
  * the record still exists (an edit made on a stale copy never brings back a record another tab
  * deleted), and only those fields, so it never puts back another writer's older value of a field it
- * did not touch (a page another tab filed stays filed when this tab renames it). `unset`: fields the
+ * did not touch (a page another tab filed stays filed when this tab renames it); `patch` marks this
+ * form. `unset`: fields the
  * edit cleared, by record id. `order`: the full order, when it is not "stored order, then new records
  * at the end". Entries written before field-level edits carry whole records in `change`, and still apply.
  */
-export type CollDelta<T extends Rec> = { add: T[]; change: (Partial<T> & Rec)[]; remove: string[]; unset?: Record<string, string[]>; order?: string[] };
+export type CollDelta<T extends Rec> = {
+  add: T[];
+  change: (Partial<T> & Rec)[];
+  remove: string[];
+  /** `change` holds only changed fields. Without it (entries written before), each is a whole record. */
+  patch?: true;
+  unset?: Record<string, string[]>;
+  order?: string[];
+};
+
+/** A record's own entry in a map keyed by record id ("constructor" is an id like any other). */
+const own = <V>(m: Record<string, V> | undefined, id: string): V | undefined => (m && Object.prototype.hasOwnProperty.call(m, id) ? m[id] : undefined);
 export type LibraryDelta = {
   profile?: Library["profile"];
   stats?: Library["stats"];
@@ -67,7 +79,14 @@ function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined
   const firstNew = next.findIndex((x) => !before.has(x.id));
   const insertedAhead = firstNew >= 0 && next.slice(firstNew).some((x) => before.has(x.id));
   if (!add.length && !change.length && !remove.length && !reordered) return undefined;
-  return { add, change, remove, ...(Object.keys(unset).length ? { unset } : {}), ...(reordered || insertedAhead ? { order: next.map((x) => x.id) } : {}) };
+  return {
+    add,
+    change,
+    remove,
+    ...(change.length ? { patch: true as const } : {}),
+    ...(Object.keys(unset).length ? { unset } : {}),
+    ...(reordered || insertedAhead ? { order: next.map((x) => x.id) } : {}),
+  };
 }
 
 /** The fields that differ between two versions of a record: values set, and fields cleared. */
@@ -100,7 +119,7 @@ function applyEdit<T extends Rec>(x: T, edit: Partial<T> & Rec, unset: string[] 
 function applyColl<T extends Rec>(list: T[], d: CollDelta<T> & { upsert?: T[] }): T[] {
   const gone = new Set(d.remove ?? []);
   const edits = new Map((d.change ?? []).map((x) => [x.id, x]));
-  const unset = d.unset ?? {};
+  const unset = d.unset;
   // `upsert` is the first journal format (add or replace), still readable if one was left behind.
   const adds = new Map([...(d.add ?? []), ...(d.upsert ?? [])].map((x) => [x.id, x]));
   const out: T[] = [];
@@ -109,7 +128,8 @@ function applyColl<T extends Rec>(list: T[], d: CollDelta<T> & { upsert?: T[] })
     // A record added twice (the same change applied again) keeps one copy, the newer one.
     const added = adds.get(x.id);
     const edit = edits.get(x.id);
-    out.push(added ?? (edit || unset[x.id] ? applyEdit(x, edit ?? ({ id: x.id } as Partial<T> & Rec), unset[x.id]) : x));
+    // An edit replaces only its fields; an entry from before field-level edits replaces the whole record.
+    out.push(added ?? (edit ? (d.patch ? applyEdit(x, edit, own(unset, x.id)) : (edit as T)) : x));
     adds.delete(x.id);
   }
   out.push(...adds.values());
@@ -152,7 +172,7 @@ function diffMap<V>(prev?: Record<string, V>, next?: Record<string, V>): { upser
   const b = next ?? {};
   const upsert: Record<string, V> = {};
   for (const [k, v] of Object.entries(b)) if (a[k] !== v) upsert[k] = v;
-  const remove = Object.keys(a).filter((k) => !(k in b));
+  const remove = Object.keys(a).filter((k) => !Object.prototype.hasOwnProperty.call(b, k));
   if (!Object.keys(upsert).length && !remove.length) return undefined;
   return { upsert, remove };
 }
@@ -251,9 +271,10 @@ export function restrictDelta(d: LibraryDelta, t: Touched): LibraryDelta | null 
       add: [...(c.add ?? []), ...(c.upsert ?? [])].filter(keep),
       change: (c.change ?? []).filter(keep),
       remove: (c.remove ?? []).filter((id) => t.ids[k].has(id)),
+      ...(c.patch ? { patch: true as const } : {}),
       ...(Object.keys(unset).length ? { unset } : {}),
     };
-    if (r.add.length || r.change.length || r.remove.length || r.unset) (out as Record<CollKey, CollDelta<Rec>>)[k] = r;
+    if (r.add.length || r.change.length || r.remove.length) (out as Record<CollKey, CollDelta<Rec>>)[k] = r;
   }
   if (d.imports) {
     const im = restrictMap(d.imports, (h) => t.imports.has(h));

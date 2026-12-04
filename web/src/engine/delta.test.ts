@@ -59,10 +59,26 @@ describe("diffLibrary / applyDelta (spec 21)", () => {
     expect("suggestedAuthor" in out).toBe(false);
   });
 
-  it("still applies a whole record left in the journal before edits were field-level", () => {
-    const base = withPages(emptyLibrary(), page("p1"));
-    const old = { pages: { add: [], change: [{ ...base.pages[0], heading: "Whole" }], remove: [] } };
-    expect(applyDelta(base, old).pages[0]).toMatchObject({ id: "p1", heading: "Whole", text: base.pages[0].text });
+  it("still applies a whole record left in the journal before edits were field-level, as a whole record", () => {
+    const base = withPages(emptyLibrary(), page("p1", undefined, { heading: "Old", suggestedAuthor: "Ann Lee" }));
+    const { suggestedAuthor: _gone, ...rest } = base.pages[0];
+    void _gone;
+    const old = { pages: { add: [], change: [{ ...rest, heading: "Whole" }], remove: [] } };
+    const out = applyDelta(base, old).pages[0];
+    expect(out).toMatchObject({ id: "p1", heading: "Whole", text: base.pages[0].text });
+    expect("suggestedAuthor" in out).toBe(false);
+  });
+
+  it("a record whose id is a built-in name ('constructor') is a record like any other", () => {
+    const a = withPages(emptyLibrary(), page("constructor"), page("p2"));
+    const b = { ...a, pages: [a.pages[0], { ...a.pages[1], heading: "Edited" }] };
+    const out = applyDelta(a, diffLibrary(a, b)!);
+    expect(out.pages.map((p) => [p.id, p.heading])).toEqual([
+      ["constructor", undefined],
+      ["p2", "Edited"],
+    ]);
+    const c = { ...a, pages: [{ ...a.pages[0], heading: "Mine" }, a.pages[1]] };
+    expect(applyDelta(a, diffLibrary(a, c)!).pages[0].heading).toBe("Mine");
   });
 
   it("appends new events and keeps another writer's events after a restore re-sorts them", () => {

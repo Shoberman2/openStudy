@@ -279,6 +279,9 @@ describe("filing against what is stored (spec 23)", () => {
     expect(r.count).toBe(1);
     expect(r.lib.pages[0]).toMatchObject({ projectId: "set-1", words: asked.words });
     expect(fillDefinitions(r.lib, [asked])).toEqual({ lib: r.lib, count: 0 });
+    // A definition the learner wrote meanwhile is kept.
+    const mine = libWith({ ...word, words: [{ term: "osmosis", definition: "My own words." }, word.words![1]] });
+    expect(fillDefinitions(mine, [asked])).toEqual({ lib: mine, count: 0 });
   });
 
   it("an untouched build is passed through as is", () => {
