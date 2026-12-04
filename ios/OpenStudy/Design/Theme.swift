@@ -22,6 +22,8 @@ enum Palette {
     static let blue = Color(uiColor: UIColor(hex: 0x2F5BEA))
     static let blueLip = Color(uiColor: UIColor(hex: 0x1F43B8))
     static let blueSoft = Color(uiColor: .dynamic(0xEAF0FF, 0x1B2550))
+    /// Blue text: lighter in dark mode for AA contrast, as the web's dark `.text-blue`. Fills keep `blue`.
+    static let blueText = Color(uiColor: .dynamic(0x2F5BEA, 0x8EA8FF))
     static let red = Color(uiColor: UIColor(hex: 0xE8423A))
     static let redLip = Color(uiColor: UIColor(hex: 0xB32D27))
     static let redSoft = Color(uiColor: .dynamic(0xFDECEB, 0x3A1513))
@@ -35,8 +37,6 @@ enum Palette {
     static let greenText = Color(uiColor: .dynamic(0x14874A, 0x5FD596))
     static let inkLip = Color(uiColor: .dynamic(0x000000, 0xB8B8BE))
     static let onInk = Color(uiColor: .dynamic(0xFFFFFF, 0x101012))
-    static let lockedFill = Color(uiColor: .dynamic(0xE5E4DF, 0x2A2A2E))
-    static let lockedLip = Color(uiColor: .dynamic(0xC9C8C2, 0x1E1E22))
 }
 
 extension ProjectColor {

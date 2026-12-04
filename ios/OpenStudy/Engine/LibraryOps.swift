@@ -12,24 +12,18 @@ public extension Library {
 
     func dueCount(now: Date = Date()) -> Int { cards.filter { SessionBuilder.isDue($0, now: now) }.count }
 
-    /// A theme lesson unlocks when the previous theme lesson has level >= 1. Quotes are always open.
-    func isUnlocked(_ lesson: Lesson) -> Bool {
-        if lesson.isQuotes { return true }
-        let themes = lessons(of: lesson.projectId).filter { !$0.isQuotes }
-        guard let i = themes.firstIndex(where: { $0.id == lesson.id }), i > 0 else { return true }
-        return themes[i - 1].level >= 1
-    }
-
     /// The lesson the path highlights: the one the plan picks next for this project, else the old rule.
     func currentLesson(of projectId: String, now: Date = Date()) -> Lesson? {
         if let l = PlanEngine.nextLesson(self, projectId: projectId, now: now) { return l }
         return fallbackCurrentLesson(of: projectId)
     }
 
+    /// The web's rule (spec 28, 39): the first topic not begun, else the first lesson not begun (quotes),
+    /// else the lowest level, earliest first. Every topic is open.
     func fallbackCurrentLesson(of projectId: String) -> Lesson? {
         let ls = lessons(of: projectId)
-        let themes = ls.filter { !$0.isQuotes && isUnlocked($0) }
-        return themes.last(where: { $0.level == 0 }) ?? themes.first(where: { $0.level < 5 }) ?? ls.first(where: { $0.level < 5 }) ?? ls.first
+        return ls.first(where: { $0.level == 0 && $0.kind == "theme" }) ?? ls.first(where: { $0.level == 0 })
+            ?? ls.min(by: { ($0.level, $0.order) < ($1.level, $1.order) })
     }
 
     /// Continue = the first not-done learning item in today's plan; the old rule only when today has none.

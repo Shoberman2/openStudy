@@ -148,24 +148,21 @@ struct LevelRing: View {
 struct PathNode: View {
     var color: ProjectColor
     var level: Int
-    var locked: Bool
     var isQuotes: Bool
     var isCurrent: Bool
-    var pressed: Bool = false
 
+    /// The lesson's raised button on Home's Continue card, inside its level ring.
     var body: some View {
-        let fill = locked ? Palette.lockedFill : color.fill
-        let lip = locked ? Palette.lockedLip : color.lip
-        let fg = locked ? Palette.muted : color.text
+        let fill = color.fill
+        let lip = color.lip
+        let fg = color.text
         ZStack {
-            LevelRing(level: locked ? 0 : level, diameter: 96, lineWidth: 6)
+            LevelRing(level: level, diameter: 96, lineWidth: 6)
             ZStack {
                 Circle().fill(lip).frame(width: 72, height: 72).offset(y: 6)
-                Circle().fill(fill).frame(width: 72, height: 72).offset(y: pressed ? 6 : 0)
+                Circle().fill(fill).frame(width: 72, height: 72)
                 Group {
-                    if locked {
-                        Image(systemName: "lock.fill").font(.system(size: 24, weight: .bold))
-                    } else if isQuotes {
+                    if isQuotes {
                         Image(systemName: "quote.opening").font(.system(size: 28, weight: .black))
                     } else if level >= 5 {
                         Image(systemName: "checkmark").font(.system(size: 28, weight: .black))
@@ -174,44 +171,10 @@ struct PathNode: View {
                     }
                 }
                 .foregroundStyle(fg)
-                .offset(y: pressed ? 6 : 0)
             }
             .offset(y: -3)
         }
         .frame(width: 100, height: 104)
-    }
-}
-
-struct PathNodeButtonStyle: ButtonStyle {
-    var color: ProjectColor; var level: Int; var locked: Bool; var isQuotes: Bool; var isCurrent: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        PathNode(color: color, level: level, locked: locked, isQuotes: isQuotes, isCurrent: isCurrent, pressed: configuration.isPressed)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-/// Small speech-bubble tag above the current node.
-struct StartTag: View {
-    var text = "Start"
-    var color: ProjectColor
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(text)
-                .font(Typo.rounded(15, .heavy))
-                .foregroundStyle(color == .yellow ? color.text : color.fill)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Palette.paper))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 2))
-            Triangle().fill(Palette.line).frame(width: 14, height: 8)
-                .overlay(Triangle().fill(Palette.paper).frame(width: 9, height: 5).offset(y: -1.5))
-        }
-    }
-}
-
-struct Triangle: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path(); p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.closeSubpath(); return p
     }
 }
 

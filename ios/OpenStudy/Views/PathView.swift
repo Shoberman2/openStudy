@@ -1,54 +1,113 @@
 import SwiftUI
 
-/// The vertical zigzag lesson path (spec 6.4, 7). Used on the Project screen and behind the Welcome screen.
+/// The path (spec 28, 39): each topic on a rail in path order, with a ring that fills a fifth per level
+/// and a green check once the topic is begun. The next topic shows a blue dot and "Next up". Every topic
+/// opens. Used on the Project screen and, not tappable, behind the Welcome screen.
 struct LessonPath: View {
     let library: Library
     let project: Project
     var interactive = true
     var onTap: (Lesson) -> Void = { _ in }
 
-    static let offsets: [CGFloat] = [0, 60, 90, 60, 0, -60, -90, -60]
+    static let rowHeight: CGFloat = 68
+    static let rowGap: CGFloat = 4
+    static let ring: CGFloat = 44
 
     var body: some View {
         let lessons = library.lessons(of: project.id)
-        let current = library.currentLesson(of: project.id)
-        let focused = Set(project.focusLessons ?? [])
-        VStack(spacing: 22) {
+        let next = library.currentLesson(of: project.id)
+        VStack(spacing: Self.rowGap) {
             ForEach(Array(lessons.enumerated()), id: \.element.id) { i, lesson in
-                let locked = !library.isUnlocked(lesson)
-                let isCurrent = lesson.id == current?.id
-                VStack(spacing: 2) {
-                    if isCurrent {
-                        StartTag(text: lesson.level == 0 ? "Start" : "Next", color: project.color)
-                            .padding(.bottom, -4)
-                    } else {
-                        Color.clear.frame(height: 0)
-                    }
-                    Button { onTap(lesson) } label: { EmptyView() }
-                        .buttonStyle(PathNodeButtonStyle(color: project.color, level: lesson.level, locked: locked, isQuotes: lesson.isQuotes, isCurrent: isCurrent))
-                        .disabled(!interactive)
-                        .accessibilityLabel("\(lesson.title), level \(lesson.level) of 5\(locked ? ", locked" : "")")
-                    Text(lesson.title)
-                        .font(Typo.rounded(14, .bold))
-                        .foregroundStyle(locked ? Palette.muted : Palette.ink)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .frame(width: 150)
-                        .accessibilityHidden(true)
-                    if focused.contains(lesson.id) {
-                        Text("Focus")
-                            .font(Typo.tiny)
-                            .foregroundStyle(Palette.blue)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(Palette.blueSoft))
-                            .accessibilityLabel("Focus lesson")
-                    }
+                Button { onTap(lesson) } label: {
+                    PathRow(lesson: lesson, isNext: lesson.id == next?.id)
                 }
-                .offset(x: Self.offsets[i % Self.offsets.count])
+                .buttonStyle(PathRowStyle())
+                .disabled(!interactive)
+                .background(alignment: .topLeading) {
+                    if i < lessons.count - 1 { rail(begun: lesson.level > 0) }
+                }
+                .accessibilityLabel("\(lesson.title), level \(lesson.level) of 5")
+                .accessibilityValue(lesson.id == next?.id ? "Next up" : "")
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 16)
+    }
+
+    /// From under this topic's ring to the top of the next one: green below a begun topic, grey otherwise.
+    func rail(begun: Bool) -> some View {
+        let pad = (Self.rowHeight - Self.ring) / 2
+        return Capsule()
+            .fill(begun ? Palette.green : Palette.line)
+            .frame(width: 3, height: pad + Self.rowGap + pad)
+            .offset(x: 12 + Self.ring / 2 - 1.5, y: pad + Self.ring)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// One topic on the path: its ring, its title, and "Next up", its level, or its summary under it.
+struct PathRow: View {
+    let lesson: Lesson
+    let isNext: Bool
+
+    var body: some View {
+        HStack(spacing: 16) {
+            TopicRing(level: lesson.level, isNext: isNext)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(lesson.title)
+                    .font(Typo.rounded(17, .heavy))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                if isNext {
+                    Text("Next up").font(Typo.rounded(16, .bold)).foregroundStyle(Palette.blueText)
+                } else if lesson.level > 0 {
+                    Text(lesson.level >= 5 ? "Mastered" : "Level \(lesson.level) of 5")
+                        .font(Typo.rounded(16, .bold)).monospacedDigit().foregroundStyle(Palette.muted)
+                } else if !lesson.summary.isEmpty {
+                    Text(lesson.summary).font(Typo.rounded(16)).foregroundStyle(Palette.muted).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: LessonPath.rowHeight)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A topic's ring on the path (spec 28, 39): a green arc a fifth per level on the rail's grey, a check once
+/// begun, a blue dot on the next topic.
+struct TopicRing: View {
+    let level: Int
+    let isNext: Bool
+
+    var body: some View {
+        let value = Double(min(max(level, 0), 5)) / 5
+        ZStack {
+            Circle().stroke(Palette.line, lineWidth: 5)
+            if value > 0 {
+                Circle().trim(from: 0, to: value)
+                    .stroke(Palette.green, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            if level > 0 {
+                Image(systemName: "checkmark").font(.system(size: 18, weight: .heavy)).foregroundStyle(Palette.green)
+            } else if isNext {
+                Circle().fill(Palette.blue).frame(width: 14, height: 14)
+            }
+        }
+        .padding(2.5)
+        .frame(width: LessonPath.ring, height: LessonPath.ring)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A quiet fill while a path row is pressed.
+struct PathRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(configuration.isPressed ? Palette.shelf : .clear))
     }
 }
 
@@ -60,7 +119,6 @@ struct LessonSheet: View {
     var body: some View {
         let lib = store.library
         if let lesson = lib.lessons.first(where: { $0.id == lessonId }), let project = lib.project(lesson.projectId) {
-            let locked = !lib.isUnlocked(lesson)
             let count = lib.cards(of: lesson.id).count
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
@@ -82,17 +140,11 @@ struct LessonSheet: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if locked {
-                    Text("Finish the lesson before this one to open it.")
-                        .font(Typo.small).foregroundStyle(Palette.muted)
-                    Button("Locked") {}.buttonStyle(.chunky).disabled(true)
-                } else {
-                    Button(lesson.level == 0 ? "Start" : lesson.level >= 5 ? "Practice again" : "Start level \(lesson.level + 1)") {
-                        dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.start(lesson: lesson) }
-                    }
-                    .buttonStyle(.chunky(.custom(fill: project.color.fill, lip: project.color.lip, text: project.color.text)))
+                Button(lesson.level == 0 ? "Start" : lesson.level >= 5 ? "Practice again" : "Start level \(lesson.level + 1)") {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.start(lesson: lesson) }
                 }
+                .buttonStyle(.chunky(.custom(fill: project.color.fill, lip: project.color.lip, text: project.color.text)))
             }
             .padding(24)
             .presentationDetents([.medium, .large])
