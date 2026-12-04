@@ -27,7 +27,7 @@ export type Stats = {
   lastActiveDay?: string;
   freezes: number;
   dayXP: Record<string, number>;
-  /** The latest XP gains, oldest first (spec 27): two tabs' XP adds up, and a change applied twice counts once. */
+  /** XP gains of the last 30 local dates (spec 27): two tabs' XP adds up, and a change applied twice counts once. */
   recentXP?: XPGain[];
 };
 

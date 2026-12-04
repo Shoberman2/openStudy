@@ -29,14 +29,17 @@ function TestPageSession() {
   const [result, setResult] = useState<TestResult | null>(null);
   const [review, setReview] = useState<Exercise[] | null>(null);
   const built = useRef(false);
+  // The library's reset id when the test began: after a Reset in any tab, its results save nothing (spec 21).
+  const began = useRef<string | undefined>(undefined);
   const project = lib.projects.find((p) => p.id === projectId);
 
   useEffect(() => {
     if (!ready || built.current || !project) return;
     built.current = true;
+    began.current = lib.webStudy?.resetId;
     const lessons = lib.lessons.filter((l) => l.projectId === project.id);
     setExercises(buildPracticeTest(lessons, lib.cards.filter((c) => c.projectId === project.id), Math.random, 20, { projectType: project.type }));
-  }, [ready, project, lib.lessons, lib.cards]);
+  }, [ready, project, lib.lessons, lib.cards, lib.webStudy?.resetId]);
 
   const onDone = useCallback(
     (answers: TestAnswer[]) => {
@@ -52,6 +55,7 @@ function TestPageSession() {
         for (const id of a.ex.cardIds) seen.add(id);
       }
       update((l) => {
+        if (l.webStudy?.resetId !== began.current) return l;
         let next = applyGrades(l, grades);
         next = recordStreakDay({ ...next, stats: addXP(next.stats, xp) });
         return logEvent(next, "test_done", { projectId, accuracy: Math.round(r.accuracy * 100) / 100, weakLessons: r.weakLessons.join(","), questions: r.total });
@@ -77,6 +81,7 @@ function TestPageSession() {
       let streak = streakOf(lib);
       let celebration: Celebration | null = null;
       update((l) => {
+        if (l.webStudy?.resetId !== began.current) return l;
         const next = finishPractice(l, s, review?.length ?? 0, xp);
         streak = streakOf(next);
         const out = withCelebration(l, next, { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids });

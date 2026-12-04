@@ -1,5 +1,6 @@
 // XP bookkeeping and daily goal (spec 5.5). What earns XP, and the streak shown, are in spec 27
 // (`memoryPoint` in lib/drill-log.ts, engine/streak.ts).
+import { shiftDay } from "./streak";
 import type { Stats, XPGain } from "./types";
 import { dayDiff, localDay } from "./util";
 
@@ -30,8 +31,24 @@ export function touchStreak(stats: Stats, today: string): Stats {
   };
 }
 
-/** How many XP gains `stats.recentXP` keeps. */
-export const RECENT_XP = 32;
+/** How many local dates of XP gains `stats.recentXP` keeps, counted back from its latest gain. */
+export const RECENT_XP_DAYS = 30;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The well-formed gains in a stored list (anything else is dropped). */
+export function xpGains(list: unknown): XPGain[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (g): g is XPGain => !!g && typeof g === "object" && typeof g.id === "string" && !!g.id && typeof g.day === "string" && DAY.test(g.day) && typeof g.xp === "number" && Number.isFinite(g.xp) && g.xp > 0,
+  );
+}
+
+/** The first local date whose gains are still kept, given the gains seen (none: every date). */
+export function keptFrom(gains: XPGain[]): string {
+  const latest = gains.reduce((m, g) => (g.day > m ? g.day : m), "");
+  return latest ? shiftDay(latest, -RECENT_XP_DAYS) : "";
+}
 
 /**
  * Adds XP earned on `now`'s day, as a gain with its own id (spec 27). The legacy streak counters still
@@ -41,8 +58,9 @@ export function addXP(stats: Stats, amount: number, now: Date = new Date(), id: 
   if (amount <= 0) return stats;
   const today = localDay(now);
   const s = { ...touchStreak(stats, today), longestStreak: stats.longestStreak };
-  const gain: XPGain = { id, day: today, xp: amount };
-  return { ...s, xp: s.xp + amount, dayXP: { ...s.dayXP, [today]: (s.dayXP[today] ?? 0) + amount }, recentXP: [...(s.recentXP ?? []), gain].slice(-RECENT_XP) };
+  const gains = [...xpGains(s.recentXP), { id, day: today, xp: amount }];
+  const from = keptFrom(gains);
+  return { ...s, xp: s.xp + amount, dayXP: { ...s.dayXP, [today]: (s.dayXP[today] ?? 0) + amount }, recentXP: gains.filter((g) => g.day >= from) };
 }
 
 function gainId(now: Date): string {

@@ -1,7 +1,7 @@
 // Record-level library changes (spec 21). The web app writes what changed on top of what is
 // stored, so a second tab (or an import finishing in the background) never overwrites another
 // writer's pages, sets, lessons or cards with a stale copy.
-import { RECENT_XP } from "./xp";
+import { keptFrom, xpGains } from "./xp";
 import { WEB_MAPS, type Card, type Exposure, type LibEvent, type Lesson, type Library, type Page, type Project, type WebImport, type WebMapKey, type XPGain } from "./types";
 
 type Rec = { id: string };
@@ -31,8 +31,6 @@ const put = <V>(m: Record<string, V>, k: string, v: V) => Object.defineProperty(
 export type LibraryDelta = {
   profile?: Library["profile"];
   stats?: Library["stats"];
-  /** XP gains this change made (spec 27), added once on top of what is stored. */
-  xpGains?: XPGain[];
   projects?: CollDelta<Project>;
   pages?: CollDelta<Page>;
   lessons?: CollDelta<Lesson>;
@@ -212,12 +210,7 @@ export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
   if (prev === next) return null;
   const d: LibraryDelta = {};
   if (!sameValue(prev.profile, next.profile)) d.profile = next.profile;
-  if (!sameValue(prev.stats, next.stats)) {
-    d.stats = next.stats;
-    const had = new Set((prev.stats.recentXP ?? []).map((g) => g.id));
-    const gains = (next.stats.recentXP ?? []).filter((g) => !had.has(g.id));
-    if (gains.length) d.xpGains = gains;
-  }
+  if (!sameValue(prev.stats, next.stats)) d.stats = next.stats;
   for (const k of COLLECTIONS) {
     const c = diffColl<Rec>(prev[k] as Rec[], next[k] as Rec[]);
     if (c) (d as Record<CollKey, CollDelta<Rec>>)[k] = c;
@@ -234,21 +227,31 @@ export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
 }
 
 /**
- * Stats as a change leaves them, on top of stats another tab may have moved since (spec 27). The XP
- * gains this change made and the stored stats have not counted yet are added to what is stored, so
- * two tabs finishing drills at once both keep their XP, and a change applied again (after a failed
- * write) counts once. XP and each day's XP never go below what the change leaves (a backup merged in),
- * every study day is kept, and the streak fields come from whichever has the later active day.
+ * Stats as a change leaves them, on top of stats another tab may have moved since (spec 27). Every XP
+ * gain the change's stats hold that the stored stats have not counted (its own, or one of its tab's
+ * earlier changes whose write failed) is added to what is stored, once: two tabs finishing drills at
+ * once both keep their XP, and a change written again, or overtaken by a later one, never counts a gain
+ * twice. A gain older than the 30 kept dates was counted and let go. XP and each day's XP never go below
+ * what the change leaves (a backup merged in), every study day is kept, and the streak fields come from
+ * whichever has the later active day.
  */
-export function combineStats(stored: Library["stats"], next: Library["stats"], gains: XPGain[] = []): Library["stats"] {
-  const counted = new Set((stored.recentXP ?? []).map((g) => g.id));
-  const fresh = gains.filter((g) => !counted.has(g.id) && Number.isFinite(g.xp) && g.xp > 0);
+export function combineStats(stored: Library["stats"], next: Library["stats"]): Library["stats"] {
+  const counted = xpGains(stored.recentXP);
+  const carried = xpGains(next.recentXP);
+  const from = keptFrom([...counted, ...carried]);
+  const seen = new Set(counted.map((g) => g.id));
+  const fresh: XPGain[] = [];
+  for (const g of carried) {
+    if (g.day < from || seen.has(g.id)) continue;
+    seen.add(g.id);
+    fresh.push(g);
+  }
   const freshOn = (day: string) => fresh.reduce((n, g) => n + (g.day === day ? g.xp : 0), 0);
   const dayXP: Record<string, number> = {};
   for (const [d, x] of Object.entries(stored.dayXP ?? {})) if (typeof x === "number") put(dayXP, d, x + freshOn(d));
   for (const [d, x] of Object.entries(next.dayXP ?? {})) if (typeof x === "number") put(dayXP, d, Math.max(own(dayXP, d) ?? 0, x));
   const newer = (next.lastActiveDay ?? "") >= (stored.lastActiveDay ?? "") ? next : stored;
-  const recentXP = [...(stored.recentXP ?? []), ...fresh].slice(-RECENT_XP);
+  const recentXP = [...counted, ...fresh].filter((g) => g.day >= from);
   const out: Library["stats"] = {
     ...next,
     xp: Math.max(stored.xp + fresh.reduce((n, g) => n + g.xp, 0), next.xp),
@@ -259,7 +262,6 @@ export function combineStats(stored: Library["stats"], next: Library["stats"], g
     dayXP,
     recentXP,
   };
-  // The gains counted are the stored ones and this change's new ones, never a stale tab's older list.
   if (!recentXP.length) delete out.recentXP;
   return out;
 }
@@ -268,7 +270,7 @@ export function combineStats(stored: Library["stats"], next: Library["stats"], g
 export function applyDelta(lib: Library, d: LibraryDelta): Library {
   const out: Library = { ...lib };
   if (d.profile) out.profile = d.profile;
-  if (d.stats) out.stats = combineStats(lib.stats, d.stats, d.xpGains);
+  if (d.stats) out.stats = combineStats(lib.stats, d.stats);
   for (const k of COLLECTIONS) {
     const c = d[k] as CollDelta<Rec> | undefined;
     if (c) (out as unknown as Record<CollKey, Rec[]>)[k] = applyColl(lib[k] as Rec[], c);
@@ -317,10 +319,7 @@ export function touchedBy(ds: LibraryDelta[]): Touched {
 export function restrictDelta(d: LibraryDelta, t: Touched): LibraryDelta | null {
   const out: LibraryDelta = {};
   if (d.profile && t.profile) out.profile = d.profile;
-  if (d.stats && t.stats) {
-    out.stats = d.stats;
-    if (d.xpGains) out.xpGains = d.xpGains;
-  }
+  if (d.stats && t.stats) out.stats = d.stats;
   for (const k of COLLECTIONS) {
     const c = d[k] as (CollDelta<Rec> & { upsert?: Rec[] }) | undefined;
     if (!c) continue;

@@ -3,7 +3,7 @@ import type { BuildResult, QuoteDraft } from "./builder";
 import { categorize } from "./categories";
 import { defDraft, WORDS_PER_LESSON, wordEntries, wordLessonTitle } from "./classbuilder";
 import { cleanEvent, isIsoTime } from "./pilot";
-import { shiftDay, streakDays, streakOf } from "./streak";
+import { keepLongest, shiftDay, streakDays, streakOf } from "./streak";
 import { newSrs } from "./srs";
 import { normalizeForDedupe } from "./text";
 import {
@@ -214,7 +214,8 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
   const dayXP = { ...lib.stats.dayXP };
   for (const [d, x] of Object.entries(incoming.stats.dayXP ?? {})) dayXP[d] = Math.max(dayXP[d] ?? 0, x);
   const later = (a?: string, b?: string) => (!a ? b : !b ? a : a > b ? a : b);
-  return {
+  // The merged days can make a longer streak than either side had: it is kept too (spec 27).
+  return keepLongest({
     ...lib,
     profile: lib.profile.onboarded ? lib.profile : { ...incoming.profile },
     stats: {
@@ -236,7 +237,7 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
     ...(incoming.webStudy?.unbuilt && Object.keys(incoming.webStudy.unbuilt).length
       ? { webStudy: { ...(lib.webStudy ?? {}), schema: 1 as const, unbuilt: { ...(lib.webStudy?.unbuilt ?? {}), ...incoming.webStudy.unbuilt } } }
       : {}),
-  };
+  });
 }
 
 /** Export form: strips local image keys (not portable). */
