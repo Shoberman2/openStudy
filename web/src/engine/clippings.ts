@@ -30,13 +30,14 @@ const isMeta = (line: string) => KIND.test(line) && ADDED.test(line);
  */
 const ENTRY_LINE = /^-\s+[^|]*\S[^|]*\|.*\b\d{4}\b[^|]*$/;
 /**
- * Kindle's own notice in place of a highlight past the clipping limit ("<You have reached the clipping
- * limit for this item>"): a sentence in angle brackets that says a limit was reached, never markup such as
- * "<limit>" or an instruction such as "<Enter the pressure limit in kPa>".
+ * Kindle's own notice in place of a highlight past the clipping limit: a sentence in angle brackets that
+ * tells you that you have reached a limit ("<You have reached the clipping limit for this item>", "<Has
+ * alcanzado el límite de recortes ...>"). Never markup such as "<limit>", an instruction such as "<Enter the
+ * pressure limit in kPa>", or a sentence such as "<When the pressure limit is reached, close the valve>".
  */
-const KINDLE_MESSAGE = /^<\p{L}[^<>="'/]*\s[^<>="'/]*\b(?:limit|limite|límite|limiet)\b[^<>="'/]*>$/iu;
-const REACHED = /\b(?:reached|erreicht|atteint|alcanzado|llegado|raggiunto|atingi\p{L}*|alcan[çc]\p{L}*|bereikt)\b/iu;
-const isKindleMessage = (text: string) => KINDLE_MESSAGE.test(text) && REACHED.test(text);
+const KINDLE_MESSAGE =
+  /^<\s*(?:you(?: have|'ve|’ve) reached|sie haben|du hast|vous avez atteint|tu as atteint|has alcanzado|ha alcanzado|hai raggiunto|ha raggiunto|voc[eê] atingiu|voc[eê] alcan[çc]ou|u hebt|u heeft|je hebt)\s[^<>="'/]*\b(?:limit|limite|límite|limiet)\b[^<>="'/]*>$/iu;
+const isKindleMessage = (text: string) => KINDLE_MESSAGE.test(text);
 
 const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
 /** Entries in order; a file cut off before its last separator still has its entries. */

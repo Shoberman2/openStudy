@@ -93,8 +93,19 @@ const exact = spaced;
  * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15").
  */
 const SYMBOLS = /[<>=!&|+*/%^~$@[\](){}\\`]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
-/** Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends and trailing spaces aside. */
-const verbatim = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
+/**
+ * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends,
+ * trailing spaces, curly quotes and the punctuation that ends a word or sentence aside.
+ */
+const verbatim = (s: string) =>
+  s
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+$/gm, "")
+    .trim()
+    // Punctuation that ends a word or a sentence (". ", "! ", ", ") and curly quotes are prose: changing them is not a new page.
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[.,;:!?]+(?=\s|$)/g, "");
 /** Pages from an R script, R Markdown or Quarto file are code: "Demand-Supply" and "demand-supply" are two. */
 const CODE_FILE = /\.(?:r|rmd|qmd)$/i;
 /** Code exactly as written, trailing spaces too (they can sit inside a string); only line endings and blank lines at either end aside. */
@@ -114,9 +125,11 @@ const longKey = (p: DupPage) =>
   // In a code file the same instructions under two headings ("Logistic regression", "Poisson regression") are two pages.
   codeFile(p)
     ? `\u0004${(p.heading ?? "").trim()}\u0005${asWritten(p.text)}${wordCount(p.text) < 8 ? `\u0007${(p.sourceName ?? "").trim()}` : ""}`
-    : SYMBOLS.test(p.text)
+    : symbolic(p.text)
       ? `\u0003${verbatim(p.text)}`
       : normalizeLookup(p.text);
+/** Symbols that carry meaning, once the punctuation of the prose around them is set aside ("station!" has none). */
+const symbolic = (text: string) => SYMBOLS.test(verbatim(text));
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {

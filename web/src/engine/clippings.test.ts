@@ -779,3 +779,23 @@ describe("Kindle and R import: review round 15 (spec 25)", () => {
     expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(["<Enter the pressure limit in kPa>"]);
   });
 });
+
+describe("Kindle and R import: review round 16 (spec 25)", () => {
+  it("a sentence in angle brackets about a limit being reached is kept; only Kindle's notice to you is left out", () => {
+    const at = (loc: string) => `- Your Highlight on page 8 | Location ${loc} | Added on Monday, 3 June 2024 08:15:02`;
+    const file =
+      entry("Lab Manual (Ann Reader)", at("90-90"), "<When the pressure limit is reached, close the valve>") +
+      entry("Lab Manual (Ann Reader)", at("95-95"), "<You have reached the clipping limit for this item>");
+    expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(["<When the pressure limit is reached, close the valve>"]);
+  });
+
+  it("changing only sentence punctuation in a note with symbols, or with an exclamation mark, adds nothing", () => {
+    const md = (text: string) => [{ text, sourceName: "sampling.md", sourceIndex: 0 }];
+    const saved = dropDuplicates([], md("Always record the observed temperature and humidity before leaving the station!")).fresh;
+    expect(dropDuplicates(saved, md("Always record the observed temperature and humidity before leaving the station.")).fresh).toHaveLength(0);
+    const code = dropDuplicates([], md("Keep the rows where x > 0, then count them with nrow(df) before you plot.")).fresh;
+    expect(dropDuplicates(code, md("Keep the rows where x > 0; then count them with nrow(df) before you plot!")).fresh).toHaveLength(0);
+    // What the symbols say still counts.
+    expect(dropDuplicates(code, md("Keep the rows where x < 0, then count them with nrow(df) before you plot.")).fresh).toHaveLength(1);
+  });
+});
