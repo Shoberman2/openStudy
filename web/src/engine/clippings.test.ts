@@ -69,7 +69,7 @@ describe("Kindle My Clippings.txt (spec 25)", () => {
     // short line with no book.
     const note = clippingsToPages(parseKindleClippings(entry("Dune (Frank Herbert)", "- Your Note on page 8 | Location 90 | Added on Monday, 3 June 2024", "Litany!")));
     expect(dropDuplicates([...first, ...note], note).fresh).toEqual([]);
-    expect(dropDuplicates(first, [{ ...first[0], suggestedTitle: "Children of Dune" }]).fresh).toHaveLength(1);
+    expect(dropDuplicates(first, [{ ...first[0], suggestedTitle: "Children of Dune", sourceBook: undefined }]).fresh).toHaveLength(1);
     expect(dropDuplicates([{ text: "Fear is the mind-killer." }], [{ text: "Fear is the mind-killer." }]).fresh).toHaveLength(1);
   });
 
@@ -328,6 +328,37 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     expect(nowhere.map((p) => p.text)).toEqual(["I must not fear.", "Reject the null hypothesis.", "Reject the null hypothesis. Report the effect size."]);
   });
 
+  it("review round 8: the same words at two places in a book are two highlights, in one file or across imports", () => {
+    const twice = entry(DUNE, "- Your Highlight on page 12 | Location 345-348 | Added on Monday, 3 June 2024 08:15:02", "Never give up.") + entry(DUNE, "- Your Highlight on page 65 | Location 1100-1103 | Added on Monday, 3 June 2024 09:15:02", "Never give up.");
+    const both = clippingsToPages(parseKindleClippings(twice));
+    expect(both.map((p) => [p.text, p.pageNumber])).toEqual([
+      ["Never give up.", 12],
+      ["Never give up.", 65],
+    ]);
+    expect(dropDuplicates([], both).fresh).toHaveLength(2);
+    const one = commitPages(emptyLibrary(), saved(both.slice(0, 1), "a"), { hash: "1" }).lib;
+    const next = commitPages(one, saved(clippingsToPages(parseKindleClippings(twice)), "b"), { hash: "2" });
+    expect(next.lib.pages.map((p) => p.pageNumber)).toEqual([12, 65]);
+    // The same file again adds nothing; made again at the same place, it is the same highlight.
+    expect(commitPages(next.lib, saved(both, "c"), { hash: "3" }).added).toEqual([]);
+    expect(clippingsToPages(parseKindleClippings(twice + entry(DUNE, "- Your Highlight on page 12 | Location 345-348 | Added on Tuesday, 4 June 2024 08:15:02", "Never give up."))).map((p) => p.pageNumber)).toEqual([12, 65]);
+    // Notes too: the same short note at two places is two notes.
+    const note = (loc: string) => entry(DUNE, `- Your Note on page 8 | Location ${loc} | Added on Monday, 3 June 2024`, "Key point!");
+    const notes = clippingsToPages(parseKindleClippings(note("90") + note("400")));
+    expect(dropDuplicates([], notes).fresh).toHaveLength(2);
+    expect(dropDuplicates(notes, notes).fresh).toHaveLength(0);
+  });
+
+  it("review round 8: a titled note of your own keeps the 8-word rule; a Kindle note without a location is still a book page", () => {
+    const lab = (rest: string) => ({ text: `Repeat the control run. ${rest}`, suggestedTitle: "Lab Notes", sourceName: "notes.txt" });
+    const short = [{ ...lab(""), text: "Repeat the control run." }];
+    expect(dropDuplicates(short, short).fresh).toHaveLength(1);
+    expect(dropDuplicates([lab("Use the phosphate buffer.")], [lab("Use the acetate buffer.")]).fresh).toHaveLength(1);
+    const pdfNote = clippingsToPages(parseKindleClippings(entry("Field Guide (Ann Reader)", "- Your Note on page 8 | Added on Monday, 3 June 2024 08:15:02", "Check!")));
+    expect(pdfNote[0]).toMatchObject({ verbatim: false, sourceBook: "field guide\u0000ann reader" });
+    expect(dropDuplicates(pdfNote, pdfNote).fresh).toHaveLength(0);
+  });
+
   it("10,000 highlights from one book with shared wording, with or without locations, are read and checked in well under a second each", () => {
     const many = (withLoc: boolean) =>
       Array.from({ length: 10_000 }, (_, i) =>
@@ -490,6 +521,15 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(pages).toHaveLength(2);
     expect(dropDuplicates([], pages).fresh).toHaveLength(2);
     expect(dropDuplicates(pages, readRScript(script.replace(/\n/g, "\r\n")).pages).fresh).toHaveLength(0);
+  });
+
+  it("review round 8: an R file's page keeps trailing spaces inside a multiline string", () => {
+    const letter = (gap: string) => ["# Reminder ----", "# Print this reminder to the student before the deadline passes.", `msg <- r"(Dear student,${gap}`, "Your report is due on Friday.)\"", "cat(msg)"].join("\n");
+    const one = readRScript(letter(" ")).pages.map((p) => ({ ...p, sourceName: "Reminder.R" }));
+    const two = readRScript(letter("  ")).pages.map((p) => ({ ...p, sourceName: "Reminder.R" }));
+    expect(one[0].text).not.toBe(two[0].text);
+    expect(dropDuplicates(one, two).fresh).toHaveLength(1);
+    expect(dropDuplicates(one, one).fresh).toHaveLength(0);
   });
 
   it("review round 6: a folded, literal or multi-line quoted YAML title names the file", () => {

@@ -1,6 +1,6 @@
 // Kindle highlights (spec 25): "My Clippings.txt" from a Kindle's documents folder. Pure: text in,
 // page drafts out. Each highlight is an exact quote from its book; a note is the reader's own words.
-import { holdsWords } from "./dedupe";
+import { bookKey, holdsWords } from "./dedupe";
 import type { PageDraft } from "./formats";
 
 export type Clipping = {
@@ -137,7 +137,9 @@ const bucketsOf = (loc: [number, number]) => {
   return out;
 };
 /** A book's highlights by exact text, by location bucket, and (with no location, as in a PDF) by page. */
-type BookIndex = { exact: Map<string, number>; near: Map<number, number[]>; byPage: Map<number, number[]> };
+type BookIndex = { exact: Map<string, number[]>; near: Map<number, number[]>; byPage: Map<number, number[]> };
+/** Nothing says two highlights are in different places: overlapping locations, or the same page, or neither given. */
+const samePlace = (a: Clipping, b: Clipping) => (a.location && b.location ? overlaps(a.location, b.location) : a.page !== undefined && b.page !== undefined ? a.page === b.page : true);
 const addTo = (m: Map<number, number[]>, k: number, i: number) => {
   const list = m.get(k);
   if (!list) m.set(k, [i]);
@@ -171,7 +173,8 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     let idx = books.get(book);
     if (!idx) books.set(book, (idx = { exact: new Map(), near: new Map(), byPage: new Map() }));
     const page = c.page;
-    let i = idx.exact.get(t);
+    // The same words are the same highlight only in the same place ("Never give up." on two pages is two).
+    let i = (idx.exact.get(t) ?? []).find((j) => samePlace(highlights[j], c));
     if (i === undefined) {
       // Extended (one holds the other) where the locations overlap, or with no locations, on one printed
       // page. With neither, nothing says where it is, so only the exact same text is the same highlight.
@@ -186,11 +189,16 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
       i = highlights.push(c) - 1;
       squashed.push(t);
     } else if (t.length > squashed[i].length) {
-      idx.exact.delete(squashed[i]);
+      const old = squashed[i];
+      const rest = (idx.exact.get(old) ?? []).filter((j) => j !== i);
+      if (rest.length) idx.exact.set(old, rest);
+      else idx.exact.delete(old);
       highlights[i] = c;
       squashed[i] = t;
     } else continue;
-    idx.exact.set(t, i);
+    const same = idx.exact.get(t);
+    if (!same) idx.exact.set(t, [i]);
+    else if (!same.includes(i)) same.push(i);
     if (c.location) for (const b of bucketsOf(c.location)) addTo(idx.near, b, i);
     else if (page !== undefined) addTo(idx.byPage, page, i);
   }
@@ -223,6 +231,8 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     verbatim: c.type === "highlight",
     pageNumber: c.page,
     kindleLocation: c.location,
+    // Every page of a Kindle file is from a book, notes too: its identity for import duplicates (spec 25).
+    sourceBook: bookKey(c.title, c.author),
     sourceIndex: i + 1,
   }));
 }

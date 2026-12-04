@@ -21,6 +21,8 @@ export type PageDraft = {
   pageNumber?: number;
   imageHash?: string;
   kindleLocation?: [number, number];
+  /** The book its source names (spec 25): set for Kindle pages, so their notes are book pages too. */
+  sourceBook?: string;
 };
 export type FileResult = { sourceTitle?: string; pages: PageDraft[] };
 

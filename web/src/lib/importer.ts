@@ -268,6 +268,7 @@ export class Importer {
         words: d.words,
         pageNumber: d.pageNumber,
         kindleLocation: d.kindleLocation,
+        sourceBook: d.sourceBook,
         imageHash: d.imageHash,
         image: d.image ? `img:${id}` : undefined,
         createdAt: d.kind === "photo" ? photoTime : now,

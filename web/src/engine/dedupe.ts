@@ -68,13 +68,15 @@ export function isDuplicate(a: DupPage, b: DupPage): boolean {
 }
 
 const spaced = (s: string) => s.replace(/\s+/g, " ").trim();
-/** The book a page was saved from (Kindle, Apple Books): its title and author, punctuation kept ("C" and "C++" are two books); null for other pages. */
-const bookNamed = (p: DupPage) => (p.suggestedTitle?.trim() ? `${spaced(p.suggestedTitle).toLowerCase()}\u0000${spaced(p.suggestedAuthor ?? "").toLowerCase()}` : null);
+/** A book's identity: its title and author, punctuation kept ("C" and "C++" are two books). */
+export const bookKey = (title: string, author?: string) => `${spaced(title).toLowerCase()}\u0000${spaced(author ?? "").toLowerCase()}`;
 /**
- * A saved page's book is the one its source named when it was imported, so renaming the group on Sort
- * ("Dune" to "Dune excerpts") does not make the same highlights new again; a new page's is its title now.
+ * The book a page was saved from: the one its source named at import (`sourceBook`: a Kindle file's
+ * pages, and any book page saved since), so renaming the group on Sort ("Dune" to "Dune excerpts") does
+ * not make the same highlights new again; otherwise a quote's title and author (Books excerpts). A
+ * titled note of your own is not a book page: it keeps the 8-word rule (spec 10.3).
  */
-export const bookOf = (p: DupPage) => p.sourceBook || bookNamed(p);
+export const bookOf = (p: DupPage) => p.sourceBook || ((p.verbatim === true || Array.isArray(p.kindleLocation)) && p.suggestedTitle?.trim() ? bookKey(p.suggestedTitle, p.suggestedAuthor) : null);
 /** A page about to be saved, with the book its source names kept on it (spec 25). */
 export function keepSourceBook<T extends DupPage>(p: T): T {
   const book = bookOf(p);
@@ -91,11 +93,14 @@ const SYMBOLS = /[<>=!&|+*/%^~$@[\](){}\\`]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
 const verbatim = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
 /** Pages from an R script, R Markdown or Quarto file are code: "Demand-Supply" and "demand-supply" are two. */
 const CODE_FILE = /\.(?:r|rmd|qmd)$/i;
+/** Code exactly as written, trailing spaces too (they can sit inside a string); only line endings and blank lines at either end aside. */
+const asWritten = (s: string) => s.replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
 /**
  * Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning
- * or the page is from a code file; those are compared character for character.
+ * (then character for character) or the page is from a code file (then exactly as written).
  */
-const longKey = (p: DupPage) => (SYMBOLS.test(p.text) || CODE_FILE.test(p.sourceName ?? "") ? `\u0003${verbatim(p.text)}` : normalizeLookup(p.text));
+const longKey = (p: DupPage) =>
+  CODE_FILE.test(p.sourceName ?? "") ? `\u0004${asWritten(p.text)}` : SYMBOLS.test(p.text) ? `\u0003${verbatim(p.text)}` : normalizeLookup(p.text);
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {
@@ -111,7 +116,7 @@ export function holdsWords(long: string, short: string): boolean {
 }
 /** A quote from the book, or the reader's own note: the same words as both are two pages. */
 const voice = (p: DupPage) => (p.verbatim === false ? "note" : "quote");
-// Kindle highlights are compared only with highlights whose locations overlap, found by bucket.
+// Kindle highlights and notes are compared only with pages whose locations overlap, found by bucket.
 const BUCKET = 64;
 const MAX_BUCKETS = 64;
 const bucketsOf = (loc: [number, number]) => {
@@ -121,7 +126,7 @@ const bucketsOf = (loc: [number, number]) => {
   return out;
 };
 const overlaps = (a: [number, number], b: [number, number]) => a[0] <= b[1] && b[0] <= a[1];
-const located = (p: DupPage) => (p.verbatim === true && Array.isArray(p.kindleLocation) ? p.kindleLocation : undefined);
+const located = (p: DupPage) => (Array.isArray(p.kindleLocation) ? p.kindleLocation : undefined);
 
 export type Extension<T> = { id: string; page: T };
 
@@ -146,6 +151,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   const keys = new Set<string>();
   const hashed: DupPage[] = [];
   type Spot = { id?: string; t: string; loc: [number, number]; inbox: boolean };
+  // "book|voice|text": that text in that book, wherever it is; with "|-": a page of it with no location.
   const spots = new Map<string, Spot[]>();
   const place = (book: string, q: Spot) => {
     for (const b of bucketsOf(q.loc)) {
@@ -157,10 +163,13 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   };
   const remember = (p: DupPage, book: string | null, existingPage: boolean) => {
     if (wordCount(p.text) >= 8) keys.add(longKey(p));
-    if (book) keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`);
-    if (p.imageHash) hashed.push(p);
     const loc = located(p);
-    if (book && loc) place(book, { id: p.id, t: exact(p.text), loc, inbox: existingPage && !p.projectId && !!p.id });
+    if (book) {
+      keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`);
+      if (!loc) keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}\u0002-`);
+    }
+    if (p.imageHash) hashed.push(p);
+    if (book && loc) place(`${book}\u0002${voice(p)}`, { id: p.id, t: exact(p.text), loc, inbox: existingPage && !p.projectId && !!p.id && voice(p) === "quote" });
   };
   for (const e of existing) remember(e, bookOf(e), true);
   const fresh: T[] = [];
@@ -177,26 +186,31 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
       }
       continue;
     }
-    if (keys.has(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`)) {
+    const t = exact(p.text);
+    const loc = located(p);
+    const said = `${book}\u0002${voice(p)}\u0002${t}`;
+    // The same words at another location are another highlight ("Never give up." on pages 12 and 65);
+    // a page that says nothing about where it is matches the same words anywhere in the book.
+    if (keys.has(loc ? `${said}\u0002-` : said)) {
       duplicates++;
       continue;
     }
-    const loc = located(p);
     if (loc) {
-      const t = exact(p.text);
-      const near = [...new Set(bucketsOf(loc).flatMap((b) => spots.get(`${book}\u0000${b}`) ?? []))].filter((q) => overlaps(q.loc, loc));
-      if (near.some((q) => q.t.length > t.length && holdsWords(q.t, t))) {
+      const shelf = `${book}\u0002${voice(p)}`;
+      const near = [...new Set(bucketsOf(loc).flatMap((b) => spots.get(`${shelf}\u0000${b}`) ?? []))].filter((q) => overlaps(q.loc, loc));
+      // Already saved here: the same words, or (for a quote) a longer highlight holding them.
+      if (near.some((q) => q.t === t || (voice(p) === "quote" && q.t.length > t.length && holdsWords(q.t, t)))) {
         duplicates++;
         continue;
       }
-      const host = near.find((q) => q.inbox && q.t.length < t.length && holdsWords(t, q.t));
+      const host = voice(p) === "quote" ? near.find((q) => q.inbox && q.t.length < t.length && holdsWords(t, q.t)) : undefined;
       if (host) {
         extended.push({ id: host.id!, page: p });
-        keys.add(`${book}\u0002quote\u0002${t}`);
+        keys.add(said);
         if (wordCount(p.text) >= 8) keys.add(longKey(p));
         host.t = t;
         host.loc = [Math.min(host.loc[0], loc[0]), Math.max(host.loc[1], loc[1])];
-        place(book, host);
+        place(shelf, host);
         continue;
       }
     }
