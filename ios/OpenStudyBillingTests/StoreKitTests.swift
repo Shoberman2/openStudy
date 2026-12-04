@@ -52,7 +52,7 @@ final class StoreKitTests: XCTestCase {
     func testStoreServiceKeepsThePurchaseUnfinishedWhenTheServerHasNotRecordedIt() async throws {
         // No account server in tests: the purchase must stay unfinished so Transaction.updates retries it.
         let shop = StoreService()
-        let r = await shop.purchase(accountId: UUID().uuidString)
+        let r = await shop.purchase(accountId: UUID().uuidString, confirm: { true })
         XCTAssertEqual(r, .failed)
         var unfinished = 0
         for await v in Transaction.unfinished { if case .verified(let tx) = v, tx.productID == Billing.productId { unfinished += 1 } }
@@ -60,8 +60,17 @@ final class StoreKitTests: XCTestCase {
     }
 
     func testPurchaseNeedsAnAccount() async {
-        let r = await StoreService().purchase(accountId: "not-a-uuid")
+        let r = await StoreService().purchase(accountId: "not-a-uuid", confirm: { true })
         XCTAssertEqual(r, .unavailable)
+    }
+
+    /// Spec 24: the server is asked right before StoreKit; off sale, nothing is bought and no sign-in is asked.
+    func testPurchaseAndRestoreStopWhenPlusIsNotForSale() async {
+        let shop = StoreService()
+        let bought = await shop.purchase(accountId: UUID().uuidString, confirm: { false })
+        XCTAssertEqual(bought, .notForSale)
+        let restored = await shop.restore(confirm: { false })
+        XCTAssertEqual(restored, .notForSale)
     }
 
     /// Supabase Auth error bodies map to the sign-in screen's copy (spec 12.1).

@@ -5,6 +5,7 @@ import { originOf, portalUrl, stripeEnabled } from "@/lib/server/stripe";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  // Open while accounts are on, even when Plus is not for sale: a subscriber can always manage or cancel (spec 24).
   if (!billingEnabled() || !stripeEnabled()) return billingOff();
   const user = await userFromRequest(req);
   if (!user) return unauthorized();

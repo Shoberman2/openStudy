@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logEvent } from "@/engine/library";
+import { plusForSaleNow, recheckPlus } from "@/lib/account";
 import { fetchMe, startCheckout } from "@/lib/auth";
 import { useLibrary } from "@/lib/store";
 
@@ -25,9 +26,17 @@ const MESSAGES: Record<string, string> = {
 export function Paywall({ from, onClose, returnTo }: { from: string; onClose: () => void; returnTo: string }) {
   const { update } = useLibrary();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "trial" | "signin">("");
   const [msg, setMsg] = useState("");
   const logged = useRef(false);
+  // A paywall closed while it was asking the server does nothing with the answer (no sign-in, no checkout).
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (logged.current) return;
     logged.current = true;
@@ -35,31 +44,61 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
   }, [from, update]);
 
   const close = () => {
+    // Closed now, even while the screen behind is still on its way: a late answer does nothing.
+    open.current = false;
     update((l) => logEvent(l, "paywall_close", {}));
     onClose();
   };
 
   const start = async () => {
-    setBusy(true);
+    setBusy("trial");
     setMsg("");
+    // Asked first (spec 24): if Plus went off sale while this paywall was open, nobody is sent to sign
+    // in or to checkout; the screens behind it are told at once and open (Sort's held action goes on).
+    const forSale = await plusForSaleNow(true);
+    if (!open.current) return;
+    if (!forSale) {
+      setBusy("");
+      recheckPlus(false);
+      return;
+    }
     const me = await fetchMe();
+    if (!open.current) return;
     if (me.kind === "signed-out") {
       router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}&next=${encodeURIComponent(returnTo)}`)}`);
       return;
     }
     if (me.kind === "me" && me.me.entitlement.active) {
-      setBusy(false);
+      setBusy("");
       router.replace(returnTo);
       return;
     }
     const r = await startCheckout();
+    if (!open.current) return;
     if ("url" in r) {
       window.location.href = r.url;
       return;
     }
-    setBusy(false);
+    setBusy("");
+    // Refused because Plus is not for sale (any more): the screens behind this paywall are told at once (spec 24).
+    if (r.error === "off") recheckPlus(false);
     if (r.error === "signed-out") router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}`)}`);
     else setMsg(MESSAGES[r.error] ?? MESSAGES.failed);
+  };
+
+  // A subscriber signs in to get Plus back, but only while it is for sale: off sale, the screen behind
+  // opens instead, keeping Sort's held action (spec 24).
+  const signIn = async () => {
+    setBusy("signin");
+    setMsg("");
+    const forSale = await plusForSaleNow(true);
+    if (!open.current) return;
+    if (!forSale) {
+      setBusy("");
+      recheckPlus(false);
+      return;
+    }
+    router.push(`/app/signin?next=${encodeURIComponent(returnTo)}`);
   };
 
   return (
@@ -81,12 +120,12 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
       </ul>
       <p className="mt-7 text-[17px] font-bold">{PAYWALL_PRICE}</p>
       {msg && <p className="mt-3 text-[15px] font-semibold text-red">{msg}</p>}
-      <button className="btn btn-green btn-block mt-5" disabled={busy} onClick={() => void start()}>
-        {busy ? "Opening checkout..." : "Start free trial"}
+      <button className="btn btn-green btn-block mt-5" disabled={!!busy} onClick={() => void start()}>
+        {busy === "trial" ? "Opening checkout..." : "Start free trial"}
       </button>
-      <Link className="btn btn-ghost btn-block mt-1" href={`/app/signin?next=${encodeURIComponent(returnTo)}`}>
+      <button className="btn btn-ghost btn-block mt-1" disabled={!!busy} onClick={() => void signIn()}>
         I already subscribe
-      </Link>
+      </button>
       <p className="mt-4 text-center text-[13px] text-muted">
         <Link className="underline" href="/terms">
           Terms

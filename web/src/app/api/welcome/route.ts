@@ -1,5 +1,5 @@
 // After sign-up (spec 12.1): sends the welcome email once per account and records the signup.
-import { adminClient, billingEnabled, billingOff, unauthorized, userFromRequest } from "@/lib/server/billing";
+import { adminClient, billingEnabled, billingOff, paymentsEnabled, unauthorized, userFromRequest } from "@/lib/server/billing";
 import { sendMail, welcomeEmail } from "@/lib/server/mail";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
       .from("events")
       .insert({ t: new Date().toISOString(), install_id: body.installId, user_id: user.id, platform: body.platform === "ios" ? "ios" : "web", name: "signup", props: {} });
   }
-  const mail = welcomeEmail();
+  const mail = welcomeEmail(paymentsEnabled());
   const sent = user.email ? await sendMail(user.email, mail.subject, mail.html, mail.text) : false;
   return Response.json({ sent });
 }

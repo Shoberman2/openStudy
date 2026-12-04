@@ -16,6 +16,8 @@ async function userFor(sub: Stripe.Subscription): Promise<string | null> {
 
 export async function POST(req: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  // Recorded while accounts are on, even when Plus is not for sale: a renewal, cancellation or a
+  // checkout finished after the switch-off is never lost (spec 24).
   if (!billingEnabled() || !stripeEnabled() || !secret) return billingOff();
   const sig = req.headers.get("stripe-signature");
   if (!sig) return Response.json({ error: "bad_request" }, { status: 400 });
