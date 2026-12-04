@@ -396,6 +396,9 @@ public struct Library: Codable, Equatable {
         mergeList(&lessons, other.lessons)
         mergeList(&cards, other.cards)
         if other.profile.onboarded && !profile.onboarded { profile = other.profile }
+        // The longest streak each side's own days make, before they combine: a day from the other side
+        // can move a free repair and shorten a run, but never the longest (spec 27).
+        let longestBefore = max(StreakEngine.of(self).longest, StreakEngine.of(other).longest)
         stats.xp = max(stats.xp, other.stats.xp)
         stats.longestStreak = max(stats.longestStreak, other.stats.longestStreak)
         if (other.stats.lastActiveDay ?? "") > (stats.lastActiveDay ?? "") {
@@ -404,7 +407,8 @@ public struct Library: Codable, Equatable {
         }
         stats.freezes = max(stats.freezes, other.stats.freezes)
         for (k, v) in other.stats.dayXP { stats.dayXP[k] = max(stats.dayXP[k] ?? 0, v) }
-        // The longest streak the merged days make is kept, so it never goes down (spec 27).
+        // The longest streak is kept: the longest either side made, or the merged days make (spec 27).
+        stats.longestStreak = max(stats.longestStreak, longestBefore)
         StreakEngine.keepLongest(&self)
         let seen = Set(events.map { $0.t + $0.name })
         events.append(contentsOf: other.events.filter { !seen.contains($0.t + $0.name) })
@@ -437,15 +441,23 @@ public enum ISO {
 }
 
 public enum DayKey {
-    /// "YYYY-MM-DD" in the given calendar's time zone (local by default).
+    /// Day keys are always Gregorian dates (as on the web), in the given calendar's time zone, so an
+    /// iPhone set to another calendar (Buddhist, Japanese) writes the same keys.
+    static func gregorian(_ calendar: Calendar) -> Calendar {
+        guard calendar.identifier != .gregorian else { return calendar }
+        var g = Calendar(identifier: .gregorian)
+        g.timeZone = calendar.timeZone
+        return g
+    }
+    /// "YYYY-MM-DD" (Gregorian) in the given calendar's time zone (local by default).
     public static func of(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = gregorian(calendar).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
     public static func date(_ key: String, calendar: Calendar = .current) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        return gregorian(calendar).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
     /// Whole days from a to b (b - a).
     public static func days(from a: String, to b: String, calendar: Calendar = .current) -> Int? {

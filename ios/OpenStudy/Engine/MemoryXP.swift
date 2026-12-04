@@ -16,14 +16,15 @@ public enum MemoryXP {
     public static func point(_ ex: Exercise, result: CheckResult, seen: Set<String>) -> Int {
         guard !ex.isRetry, result == .correct, production.contains(ex.kind) else { return 0 }
         if ex.cardIds.contains(where: seen.contains) { return 0 }
-        // A quote's opening words are its question, not its answer, unless they are the whole quote.
-        if ex.kind == .qRecall { return TextKit.words(ex.answer).count > openingWords(ex) ? 1 : 0 }
+        // A quote's opening words are its question, not its answer, unless the grader would take them
+        // for the whole quote.
+        if ex.kind == .qRecall { return AnswerChecker.checkQuote(opening(ex), against: ex.answer) == .correct ? 0 : 1 }
         return answerShown(ex) ? 0 : 1
     }
 
     /// The words of a quote shown before it is written (its hint, without the trailing ellipsis).
-    static func openingWords(_ ex: Exercise) -> Int {
-        TextKit.words(ex.hint ?? "").filter { $0 != "\u{2026}" }.count
+    static func opening(_ ex: Exercise) -> String {
+        TextKit.words(ex.hint ?? "").filter { $0 != "\u{2026}" }.joined(separator: " ")
     }
 
     /// The answer is on screen before it is typed, so typing it is not recall (spec 26): printed in the

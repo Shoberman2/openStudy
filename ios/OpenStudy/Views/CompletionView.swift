@@ -9,36 +9,45 @@ struct CompletionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer()
-            VStack(spacing: 26) {
-                VStack(spacing: 6) {
-                    Text(title)
-                        .font(Typo.display).tracking(-0.6).foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    if let level = summary.level {
-                        Text("Level \(level) of 5").font(Typo.body).foregroundStyle(Palette.muted)
-                    }
+            // Centered when it fits; a long title or large text scrolls, with Continue kept in reach.
+            GeometryReader { geo in
+                ScrollView {
+                    content
+                        .padding(.horizontal, 20).padding(.vertical, 16)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    stat("Accuracy", "\(Int((summary.accuracy * 100).rounded()))%", Palette.greenText, "target")
-                    stat("Time", timeText, Palette.blue, "clock")
-                    stat("From memory", "\(summary.xp) XP", Palette.ink, "bolt.fill")
-                    stat("Streak", days(summary.streak.current), Palette.yellowLip, "flame.fill")
-                }
-                if summary.streak.current > 0 {
-                    Text(summary.streak.note)
-                        .font(Typo.body).foregroundStyle(Palette.muted)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 20)
-            Spacer()
             Button("Continue", action: onContinue)
                 .buttonStyle(.chunky)
-                .padding(.horizontal, 20).padding(.bottom, 8)
+                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
         }
         .background(Palette.paper.ignoresSafeArea())
         .onAppear { Haptics.success() }
+    }
+
+    var content: some View {
+        VStack(spacing: 26) {
+            VStack(spacing: 6) {
+                Text(title)
+                    .font(Typo.display).tracking(-0.6).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if let level = summary.level {
+                    Text("Level \(level) of 5").font(Typo.body).foregroundStyle(Palette.muted)
+                }
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                stat("Accuracy", "\(Int((summary.accuracy * 100).rounded()))%", Palette.greenText, "target")
+                stat("Time", timeText, Palette.blue, "clock")
+                stat("From memory", "\(summary.xp) XP", Palette.ink, "bolt.fill")
+                stat("Streak", days(summary.streak.current), Palette.yellowLip, "flame.fill")
+            }
+            if summary.streak.current > 0 {
+                Text(summary.streak.note)
+                    .font(Typo.body).foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     var timeText: String {

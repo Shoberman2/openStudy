@@ -109,6 +109,35 @@ final class KindStreakTests: XCTestCase {
         XCTAssertEqual(streak(lib, 10).longest, 6)
     }
 
+    func testAMergeKeepsTheLongestEitherSideMadeBeforeTheirDaysCombine() {
+        // A web backup with days only (no stored longest): its days make 6 with the free repair on the 6th.
+        var backup = Library()
+        backup.stats.dayXP = Dictionary(uniqueKeysWithValues: [1, 5, 7, 8, 9, 10].map { (iso($0), 1) })
+        // This phone studied the 3rd, which moves the free repair to the 2nd once the days combine.
+        var phone = studied([3])
+        phone.merge(backup)
+        XCTAssertEqual(streak(phone, 10).current, 4)
+        XCTAssertEqual(phone.stats.longestStreak, 6)
+        XCTAssertEqual(streak(phone, 10).longest, 6)
+    }
+
+    func testDayKeysAreGregorianDatesWhateverCalendarThePhoneUses() {
+        for id in [Calendar.Identifier.buddhist, .japanese, .islamicUmmAlQura, .hebrew] {
+            var cal = Calendar(identifier: id)
+            cal.timeZone = TimeZone(identifier: "UTC")!
+            XCTAssertEqual(DayKey.of(at(10), calendar: cal), iso(10), "\(id)")
+            XCTAssertEqual(DayKey.date(iso(10), calendar: cal).map { DayKey.of($0, calendar: utc) }, iso(10), "\(id)")
+            var lib = studied([8, 9])
+            StreakEngine.recordDay(&lib, now: at(10), calendar: cal)
+            XCTAssertEqual(Set(lib.stats.dayXP.keys), [iso(8), iso(9), iso(10)], "\(id)")
+            XCTAssertEqual(StreakEngine.of(lib, now: at(10), calendar: cal).current, 3, "\(id)")
+        }
+        // The phone's time zone still decides the day: 23:30 UTC on the 10th is the 11th in Tokyo.
+        var tokyo = Calendar(identifier: .buddhist)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        XCTAssertEqual(DayKey.of(at(10, hour: 23), calendar: tokyo), iso(11))
+    }
+
     func testProfileAndYourWeekReadTheStreakDays() {
         let lib = studied(8, 9, 10)
         let profile = ProfileInfo.stats(lib, now: at(10))
@@ -159,6 +188,12 @@ final class KindStreakTests: XCTestCase {
         quote.answer = "Be one."
         quote.hint = "Be one. \u{2026}"
         XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 0, "the opening words are the whole quote")
+        // The grader reads "Know thyself ." as two words, so the two shown words alone would grade correct.
+        quote.answer = "Know thyself ."
+        quote.hint = "Know thyself \u{2026}"
+        XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 0, "the shown words alone grade correct")
+        quote.answer = "Know thyself, then act."
+        XCTAssertEqual(MemoryXP.point(quote, result: .correct, seen: []), 1)
     }
 
     func testASessionCountsEachCardOnceAndASourcePageHelpsItsCards() {

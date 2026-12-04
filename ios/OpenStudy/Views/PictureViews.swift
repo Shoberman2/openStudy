@@ -84,6 +84,7 @@ struct ImageViewer: View {
 /// Picture exercise: the image large, a recall prompt, "Show me", then self grade.
 struct PictureExerciseView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.sourceOpened) private var sourceOpened
     let ex: Exercise
     var onRate: (Grade) -> Void
     @State private var revealed = false
@@ -94,7 +95,7 @@ struct PictureExerciseView: View {
         let img = page.flatMap { store.image(for: $0) }
         VStack(alignment: .leading, spacing: 18) {
             if let img {
-                Button { viewing = ViewedImage(image: img) } label: {
+                Button { sourceOpened?(ex.cardId); viewing = ViewedImage(image: img) } label: {
                     Image(uiImage: img).resizable().scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: 340)
                         .background(Palette.shelf)
