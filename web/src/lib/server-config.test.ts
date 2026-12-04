@@ -186,7 +186,7 @@ describe("accounts without payments (spec 24)", () => {
     expect(renewsOnWeb({ active: true, status: "comp", source: "comp" })).toBe(false);
   });
 
-  it("a Stripe Checkout page takes payment for 30 minutes, not Stripe's default 24 hours", async () => {
+  it("a Stripe Checkout page takes payment for about 30 minutes, never under Stripe's minimum, not its default 24 hours", async () => {
     vi.resetModules();
     const create = vi.fn(async (params: { expires_at?: number }) => ({ url: `https://checkout.example/s?e=${params.expires_at}` }));
     vi.doMock("stripe", () => ({
@@ -199,9 +199,10 @@ describe("accounts without payments (spec 24)", () => {
     const { checkoutUrl, CHECKOUT_LIFE_S } = await import("./server/stripe");
     const before = Math.floor(Date.now() / 1000);
     await checkoutUrl({ userId: "u1", origin: "https://openstudy.example", trial: true });
-    expect(CHECKOUT_LIFE_S).toBe(30 * 60);
+    expect(CHECKOUT_LIFE_S).toBe(31 * 60);
     const at = create.mock.calls[0][0].expires_at!;
-    expect(at - before).toBeGreaterThanOrEqual(CHECKOUT_LIFE_S);
+    // Stripe creates the session up to a second or two later; it must still be at least 30 minutes away.
+    expect(at - (before + 2)).toBeGreaterThanOrEqual(30 * 60);
     expect(at - before).toBeLessThanOrEqual(CHECKOUT_LIFE_S + 2);
     vi.doUnmock("stripe");
     vi.unstubAllEnvs();

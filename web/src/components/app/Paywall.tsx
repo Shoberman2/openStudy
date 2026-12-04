@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logEvent } from "@/engine/library";
+import { recheckPlus } from "@/lib/account";
 import { fetchMe, startCheckout } from "@/lib/auth";
 import { useLibrary } from "@/lib/store";
 
@@ -58,6 +59,8 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
       return;
     }
     setBusy(false);
+    // Refused because Plus is not for sale (any more): the screens behind this paywall ask again now (spec 24).
+    if (r.error === "off") recheckPlus();
     if (r.error === "signed-out") router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}`)}`);
     else setMsg(MESSAGES[r.error] ?? MESSAGES.failed);
   };
