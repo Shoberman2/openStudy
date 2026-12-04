@@ -71,8 +71,10 @@ function LearnPageSession() {
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
-      const xp = drill.finish();
-      update((l) => (l.webStudy?.resetId !== began.current ? l : finishLesson(l, lessonId, s, xp)));
+      // One clock read for the pilot log and the finish, so midnight cannot split them.
+      const now = new Date();
+      const xp = drill.finish(now);
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishLesson(l, lessonId, s, xp, now)));
       setDone({ xp, s });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);

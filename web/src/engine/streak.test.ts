@@ -236,6 +236,24 @@ describe("XP and streak days between two tabs (spec 27)", () => {
     expect(out.stats.dayXP).toEqual({ [iso(9)]: 12, [iso(10)]: 3 });
   });
 
+  it("a backup restored in one tab while another finishes a drill keeps the drill's XP, in either order", () => {
+    const stored = finishPractice(emptyLibrary(), summary, 5, 10, at(9));
+    // A 20 XP backup from before the drill, restored in one tab.
+    const older = finishPractice(emptyLibrary(), summary, 5, 20, at(8));
+    const backup = normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(older))));
+    const restore = diffLibrary(stored, mergeLibrary(stored, backup))!;
+    // The other tab finishes a drill for 3 XP before it hears of the restore.
+    const drill = diffLibrary(stored, finishPractice(stored, summary, 5, 3, at(10)))!;
+    for (const order of [[drill, restore], [restore, drill]]) {
+      const out = order.reduce(applyDelta, stored);
+      expect(out.stats.xp).toBe(23);
+      expect(out.stats.dayXP).toEqual({ [iso(8)]: 20, [iso(9)]: 10, [iso(10)]: 3 });
+      expect(normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(out)))).stats.xp).toBe(23);
+      // Written again, nothing counts twice.
+      expect(order.reduce(applyDelta, out).stats.xp).toBe(23);
+    }
+  });
+
   it("two tabs' days either side of midnight keep the longer streak they make together", () => {
     // The 2nd is repaired; one tab finishes on the 6th just before midnight, the other on the 7th just after.
     const stored = studied(1, 3, 4, 5);

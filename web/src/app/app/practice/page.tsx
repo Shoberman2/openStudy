@@ -57,8 +57,10 @@ function PracticePageSession() {
   const onFinish = useCallback(
     (s: SessionSummary) => {
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
-      const xp = drill.finish();
-      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, count, xp)));
+      // One clock read for the pilot log and the finish, so midnight cannot split them.
+      const now = new Date();
+      const xp = drill.finish(now);
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, count, xp, now)));
       setDone({ xp, s });
     },
     [update, exercises, drill],
