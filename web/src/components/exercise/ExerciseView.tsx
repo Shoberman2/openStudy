@@ -17,6 +17,8 @@ export type ViewProps = {
   compact?: boolean;
   /** The source page's image (spec 11.1): shown on reveal, and as the subject of picture exercises. */
   image?: { key?: string; pageNumber?: number };
+  /** Source text was shown before answering (a picture's "Show me", Explain's "Compare with the source"). */
+  onReveal?: () => void;
 };
 
 export function instructionFor(ex: Exercise): string {
@@ -370,7 +372,7 @@ function MatchPairs({ ex, result, onSubmit }: P<"match">) {
 }
 
 // ---------- Flashcard ----------
-function Flash({ ex, result, onSubmit, compact, image }: P<"flash">) {
+function Flash({ ex, result, onSubmit, compact, image, onReveal }: P<"flash">) {
   const [shown, setShown] = useState(false);
   return (
     <div className="space-y-5">
@@ -382,7 +384,7 @@ function Flash({ ex, result, onSubmit, compact, image }: P<"flash">) {
           <div className="anim-fade mt-5 border-t-2 border-line pt-4">
             <p className="text-[22px] font-black text-blue">{ex.back}</p>
             {ex.detail && <p className="serif mt-2 text-[17px] text-muted">{ex.detail}</p>}
-            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" />
+            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" onOpen={onReveal} />
           </div>
         )}
       </div>
@@ -510,7 +512,7 @@ function TermType({ ex, result, onAnswer, onSubmit, compact }: P<"term-type">) {
 }
 
 // ---------- Explain (Feynman) ----------
-function Explain({ ex, result, onSubmit, compact, image }: P<"explain">) {
+function Explain({ ex, result, onSubmit, compact, image, onReveal }: P<"explain">) {
   const [v, setV] = useState("");
   const [compare, setCompare] = useState(false);
   const n = wordCount(v);
@@ -530,7 +532,14 @@ function Explain({ ex, result, onSubmit, compact, image }: P<"explain">) {
       {!compare ? (
         <div className="flex items-center justify-between gap-3">
           <p className="text-[14px] font-bold text-muted">{n < 12 ? `${12 - n} more word${12 - n === 1 ? "" : "s"}` : "Ready to compare"}</p>
-          <button className="btn btn-sm" disabled={n < 12} onClick={() => setCompare(true)}>
+          <button
+            className="btn btn-sm"
+            disabled={n < 12}
+            onClick={() => {
+              setCompare(true);
+              onReveal?.();
+            }}
+          >
             Compare with the source
           </button>
         </div>
@@ -543,7 +552,7 @@ function Explain({ ex, result, onSubmit, compact, image }: P<"explain">) {
                 {t}
               </p>
             ))}
-            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" />
+            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" onOpen={onReveal} />
           </div>
           <p className="font-extrabold">How close were you?</p>
           <div className="grid grid-cols-3 gap-2">
@@ -566,14 +575,20 @@ function Explain({ ex, result, onSubmit, compact, image }: P<"explain">) {
 }
 
 // ---------- Picture card (spec 11.2) ----------
-function Picture({ ex, result, onSubmit, compact, image }: P<"picture">) {
+function Picture({ ex, result, onSubmit, compact, image, onReveal }: P<"picture">) {
   const [shown, setShown] = useState(false);
   return (
     <div className="space-y-5">
       <PictureFrame imageKey={image?.key} />
       <Prompt compact={compact}>{ex.prompt}</Prompt>
       {!shown ? (
-        <button className="btn btn-secondary btn-block" onClick={() => setShown(true)}>
+        <button
+          className="btn btn-secondary btn-block"
+          onClick={() => {
+            setShown(true);
+            onReveal?.();
+          }}
+        >
           <RotateCcw size={18} strokeWidth={2.5} /> Show me
         </button>
       ) : (

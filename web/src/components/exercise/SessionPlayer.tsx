@@ -31,11 +31,13 @@ type Props = {
   sourceFor?: (ex: Exercise) => Source | null;
   onGraded?: (grades: Record<string, Grade>) => void;
   onAttempt?: (a: AttemptInfo) => void;
+  /** The source page was opened for this exercise (spec 26: reading it helps every card from that page). */
+  onSource?: (ex: Exercise) => void;
   onFinish: (s: SessionSummary) => void;
   onClose?: () => void;
 };
 
-export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, onAttempt, onFinish, onClose }: Props) {
+export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, onAttempt, onSource, onFinish, onClose }: Props) {
   const [state, setState] = useState<SessionState>(() => startSession(exercises));
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
@@ -47,6 +49,11 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
   const [attempt, setAttempt] = useState(0);
   const ex = current(state);
   const full = mode === "full";
+  // A picture exercise shows its whole page, so every card of the drill from that page is helped from
+  // then on, as if the source were opened (spec 26).
+  useEffect(() => {
+    if (ex?.type === "picture") onSource?.(ex);
+  }, [ex, onSource]);
 
   const check = useCallback(
     (a?: Answer) => {
@@ -57,8 +64,10 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
       const { state: next, newlyGraded } = answerCurrent(state, r.verdict, r.grade);
       setResult(r);
       setPending(next);
-      if (Object.keys(newlyGraded).length) onGraded?.(newlyGraded);
+      // The attempt is logged before the grade moves the card on, so the log still sees the due date
+      // this drill read (spec 26: an answer on a due date another tab already moved earns nothing).
       onAttempt?.({ ex, verdict: r.verdict, first });
+      if (Object.keys(newlyGraded).length) onGraded?.(newlyGraded);
       if (typeof navigator !== "undefined" && "vibrate" in navigator && full) {
         try {
           navigator.vibrate(r.verdict === "wrong" ? [30, 40, 30] : 12);
@@ -72,6 +81,8 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
 
   const next = useCallback(() => {
     if (!pending) return;
+    // The source sheet belongs to the question just answered; it never stays open over the next one.
+    setSourceOpen(false);
     setResult(null);
     setAnswer(null);
     setAttempt((n) => n + 1);
@@ -94,6 +105,8 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
+      // While the source sheet is open, Enter is the sheet's: it never moves the drill on underneath it.
+      if (sourceOpen) return;
       if (e.key === "Enter" && !e.shiftKey) {
         if (result) {
           e.preventDefault();
@@ -106,7 +119,7 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [full, result, answer, next, check]);
+  }, [full, result, answer, next, check, sourceOpen]);
 
   // Opt-in hook for automated browser tests (localStorage "os-debug" = "1").
   useEffect(() => {
@@ -149,12 +162,16 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
         onSubmit={(a) => check(a)}
         compact={!full}
         image={source?.image ? { key: source.image, pageNumber: source.pageNumber } : undefined}
+        onReveal={() => onSource?.(ex)}
       />
     </div>
   );
 
   const footer = result ? (
-    <Feedback result={result} source={ex.type === "picture" ? null : source} onSource={() => setSourceOpen(true)} onContinue={next} full={full} />
+    <Feedback result={result} source={ex.type === "picture" ? null : source} onSource={() => {
+        setSourceOpen(true);
+        onSource?.(ex);
+      }} onSeen={() => onSource?.(ex)} onContinue={next} full={full} />
   ) : (
     <div className={full ? "bg-paper" : ""}>
       <div className={full ? "mx-auto flex w-full max-w-[640px] justify-end px-4 py-4 sm:py-6" : "px-5 pb-5 sm:px-6"}>
@@ -213,7 +230,8 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
   );
 }
 
-function Feedback({ result, source, onSource, onContinue, full }: { result: CheckResult; source: Source | null; onSource: () => void; onContinue: () => void; full: boolean }) {
+/** `onSeen`: the page image was opened full size, which shows the page like the source sheet does. */
+function Feedback({ result, source, onSource, onSeen, onContinue, full }: { result: CheckResult; source: Source | null; onSource: () => void; onSeen: () => void; onContinue: () => void; full: boolean }) {
   const ok = result.verdict !== "wrong";
   const tone = ok ? "green" : "red";
   return (
@@ -243,7 +261,7 @@ function Feedback({ result, source, onSource, onContinue, full }: { result: Chec
             ))}
           </p>
         )}
-        {source?.image && <SourceThumb imageKey={source.image} pageNumber={source.pageNumber} className="mt-3" />}
+        {source?.image && <SourceThumb imageKey={source.image} pageNumber={source.pageNumber} className="mt-3" onOpen={onSeen} />}
         <div className={`mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center ${source ? "sm:justify-between" : "sm:justify-end"}`}>
           {source && (
             <button onClick={onSource} className={`flex items-center gap-2 text-left text-[15px] font-bold ${ok ? "text-green" : "text-red"} hover:underline`}>

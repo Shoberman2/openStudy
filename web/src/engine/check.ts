@@ -66,6 +66,11 @@ const sameUnit = (a: string, b: string) => {
   return [...unitForms(b)].some((f) => fa.has(f));
 };
 
+/** How far a number is from the right one, as a share of it (0.02 is 2%). */
+export const quantityOff = (n: number, target: number) => (target === 0 ? Math.abs(n) : Math.abs(n - target) / Math.abs(target));
+/** Within 2% of the right number is right (spec 22). */
+export const QUANTITY_RIGHT = 0.02;
+
 /** Typed numbers for a quantity: within 2% is right, within 10% is close. A different unit is wrong. */
 function checkQuantity(input: string, target: { n: number; unit: string }): Verdict | null {
   const m = input.trim().match(QUANTITY);
@@ -74,8 +79,8 @@ function checkQuantity(input: string, target: { n: number; unit: string }): Verd
   if (!Number.isFinite(n)) return null;
   const unit = (m[3] ?? "").trim().toLowerCase();
   if (unit && target.unit && !sameUnit(unit, target.unit)) return "wrong";
-  const off = target.n === 0 ? Math.abs(n) : Math.abs(n - target.n) / Math.abs(target.n);
-  return off <= 0.02 ? "correct" : off <= 0.1 ? "close" : "wrong";
+  const off = quantityOff(n, target.n);
+  return off <= QUANTITY_RIGHT ? "correct" : off <= 0.1 ? "close" : "wrong";
 }
 
 export function checkTyped(input: string, accepted: string | string[]): Verdict {

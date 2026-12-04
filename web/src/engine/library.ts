@@ -19,6 +19,8 @@ import {
   type PilotEvent,
   type PilotRun,
   type ProjectColor,
+  type ProofAttempt,
+  type Exposure,
   type Unbuilt,
   type WebImport,
 } from "./types";
@@ -95,6 +97,8 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const activity = activityRaw && Object.fromEntries(Object.entries(activityRaw).filter(([k]) => /^\d{4}-\d{2}-\d{2}(\|[A-Za-z0-9_-]{1,40})?$/.test(k)));
   const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) => (isIsoTime(v.startedAt) ? { startedAt: v.startedAt } : null));
   const pilot = keep<PilotEvent>(r.pilot, cleanEvent);
+  const proofs = keep<ProofAttempt>(r.proofs, cleanProof);
+  const exposures = keep<Exposure>(r.exposures, (v) => (isIsoTime(v.at) && isLocalDay(v.day) ? { at: v.at, day: v.day } : null));
   return {
     webStudy: {
       schema: 1,
@@ -106,7 +110,43 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       ...(activity && Object.keys(activity).length ? { activity } : {}),
       ...(pilotRuns ? { pilotRuns } : {}),
       ...(pilot ? { pilot } : {}),
+      ...(proofs ? { proofs } : {}),
+      ...(exposures ? { exposures } : {}),
     },
+  };
+}
+
+/** A real calendar date written YYYY-MM-DD ("2026-04-31" is not one). */
+function isLocalDay(d: unknown): d is string {
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  // "2026-13-01" is an invalid date: checked before toISOString, which would throw on it.
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d;
+}
+
+/** A stored proof attempt (spec 26), or null when malformed. */
+function cleanProof(v: Record<string, unknown>): ProofAttempt | null {
+  const str = (x: unknown): x is string => typeof x === "string" && x.length > 0;
+  if (!str(v.card) || !str(v.session) || !isIsoTime(v.at) || !isLocalDay(v.day)) return null;
+  if (v.mode !== "recall" && v.mode !== "apply" && v.mode !== "connect") return null;
+  if (v.verdict !== "correct" && v.verdict !== "close" && v.verdict !== "wrong") return null;
+  if (typeof v.assisted !== "boolean") return null;
+  if (v.dueAt !== undefined && !isIsoTime(v.dueAt)) return null;
+  if (v.variant !== undefined && !str(v.variant)) return null;
+  if (v.began !== undefined && !isIsoTime(v.began)) return null;
+  if (v.chosen !== undefined && v.chosen !== true) return null;
+  return {
+    card: v.card,
+    mode: v.mode,
+    ...(v.variant !== undefined ? { variant: v.variant as string } : {}),
+    session: v.session,
+    at: v.at as string,
+    day: v.day,
+    ...(v.dueAt !== undefined ? { dueAt: v.dueAt as string } : {}),
+    ...(v.began !== undefined ? { began: v.began as string } : {}),
+    ...(v.chosen ? { chosen: true as const } : {}),
+    assisted: v.assisted,
+    verdict: v.verdict,
   };
 }
 
@@ -119,12 +159,13 @@ function keep<T>(
   if (!src || typeof src !== "object" || Array.isArray(src)) return undefined;
   const out: Record<string, T> = {};
   for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+    // Defined, not assigned, so an id such as "__proto__" is kept like any other.
     if (isPlain) {
-      if (isPlain(v)) out[k] = v;
+      if (isPlain(v)) Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
       continue;
     }
     const r = v && typeof v === "object" ? read(v as Record<string, unknown>) : null;
-    if (r !== null) out[k] = r;
+    if (r !== null) Object.defineProperty(out, k, { value: r, enumerable: true, writable: true, configurable: true });
   }
   return Object.keys(out).length ? out : undefined;
 }
