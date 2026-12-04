@@ -29,9 +29,14 @@ const isMeta = (line: string) => KIND.test(line) && ADDED.test(line);
  * ("- ... | ... 2024 ..."), so the entry is kept as its own page and never joined to the one before.
  */
 const ENTRY_LINE = /^-\s+[^|]*\S[^|]*\|.*\b\d{4}\b[^|]*$/;
-/** Text the Kindle writes in place of a highlight, e.g. "<You have reached the clipping limit for this item>". */
-/** Kindle's own notice in place of a highlight past the clipping limit: a sentence in angle brackets, never markup such as "<limit>". */
-const KINDLE_MESSAGE = /^<\p{L}[^<>="'/]*\s[^<>="'/]*\b(?:limit|limite|límite)\b[^<>="'/]*>$/iu;
+/**
+ * Kindle's own notice in place of a highlight past the clipping limit ("<You have reached the clipping
+ * limit for this item>"): a sentence in angle brackets that says a limit was reached, never markup such as
+ * "<limit>" or an instruction such as "<Enter the pressure limit in kPa>".
+ */
+const KINDLE_MESSAGE = /^<\p{L}[^<>="'/]*\s[^<>="'/]*\b(?:limit|limite|límite|limiet)\b[^<>="'/]*>$/iu;
+const REACHED = /\b(?:reached|erreicht|atteint|alcanzado|llegado|raggiunto|atingi\p{L}*|alcan[çc]\p{L}*|bereikt)\b/iu;
+const isKindleMessage = (text: string) => KINDLE_MESSAGE.test(text) && REACHED.test(text);
 
 const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
 /** Entries in order; a file cut off before its last separator still has its entries. */
@@ -181,7 +186,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
   // Shorter highlights that a longer one made later holds, beyond the one it replaced.
   const gone = new Set<number>();
   for (const c of clippings) {
-    if (c.type === "bookmark" || !c.text || (c.type === "highlight" && KINDLE_MESSAGE.test(c.text.trim()))) continue;
+    if (c.type === "bookmark" || !c.text || (c.type === "highlight" && isKindleMessage(c.text.trim()))) continue;
     const book = bookOf(c);
     const t = squash(c.text);
     if (c.type === "note") {

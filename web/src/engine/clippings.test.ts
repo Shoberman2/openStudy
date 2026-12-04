@@ -754,3 +754,28 @@ describe("Kindle and R import: review round 14 (spec 25)", () => {
     expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(['<limit value="100"/>', "<limit>"]);
   });
 });
+
+describe("Kindle and R import: review round 15 (spec 25)", () => {
+  it("an R script with a new section added imports only the new section, short sections too", () => {
+    const before = ["# Load data ----", 'x <- read.csv("data.csv")'].join("\n");
+    const after = [before, "", "# Inspect data ----", "head(x)"].join("\n");
+    const pagesOf = (src: string) => readRScript(src).pages.map((p, i) => ({ text: p.text, heading: p.heading, sourceName: "analysis.R", sourceIndex: i }));
+    const first = dropDuplicates([], pagesOf(before));
+    expect(first.fresh.map((p) => p.heading)).toEqual(["Load data"]);
+    const again = dropDuplicates(first.fresh, pagesOf(after));
+    expect(again.fresh.map((p) => p.heading)).toEqual(["Inspect data"]);
+    expect(again.duplicates).toBe(1);
+    // Another script with the same short setup keeps its own.
+    const other = pagesOf(before).map((p) => ({ ...p, sourceName: "model.R" }));
+    expect(dropDuplicates(first.fresh, other).fresh).toHaveLength(1);
+  });
+
+  it("a highlight that is an instruction in angle brackets is kept; Kindle's notice is not", () => {
+    const at = (loc: string) => `- Your Highlight on page 8 | Location ${loc} | Added on Monday, 3 June 2024 08:15:02`;
+    const file =
+      entry("Lab Manual (Ann Reader)", at("90-90"), "<Enter the pressure limit in kPa>") +
+      entry("Lab Manual (Ann Reader)", at("95-95"), "<You have reached the clipping limit for this item>") +
+      entry("Manual de laboratorio (Ana Lectora)", at("96-96"), "<Has alcanzado el límite de recortes para este artículo>");
+    expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(["<Enter the pressure limit in kPa>"]);
+  });
+});

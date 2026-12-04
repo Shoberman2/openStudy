@@ -99,13 +99,24 @@ const verbatim = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "
 const CODE_FILE = /\.(?:r|rmd|qmd)$/i;
 /** Code exactly as written, trailing spaces too (they can sit inside a string); only line endings and blank lines at either end aside. */
 const asWritten = (s: string) => s.replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
+const codeFile = (p: DupPage) => CODE_FILE.test(p.sourceName ?? "");
 /**
- * Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning
- * (then character for character) or the page is from a code file (then exactly as written).
+ * Pages compared by their text alone: 8 words or more, or any section of a code file. A short section
+ * ("x <- read.csv(...)") is compared only within its own file, so importing the file again adds nothing
+ * while another script with the same one-line setup keeps its own.
+ */
+const keyed = (p: DupPage) => wordCount(p.text) >= 8 || codeFile(p);
+/**
+ * The same words whatever the punctuation, unless symbols carry meaning (then character for character)
+ * or the page is from a code file (then exactly as written, with its section heading).
  */
 const longKey = (p: DupPage) =>
   // In a code file the same instructions under two headings ("Logistic regression", "Poisson regression") are two pages.
-  CODE_FILE.test(p.sourceName ?? "") ? `\u0004${(p.heading ?? "").trim()}\u0005${asWritten(p.text)}` : SYMBOLS.test(p.text) ? `\u0003${verbatim(p.text)}` : normalizeLookup(p.text);
+  codeFile(p)
+    ? `\u0004${(p.heading ?? "").trim()}\u0005${asWritten(p.text)}${wordCount(p.text) < 8 ? `\u0007${(p.sourceName ?? "").trim()}` : ""}`
+    : SYMBOLS.test(p.text)
+      ? `\u0003${verbatim(p.text)}`
+      : normalizeLookup(p.text);
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {
@@ -164,7 +175,8 @@ export type Extension<T> = { id: string; page: T };
  * reader's own note), however short: a Kindle file imported again adds only what is new, the same
  * sentence in two books is kept in each, and a note that repeats its highlight is kept. Other pages
  * of 8 words or more are duplicates of the same text from anywhere (punctuation aside, unless the text
- * has operators such as "<" or "=", which are compared too).
+ * has operators such as "<" or "=", which are compared too). A shorter section of a code file is a
+ * duplicate of the same section from the same file.
  *
  * A Kindle highlight is extended by highlighting again, longer, at an overlapping location. A new
  * highlight that a saved one from the same book holds (as whole words), at an overlapping location, is
@@ -198,7 +210,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     return `${base}\u0006${n}`;
   };
   const remember = (p: DupPage, book: string | null, existingPage: boolean, long?: string) => {
-    if (wordCount(p.text) >= 8) keys.add(long ?? nth(p, copiesSaved));
+    if (keyed(p)) keys.add(long ?? nth(p, copiesSaved));
     const loc = located(p);
     if (book) for (const k of placeKeys(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`, p)) keys.add(k);
     if (p.imageHash) hashed.push(p);
@@ -211,7 +223,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   for (const p of incoming) {
     const book = bookOf(p);
     if (!book) {
-      const long = wordCount(p.text) >= 8 ? nth(p, copiesNew) : undefined;
+      const long = keyed(p) ? nth(p, copiesNew) : undefined;
       const dup = (long !== undefined && keys.has(long)) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
       if (dup) duplicates++;
       else {
