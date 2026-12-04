@@ -253,9 +253,10 @@ function rLines(lines: string[], out: DocPara[]) {
     const line = raw.replace(/\s+$/, "");
     const inString = quote !== null;
     quote = openQuote(raw, quote);
-    // Inside a string, the line is part of its literal, kept exactly (blank lines and spaces too).
+    // Inside a string, the line is part of its literal, kept exactly (blank lines and spaces too); spaces
+    // at the end of the line that closes it are outside the string, so they go.
     if (inString && out.length) {
-      out[out.length - 1].text += `\n${raw}`;
+      out[out.length - 1].text += `\n${quote === null ? line : raw}`;
       continue;
     }
     if (!line.trim()) continue;
@@ -336,7 +337,9 @@ export function readRMarkdown(content: string): FileResult {
   for (const raw of text.split("\n")) {
     // A fence may be indented, or follow a list marker ("1. ```{r}"), as under a numbered step; "    ```"
     // inside a chunk opened at the margin is code, not its end.
-    const f = chunk ? raw.match(/^( *)(`{3,}|~{3,})/) : raw.match(/^( *(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}|~{3,})/);
+    let f = chunk ? raw.match(/^( *)(`{3,}|~{3,})/) : raw.match(/^( *(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}|~{3,})/);
+    // A backtick fence's info string has no backtick (CommonMark): "``` `r mean(x)` ```" is inline code in a line of text.
+    if (!chunk && f && f[2][0] === "`" && raw.slice(f[1].length + f[2].length).includes("`")) f = null;
     const fence = f?.[2];
     if (chunk) {
       const close = raw.trim();

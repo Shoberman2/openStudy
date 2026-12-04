@@ -86,14 +86,17 @@ export function keepSourceBook<T extends DupPage>(p: T): T {
   const book = bookOf(p);
   return book && !p.sourceBook ? { ...p, sourceBook: book } : p;
 }
-/** Word for word, punctuation and case kept: "a <- b" and "a > b", "pH" and "PH" are different notes. */
-const exact = spaced;
+/**
+ * Word for word, punctuation and case kept: "a <- b" and "a > b", "pH" and "PH" are different notes.
+ * Where symbols carry meaning, spacing inside lines is kept too (`paste0(" ", x)` and `paste0("  ", x)`).
+ */
+const exact = (s: string) => (symbolic(s) ? verbatim(s) : spaced(s));
 /**
  * Operators, brackets, minus signs and punctuation inside numbers that change what a line means ("x > 0"
- * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15"). A "!" is an operator only
- * before a name, a bracket or "=" ("!is.na(x)", "!="), never at the end of a sentence.
+ * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15", "5" and ".5"). A "!" is an
+ * operator only before a name, a bracket or "=" ("!is.na(x)", "!="), never at the end of a sentence.
  */
-const SYMBOLS = /[<>=&|+*/%^~$@[\](){}\\`]|![=\p{L}\p{N}(!]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
+const SYMBOLS = /[<>=&|+*/%^~$@[\](){}\\`]|![=\p{L}\p{N}(!]|(?<!\p{L})-|\p{N}[.,:]\p{N}|(?<![\p{L}\p{N}])[.,]\p{N}/u;
 /**
  * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); only line
  * ends and trailing spaces aside. Any other edit to such a page, punctuation included, makes a new page:

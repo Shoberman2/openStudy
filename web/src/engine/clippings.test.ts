@@ -840,3 +840,36 @@ describe("Kindle and R import: review round 18 (spec 25)", () => {
     expect(pages[0].text).toBe("Prepare the example\nx <- 1\nVerify the value printed in the console.");
   });
 });
+
+describe("Kindle and R import: review round 19 (spec 25)", () => {
+  const md = (text: string) => [{ text, sourceName: "calibration.md", sourceIndex: 0 }];
+  it("an edit from 5 to .5 is a new page", () => {
+    const saved = dropDuplicates([], md("Set the calibration offset to 5 volts before starting the next measurement.")).fresh;
+    expect(dropDuplicates(saved, md("Set the calibration offset to .5 volts before starting the next measurement.")).fresh).toHaveLength(1);
+  });
+
+  it("a space added inside a string in a Kindle note is a new page", () => {
+    const note = (text: string) => clippingsToPages(parseKindleClippings(entry("R for Data Science (Hadley Wickham)", "- Your Note on page 8 | Location 90 | Added on Monday, 3 June 2024", text)));
+    const saved = dropDuplicates([], note('Use paste0(" ", name) here.')).fresh;
+    expect(saved).toHaveLength(1);
+    expect(dropDuplicates(saved, note('Use paste0("  ", name) here.')).fresh).toHaveLength(1);
+    expect(dropDuplicates(saved, note('Use paste0(" ", name) here.')).fresh).toHaveLength(0);
+  });
+
+  it("a line of text that shows inline R in triple backticks is text, and the next heading still starts a page", () => {
+    const qmd = ["# Inline code", "", "``` `r mean(x)` ``` shows the syntax for an inline calculation.", "", "## Practice", "", "Compute the mean of the sample."].join("\n");
+    const pages = readRMarkdown(qmd).pages;
+    expect(pages.map((p) => p.heading)).toEqual(["Inline code", "Practice"]);
+    expect(pages[0].text).toBe("``` `r mean(x)` ``` shows the syntax for an inline calculation.");
+  });
+
+  it("spaces after a string that spans lines are not part of the page", () => {
+    const pagesOf = (src: string) => readRScript(src).pages.map((p, i) => ({ text: p.text, heading: p.heading, sourceName: "query.R", sourceIndex: i }));
+    const before = ["# Query ----", 'sql <- "SELECT *', 'FROM measurements"  '].join("\n");
+    const after = ["# Query ----", 'sql <- "SELECT *', 'FROM measurements"'].join("\n");
+    expect(readRScript(before).pages[0].text).toBe('sql <- "SELECT *\nFROM measurements"');
+    expect(dropDuplicates(dropDuplicates([], pagesOf(before)).fresh, pagesOf(after)).fresh).toHaveLength(0);
+    // Spaces inside the string are still kept.
+    expect(readRScript(["x <- 'a  ", "b'"].join("\n")).pages[0].text).toBe("x <- 'a  \nb'");
+  });
+});
