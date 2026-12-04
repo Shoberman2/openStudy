@@ -9,8 +9,17 @@ const supabaseUrl = () => process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SU
 const serviceKey = () => process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
 export const publishableKey = () => process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+/** Accounts are configured on this server (Supabase keys present). Charging is a separate switch below. */
 export function billingEnabled(): boolean {
   return !!(supabaseUrl() && serviceKey() && publishableKey());
+}
+
+/**
+ * OpenStudy Plus is for sale (spec 24): off unless `OPENSTUDY_PAYMENTS=1`. With it off, accounts
+ * still work and everything is free, so waking the account server never puts up a paywall.
+ */
+export function paymentsEnabled(): boolean {
+  return billingEnabled() && process.env.OPENSTUDY_PAYMENTS === "1";
 }
 
 // Whether Supabase answers at all. A paused or deleted project (its host stops resolving) would

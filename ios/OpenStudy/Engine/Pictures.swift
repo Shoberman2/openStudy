@@ -71,6 +71,12 @@ public struct Entitlement: Equatable {
     public init(active: Bool, status: String, source: String? = nil, renewsAt: Date? = nil, trialEndsAt: Date? = nil) {
         self.active = active; self.status = status; self.source = source; self.renewsAt = renewsAt; self.trialEndsAt = trialEndsAt
     }
+
+    /// An App Store subscription that still renews (spec 24): deleting the account does not stop
+    /// Apple's billing, so the delete confirmation says where to cancel it, whether or not Plus is for sale.
+    public var renewsWithApple: Bool {
+        source == "apple" && ["trialing", "active", "past_due"].contains(status)
+    }
 }
 
 public struct ProfileStats: Equatable {
