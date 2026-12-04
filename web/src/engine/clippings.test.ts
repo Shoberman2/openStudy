@@ -799,3 +799,27 @@ describe("Kindle and R import: review round 16 (spec 25)", () => {
     expect(dropDuplicates(code, md("Keep the rows where x < 0, then count them with nrow(df) before you plot.")).fresh).toHaveLength(1);
   });
 });
+
+describe("Kindle and R import: review round 17 (spec 25)", () => {
+  const md = (text: string) => [{ text, sourceName: "notes.txt", sourceIndex: 0 }];
+  it("punctuation inside a string in code counts; a sentence's closing punctuation before a quote does not", () => {
+    const saved = dropDuplicates([], md('Use `paste("Hello! world", name)` to print the greeting before starting the survey.')).fresh;
+    expect(dropDuplicates(saved, md('Use `paste("Hello. world", name)` to print the greeting before starting the survey.')).fresh).toHaveLength(1);
+    const call = dropDuplicates([], md('Call paste("Hello! world", name) to print the greeting before starting the survey.')).fresh;
+    expect(dropDuplicates(call, md('Call paste("Hello. world", name) to print the greeting before starting the survey.')).fresh).toHaveLength(1);
+    const quote = dropDuplicates([], md("“We should check the pressure before opening that valve!”")).fresh;
+    expect(dropDuplicates(quote, md("“We should check the pressure before opening that valve.”")).fresh).toHaveLength(0);
+    const straight = dropDuplicates([], md('"We should check the pressure before opening that valve!"')).fresh;
+    expect(dropDuplicates(straight, md('"We should check the pressure before opening that valve."')).fresh).toHaveLength(0);
+    // "!" as an operator still counts.
+    const not = dropDuplicates([], md("Keep the rows where !is.na(x) holds, then count them before you plot.")).fresh;
+    expect(dropDuplicates(not, md("Keep the rows where is.na(x) holds, then count them before you plot.")).fresh).toHaveLength(1);
+  });
+
+  it("a fenced block indented under a list item in a Quarto file is one block of code", () => {
+    const qmd = ["# Cleaning", "", "1. Drop incomplete rows.", "", "    ```python", "    # Keep complete rows", "    values = [1, 2]", "    ```", "", "2. Plot the rest."].join("\n");
+    const pages = readRMarkdown(qmd).pages;
+    expect(pages.map((p) => p.heading)).toEqual(["Cleaning"]);
+    expect(pages[0].text).toBe("Drop incomplete rows.\n# Keep complete rows\nvalues = [1, 2]\nPlot the rest.");
+  });
+});

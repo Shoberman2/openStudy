@@ -322,8 +322,10 @@ export function readRMarkdown(content: string): FileResult {
   }
   const paras: DocPara[] = [];
   let chunk: string[] | null = null;
-  // A chunk closes only on a fence of the same character, at least as long as the one that opened it.
+  // A chunk closes only on a fence of the same character, at least as long as the one that opened it,
+  // indented at most 3 spaces more than it.
   let opened = "";
+  let indent = 0;
   let isR = false;
   const endChunk = (lines: string[]) => {
     if (isR) return rLines(lines, paras);
@@ -332,19 +334,23 @@ export function readRMarkdown(content: string): FileResult {
     if (lines.length) paras.push({ text: lines.join("\n"), heading: false });
   };
   for (const raw of text.split("\n")) {
-    // A fence is indented at most 3 spaces (CommonMark); "    ```" inside a chunk is code, not its end.
-    const fence = raw.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+    // A fence may be indented, as under a numbered step in a list; "    ```" inside a chunk opened at the
+    // margin is code, not its end.
+    const f = raw.match(/^( *)(`{3,}|~{3,})/);
+    const fence = f?.[2];
     if (chunk) {
       const close = raw.trim();
-      if (fence && close.length >= opened.length && [...close].every((c) => c === opened[0])) {
+      if (fence && f![1].length <= indent + 3 && close.length >= opened.length && [...close].every((c) => c === opened[0])) {
         endChunk(chunk);
         chunk = null;
-      } else chunk.push(raw);
+        // The chunk's lines lose the indentation its fence had (the list item's), and no more.
+      } else chunk.push(raw.replace(new RegExp(`^ {0,${indent}}`), ""));
       continue;
     }
     if (fence) {
       chunk = [];
       opened = fence;
+      indent = f![1].length;
       // "```{r}", "```{r setup, echo=FALSE}" or "```r" is R; anything else is kept as written.
       isR = /^\{?\s*r(?![\w.])/i.test(raw.trim().slice(fence.length).trim());
       continue;

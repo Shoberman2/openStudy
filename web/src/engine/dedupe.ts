@@ -90,22 +90,29 @@ export function keepSourceBook<T extends DupPage>(p: T): T {
 const exact = spaced;
 /**
  * Operators, brackets, minus signs and punctuation inside numbers that change what a line means ("x > 0"
- * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15").
+ * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15"). A "!" is an operator only
+ * before a name, a bracket or "=" ("!is.na(x)", "!="), never at the end of a sentence.
  */
-const SYMBOLS = /[<>=!&|+*/%^~$@[\](){}\\`]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
-/**
- * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends,
- * trailing spaces, curly quotes and the punctuation that ends a word or sentence aside.
- */
-const verbatim = (s: string) =>
+const SYMBOLS = /[<>=&|+*/%^~$@[\](){}\\`]|![=\p{L}\p{N}(!]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
+/** Strings in code: straight quotes and backticks (an apostrophe inside a word, as in "don't", opens none). */
+const STRINGS = /"(?:[^"\\\n]|\\.)*"|(?<![\p{L}\p{N}])'(?:[^'\\\n]|\\.)*'|`[^`\n]*`/gu;
+/** Punctuation that ends a word or a sentence (". ", "! ", "!”", ", ") and curly quotes: prose, not meaning. */
+const prose = (s: string) =>
   s
-    .replace(/\r\n?/g, "\n")
-    .replace(/[ \t]+$/gm, "")
-    .trim()
-    // Punctuation that ends a word or a sentence (". ", "! ", ", ") and curly quotes are prose: changing them is not a new page.
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
-    .replace(/[.,;:!?]+(?=\s|$)/g, "");
+    .replace(/[.,;:!?]+(?=[)\]"']*(?:\s|$))/g, "");
+/**
+ * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends,
+ * trailing spaces, curly quotes and the punctuation that ends a word or sentence aside, except inside a
+ * string, where every character counts (`paste("Hello! world")` and `paste("Hello. world")` are two pages).
+ */
+const verbatim = (s: string) => {
+  const t = s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
+  const strings: string[] = [];
+  const masked = t.replace(STRINGS, (m) => `\u0001${strings.push(m) - 1}\u0002`);
+  return prose(masked).replace(/\u0001(\d+)\u0002/g, (_, i: string) => strings[Number(i)]);
+};
 /** Pages from an R script, R Markdown or Quarto file are code: "Demand-Supply" and "demand-supply" are two. */
 const CODE_FILE = /\.(?:r|rmd|qmd)$/i;
 /** Code exactly as written, trailing spaces too (they can sit inside a string); only line endings and blank lines at either end aside. */
