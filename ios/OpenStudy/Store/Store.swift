@@ -577,16 +577,21 @@ final class Store: ObservableObject {
         guard !bringingIn.contains(userId) else { return }
         bringingIn.insert(userId)
         defer { bringingIn.remove(userId) }
-        // The account's copy is this iPhone's own last save: nothing in it to bring in, and bringing it in
-        // would undo a Reset or a deletion made since (spec 35). A copy saved elsewhere since still comes in.
-        if let saved = AccountSaver.state(userId).version,
+        // The account's copy is this iPhone's own last save (or the one it sent and got no answer for):
+        // nothing in it to bring in, and bringing it in would undo a Reset or a deletion made since (spec 35).
+        // A copy saved elsewhere since still comes in.
+        let before = resets
+        let saved = AccountSaver.state(userId)
+        if saved.version != nil || saved.pending != nil,
            case .copy(let id, _, let version) = await AccountController.shared.readStoredCopy(versionOnly: true),
-           id == userId, version == saved, AccountController.shared.isSignedIn(as: userId) {
+           id == userId, version == saved.version || version == saved.pending, AccountController.shared.isSignedIn(as: userId) {
             accountSaver.accountReady(userId)
             return
         }
+        // A Reset, or another sign-in, during that check: nothing comes in now.
+        guard resets == before, AccountController.shared.isSignedIn(as: userId) else { return }
         // Said only when something came in. Not reached (offline): it tries again when the app comes back.
-        let line = await bringInFromAccount(first: true)
+        let line = await bringInFromAccount(first: true, for: userId)
         if let line, line.hasPrefix("Brought in") { toast = line }
     }
 
@@ -596,14 +601,15 @@ final class Store: ObservableObject {
     /// Brings in what the account saved from the web (spec 29): only what this iPhone doesn't have,
     /// never replacing its own. Returns what to say, or nil when nothing should be said (signed out
     /// meanwhile, or Reset meanwhile).
-    func bringInFromAccount(first: Bool) async -> String? {
+    func bringInFromAccount(first: Bool, for expected: String? = nil) async -> String? {
         let before = resets
         let read = await AccountController.shared.readAccountCopy()
         guard before == resets else { return nil }
         switch read {
         case .copy(let userId, let copy):
-            // Signed out meanwhile (here, or by the server): nothing comes in.
-            guard AccountController.shared.isSignedIn(as: userId) else { return nil }
+            // Signed out meanwhile (here, or by the server), or in as another account than the one asked for:
+            // nothing comes in.
+            guard AccountController.shared.isSignedIn(as: userId), expected == nil || expected == userId else { return nil }
             var lib = library
             let added = lib.bringIn(copy)
             lib.log("library_brought_in", ["kind": .string(first ? "first" : "again"), "pages": .number(Double(added.pages)),
@@ -619,6 +625,7 @@ final class Store: ObservableObject {
             accountSaver.accountReady(userId)
             return added.line
         case .none(let userId):
+            guard expected == nil || expected == userId else { return nil }
             if AccountController.shared.isSignedIn(as: userId) { accountSaver.accountReady(userId) }
             return BroughtIn().line
         case .signedOut:
