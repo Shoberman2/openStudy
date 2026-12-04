@@ -30,19 +30,23 @@ cd "$IOS_DIR"
 # the running xcodebuild has stopped.
 mkdir -p build
 LOCK="$IOS_DIR/build/.testflight.lock"
+# Cleanup is in place before the lock is taken, and removes only a lock holding this run's id.
+release_lock() {
+  if [ "$(cat "$LOCK" 2>/dev/null || true)" = "$$" ]; then rm -f "$LOCK"; fi
+}
+trap release_lock EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 take_lock() { (set -o noclobber; echo "$$" > "$LOCK") 2>/dev/null; }
 if ! take_lock; then
   holder="$(cat "$LOCK" 2>/dev/null || true)"
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null && rm -f "$LOCK" && take_lock; then
-    echo "note: took over the lock of an earlier run that ended without removing it" >&2
+    echo "note: took over the lock of an earlier run that ended without removing it" >&2 || true
   else
     echo "error: another testflight.sh${holder:+ (process $holder)} is running in this checkout (if not, delete $LOCK)" >&2
     exit 1
   fi
 fi
-trap 'rm -f "$LOCK"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 AUTH=()
 CONFIG="$HOME/.appstoreconnect/config.env"
