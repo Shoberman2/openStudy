@@ -48,7 +48,7 @@ public struct Exercise: Identifiable, Equatable {
 
     public var instruction: String {
         switch kind {
-        case .mc: return "Choose the right answer"
+        case .mc: return body.contains("____") ? "Fill in the blank" : "Choose the right answer"
         case .tf: return "True or false?"
         case .bank: return "Fill in the blank"
         case .type: return "Type the answer"
@@ -66,6 +66,10 @@ public struct Exercise: Identifiable, Equatable {
         case .picture: return "Recall what this page shows"
         }
     }
+
+    /// The line shown above a question (spec 17.2, 42): a plain question needs no "Choose the right answer";
+    /// other instructions say what to do.
+    public var shownInstruction: String? { kind == .mc && !body.contains("____") ? nil : instruction }
 }
 
 public extension Exercise {

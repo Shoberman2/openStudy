@@ -902,3 +902,14 @@ Built by Claude (2026-12-04), the tenth step of bringing the iPhone app up to th
 - **Readable in dark**: a selected tile or word chip uses the lighter text blue in dark mode (`Palette.blueText`, 6.4:1 on its fill; it was 2.7:1).
 - **Not in this step**: the rest of 17.2 (Home's "Today", the study set screen, onboarding, session and end screen changes, flat buttons, "study set" and "topic" wording).
 - **Measure**: no new events. This step brings the iPhone to the web's rule and Spencer's house style (apps open light); what it teaches comes once learners use the iPhone build (TestFlight).
+
+## 42. v36 (iOS): the drill and its end screen as on the web
+
+Built by Claude (2026-12-04), the eleventh step of bringing the iPhone app up to the web: spec 17.2's session and end screen, as the web has them now (with spec 27's XP from memory and streak and spec 28's moments, which came after 17.2).
+
+- **Drill**: no combo flame next to the progress bar (the count is still kept). A plain multiple-choice question shows no "Choose the right answer" line; a multiple-choice question with a blank now says "Fill in the blank", as on the web. Other instructions stay.
+- **End screen title**: "<topic> done" after a lesson, "Review done" after Practice or "Practice both", "Misses reviewed" after the review of a practice test's misses (it showed the lesson's or the drill's name).
+- **End screen figures**: Accuracy, Time, From memory and Streak as a label over its value, with no bordered boxes and no colored icons; the streak keeps its flame.
+- **Exam date after the first drill**: when the first lesson of a class or "other" set is finished and the set has no exam date, the end screen asks "Got an exam for <set>?" with "Add exam date", which sets a date 14 days out to adjust in place (from tomorrow on). Book sets and the sample never ask; Continue skips it. The date is the set's goal date, as on its screen.
+- **Not in this step**: the rest of 17.2 (Home's "Today", onboarding's three screens, flat buttons, "study set" and "topic" wording), and the instruction wording that differs between the web and the iPhone (for example "Teach it back" and "Explain it in your own words").
+- **Measure**: no new events. What it teaches comes once learners use the iPhone build (TestFlight).

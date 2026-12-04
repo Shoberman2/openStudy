@@ -53,17 +53,19 @@ struct SessionView: View {
                 }, onDone: { dismiss() })
                 .transition(.opacity)
             } else if let summary {
-                CompletionView(summary: summary, title: launch.title) { dismiss() }
+                CompletionView(summary: summary, title: launch.doneTitle) { dismiss() }
                     .transition(.opacity)
             } else if let ex = state.current {
                 VStack(spacing: 0) {
                     topBar
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
-                            Text(ex.instruction)
-                                .font(Typo.title)
-                                .foregroundStyle(Palette.ink)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if let line = ex.shownInstruction {
+                                Text(line)
+                                    .font(Typo.title)
+                                    .foregroundStyle(Palette.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if launch.isTest {
                                 Text("Question \(state.index + 1) of \(state.total). Results at the end.")
                                     .font(Typo.small).foregroundStyle(Palette.muted)
@@ -111,21 +113,11 @@ struct SessionView: View {
     var topBar: some View {
         HStack(spacing: 12) {
             IconButton(systemName: "xmark", label: "Close lesson") { confirmQuit = true }
+            // No combo flame (spec 17.2, 42): the progress bar alone.
             ProgressBar(value: state.progress, color: Palette.green)
-            HStack(spacing: 3) {
-                Image(systemName: "flame.fill").font(.system(size: 18, weight: .bold))
-                Text("\(state.combo)").font(Typo.rounded(17, .heavy)).monospacedDigit()
-            }
-            .foregroundStyle(Palette.yellow)
-            .frame(width: 44)
-            .opacity(state.combo >= 3 ? 1 : 0)
-            .scaleEffect(state.combo >= 3 ? 1 : 0.6)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: state.combo)
-            .accessibilityLabel("\(state.combo) in a row")
-            .accessibilityHidden(state.combo < 3)
         }
-        .padding(.horizontal, 8)
-        .padding(.trailing, 6)
+        .padding(.leading, 8)
+        .padding(.trailing, 20)
         .frame(height: 56)
     }
 
