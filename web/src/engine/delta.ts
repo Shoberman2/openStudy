@@ -1,6 +1,7 @@
 // Record-level library changes (spec 21). The web app writes what changed on top of what is
 // stored, so a second tab (or an import finishing in the background) never overwrites another
 // writer's pages, sets, lessons or cards with a stale copy.
+import { keepLongest } from "./streak";
 import { keptFrom, xpGains } from "./xp";
 import { WEB_MAPS, type Card, type Exposure, type LibEvent, type Lesson, type Library, type Page, type Project, type WebImport, type WebMapKey, type XPGain } from "./types";
 
@@ -285,7 +286,8 @@ export function applyDelta(lib: Library, d: LibraryDelta): Library {
     const change = k === "exposures" ? { ...m, upsert: earlierExposures(stored as Record<string, Exposure> | undefined, m.upsert as Record<string, Exposure> | undefined) } : m;
     out.webStudy = { schema: 1, ...(out.webStudy ?? {}), [k]: applyMap(stored, change) };
   }
-  return out;
+  // Study days from two tabs can make a longer streak together than either saw: it is kept too (spec 27).
+  return d.stats || d.web?.streakDays ? keepLongest(out) : out;
 }
 
 /** The records a set of changes touches. */
