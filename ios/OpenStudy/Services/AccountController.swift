@@ -11,6 +11,9 @@ final class AccountController: ObservableObject {
 
     private var remote: ServerConfig.Remote?
     private var remoteAt: Date?
+    /// While Plus is for sale, the answer is asked again once it is 5 minutes old (spec 24), so an open
+    /// screen (Profile's Start free trial) follows the switch without a reload or a return to the app.
+    private var recheck: Task<Void, Never>?
     private let cacheKey = "entitlementCache"
     private let forSaleKey = "plusForSale"
     /// Whether Plus was for sale when the server last answered; free when it never has.
@@ -85,6 +88,14 @@ final class AccountController: ObservableObject {
         remote = fresh
         remoteAt = Date()
         lastForSale = fresh.billing
+        recheck?.cancel()
+        if fresh.billing {
+            recheck = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 301 * 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                await self?.reload()
+            }
+        }
         // Off sale unlocks at once; the rest of the account (sign-in, entitlement) catches up after.
         if !fresh.billing, state.plusForSale { state.plusForSale = false }
         return fresh
