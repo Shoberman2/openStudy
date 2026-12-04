@@ -17,8 +17,8 @@ async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
   try {
     const { data, error } = await adminClient().auth.getUser(m[1]);
     if (!error) return data.user;
-    // 4xx: the token is wrong or expired. Anything else (no answer, 5xx) is the account server.
-    return error.status && error.status >= 400 && error.status < 500 ? null : "down";
+    // 4xx: the token is wrong or expired. Throttled (429), no answer or 5xx: the account server cannot say.
+    return error.status && error.status >= 400 && error.status < 500 && error.status !== 429 ? null : "down";
   } catch {
     return "down";
   }

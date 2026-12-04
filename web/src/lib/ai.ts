@@ -11,16 +11,19 @@ import type { Page, Profile, ProjectType } from "@/engine/types";
 import type { WrittenConcept } from "@/engine/written";
 import { accessToken, authConfigured } from "./auth";
 
-let health: Promise<{ ai: boolean; notes: boolean }> | null = null;
+let health: Promise<{ ai: boolean; notes: boolean; account: boolean }> | null = null;
 
 function getHealth() {
   if (!health)
     health = fetch("/api/health", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : {}))
-      .then((j: { ai?: boolean; notes?: boolean }) => ({ ai: !!j.ai, notes: !!j.notes }))
-      .catch(() => ({ ai: false, notes: false }));
+      .then((j: { ai?: boolean; notes?: boolean; account?: boolean }) => ({ ai: !!j.ai, notes: !!j.notes, account: !!j.account }))
+      .catch(() => ({ ai: false, notes: false, account: false }));
   return health;
 }
+
+/** AI needs a signed-in account here (spec 30): the server says so, or this app has accounts. */
+const needsAccount = async () => authConfigured() || (await getHealth()).account;
 
 export function smartOrganizeOn(): Promise<boolean> {
   return getHealth().then((h) => h.ai);
@@ -32,7 +35,7 @@ export function smartOrganizeOn(): Promise<boolean> {
  */
 export async function aiAccess(): Promise<"on" | "sign_in" | "off"> {
   if (!(await smartOrganizeOn())) return "off";
-  if (authConfigured() && !(await accessToken().catch(() => null))) return "sign_in";
+  if ((await needsAccount()) && !(await accessToken().catch(() => null))) return "sign_in";
   return "on";
 }
 
@@ -64,13 +67,18 @@ export async function fetchLocalNotes(): Promise<NotesExport | "permission" | "f
   }
 }
 
-/** One AI request with the account's token; null on any failure, so callers use the offline engine. */
-async function post<T>(url: string, body: unknown): Promise<T | null> {
-  if (Date.now() < quietUntil) return null;
+/**
+ * One AI request with the account's token. `sent: false` when it was not sent at all (signed out, or
+ * this tab is waiting after a limit); `data` is null on any failure, so callers use the offline engine.
+ */
+async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { sent: true; data: T | null }> {
   try {
+    if (Date.now() < quietUntil) return { sent: false };
     const token = await accessToken().catch(() => null);
     // AI needs an account (spec 30): signed out, the offline engine does the work without a request.
-    if (authConfigured() && !token) return null;
+    if ((await needsAccount()) && !token) return { sent: false };
+    // Another request may have hit a limit while this one waited for its token.
+    if (Date.now() < quietUntil) return { sent: false };
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (token) headers.authorization = `Bearer ${token}`;
     const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
@@ -78,12 +86,18 @@ async function post<T>(url: string, body: unknown): Promise<T | null> {
       const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
       if (why === "ai_limit") quietFor(nextUtcDay());
       else if (why === "ai_paused") quietFor(Date.now() + 10 * 60_000);
-      return null;
+      return { sent: true, data: null };
     }
-    return (await r.json()) as T;
+    return { sent: true, data: (await r.json()) as T };
   } catch {
-    return null;
+    return { sent: true, data: null };
   }
+}
+
+/** One AI request; null when it was not sent or failed, so callers use the offline engine. */
+async function post<T>(url: string, body: unknown): Promise<T | null> {
+  const r = await ask<T>(url, body);
+  return r.sent ? r.data : null;
 }
 
 /** Smart organize when the server has a key, else the offline grouping. */
@@ -220,12 +234,14 @@ export async function askNotes(question: string, pages: { id: string; title: str
     return { smart: false, grounded: passages.length > 0, passages, fallback };
   };
   const top = retrieve(question, pages);
-  // Not asked at all (no model, signed out, or this tab is waiting after a limit): the offline answer, as with AI off.
-  if (!top.length || Date.now() < quietUntil || (await aiAccess()) !== "on") return offline();
-  const r = await post<{ answer: string; grounded: boolean; citations: { pageId: string; quote: string }[] }>("/api/ask", {
+  if (!top.length || !(await smartOrganizeOn())) return offline();
+  const sent = await ask<{ answer: string; grounded: boolean; citations: { pageId: string; quote: string }[] }>("/api/ask", {
     question,
     pages: top.map(({ page }) => ({ id: page.id, title: page.title, text: page.text.slice(0, 3000) })),
   });
+  // Not asked at all (signed out, or this tab is waiting after a limit): the offline answer, as with AI off.
+  if (!sent.sent) return offline();
+  const r = sent.data;
   if (!r?.grounded || !r.citations?.length) return offline(true);
   return { smart: true, answer: r.answer, citations: r.citations.map((c) => ({ pageId: c.pageId, text: c.quote })) };
 }
