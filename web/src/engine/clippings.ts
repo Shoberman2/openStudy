@@ -30,7 +30,8 @@ const isMeta = (line: string) => KIND.test(line) && ADDED.test(line);
  */
 const ENTRY_LINE = /^-\s+[^|]*\S[^|]*\|.*\b\d{4}\b[^|]*$/;
 /** Text the Kindle writes in place of a highlight, e.g. "<You have reached the clipping limit for this item>". */
-const KINDLE_MESSAGE = /^<[^<>]*\b(?:limit|limite|límite)\b[^<>]*>$/i;
+/** Kindle's own notice in place of a highlight past the clipping limit: a sentence in angle brackets, never markup such as "<limit>". */
+const KINDLE_MESSAGE = /^<\p{L}[^<>="'/]*\s[^<>="'/]*\b(?:limit|limite|límite)\b[^<>="'/]*>$/iu;
 
 const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
 /** Entries in order; a file cut off before its last separator still has its entries. */
@@ -180,7 +181,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
   // Shorter highlights that a longer one made later holds, beyond the one it replaced.
   const gone = new Set<number>();
   for (const c of clippings) {
-    if (c.type === "bookmark" || !c.text || KINDLE_MESSAGE.test(c.text.trim())) continue;
+    if (c.type === "bookmark" || !c.text || (c.type === "highlight" && KINDLE_MESSAGE.test(c.text.trim()))) continue;
     const book = bookOf(c);
     const t = squash(c.text);
     if (c.type === "note") {

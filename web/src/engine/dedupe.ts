@@ -186,8 +186,19 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
       else if (!list.includes(q)) list.push(q);
     }
   };
-  const remember = (p: DupPage, book: string | null, existingPage: boolean) => {
-    if (wordCount(p.text) >= 8) keys.add(longKey(p));
+  // The same section more than once in one code file (an "Exercise" under two chapters) is kept each
+  // time: the n-th copy is a duplicate only of an n-th copy already saved.
+  const copiesSaved = new Map<string, number>();
+  const copiesNew = new Map<string, number>();
+  const nth = (p: DupPage, counts: Map<string, number>) => {
+    const base = longKey(p);
+    if (!base.startsWith("\u0004")) return base;
+    const n = counts.get(base) ?? 0;
+    counts.set(base, n + 1);
+    return `${base}\u0006${n}`;
+  };
+  const remember = (p: DupPage, book: string | null, existingPage: boolean, long?: string) => {
+    if (wordCount(p.text) >= 8) keys.add(long ?? nth(p, copiesSaved));
     const loc = located(p);
     if (book) for (const k of placeKeys(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`, p)) keys.add(k);
     if (p.imageHash) hashed.push(p);
@@ -200,11 +211,12 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   for (const p of incoming) {
     const book = bookOf(p);
     if (!book) {
-      const dup = (wordCount(p.text) >= 8 && keys.has(longKey(p))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
+      const long = wordCount(p.text) >= 8 ? nth(p, copiesNew) : undefined;
+      const dup = (long !== undefined && keys.has(long)) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
       if (dup) duplicates++;
       else {
         fresh.push(p);
-        remember(p, null, false);
+        remember(p, null, false, long);
       }
       continue;
     }

@@ -730,3 +730,27 @@ describe("Kindle and R import: review round 13 (spec 25)", () => {
     expect(readRMarkdown(qmd).pages.map((p) => p.heading)).toEqual(["Calling C#", "Results"]);
   });
 });
+
+describe("Kindle and R import: review round 14 (spec 25)", () => {
+  it("the same exercise under two chapters of one Quarto file is two pages; importing again adds neither", () => {
+    const step = "Run this model and record the estimate and standard error in your worksheet.";
+    const qmd = ["# Logistic regression", "", "## Exercise", "", step, "", "# Poisson regression", "", "## Exercise", "", step].join("\n");
+    const pages = readRMarkdown(qmd).pages.map((p, i) => ({ text: p.text, heading: p.heading, sourceName: "regression.qmd", sourceIndex: i }));
+    expect(pages.map((p) => p.heading)).toEqual(["Exercise", "Exercise"]);
+    const first = dropDuplicates([], pages);
+    expect(first.fresh).toHaveLength(2);
+    const again = dropDuplicates(first.fresh, pages);
+    expect(again.fresh).toHaveLength(0);
+    expect(again.duplicates).toBe(2);
+  });
+
+  it("markup that mentions a limit is kept; only Kindle's own notice on a highlight is left out", () => {
+    const at = (loc: string) => `- Your Highlight on page 8 | Location ${loc} | Added on Monday, 3 June 2024 08:15:02`;
+    const note = "- Your Note on page 8 | Location 92 | Added on Monday, 3 June 2024 08:15:02";
+    const file =
+      entry("XML Basics (Ann Reader)", at("90-90"), '<limit value="100"/>') +
+      entry("XML Basics (Ann Reader)", note, "<limit>") +
+      entry("XML Basics (Ann Reader)", at("95-95"), "<You have reached the clipping limit for this item>");
+    expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(['<limit value="100"/>', "<limit>"]);
+  });
+});
