@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clippingsToPages, isKindleClippings, parseKindleClippings } from "./clippings";
 import { dropDuplicates } from "./dedupe";
-import { fileKind, readRMarkdown, readRScript, readTextFile } from "./formats";
+import { fileKind, readRMarkdown, readRScript, readTextFile, yamlTitle } from "./formats";
 import { commitPages } from "./imports";
 import { emptyLibrary } from "./library";
 import { saveForLater, savedPages } from "./triage";
@@ -428,6 +428,48 @@ describe("R scripts and R Markdown (spec 25)", () => {
       "More text.",
     ].join("\n");
     expect(readRMarkdown(qmd).pages.map((p) => p.heading)).toEqual(["Support of a Rademacher variable {-1, 1}", "Event {X = 0}", "Unnumbered", "Tagged"]);
+  });
+
+  it("review round 6: R sections that differ only in spacing inside a string are both kept; the same file again adds nothing", () => {
+    const script = [
+      "# Single space ----",
+      "# Use this value as a fixed width field separator when writing the table.",
+      'separator <- " "',
+      "# Double space ----",
+      "# Use this value as a fixed width field separator when writing the table.",
+      'separator <- "  "',
+    ].join("\n");
+    const pages = readRScript(script).pages;
+    expect(pages).toHaveLength(2);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+    expect(dropDuplicates(pages, readRScript(script.replace(/\n/g, "\r\n")).pages).fresh).toHaveLength(0);
+  });
+
+  it("review round 6: a folded, literal or multi-line quoted YAML title names the file", () => {
+    const qmd = (front: string) => readRMarkdown(`---\n${front}\nauthor: A. Student\n---\n\n## Priors\n\nPick a prior before the data.`).sourceTitle;
+    expect(qmd("title: >-\n  A practical introduction to\n  Bayesian models")).toBe("A practical introduction to Bayesian models");
+    expect(qmd("title: |\n  Bayesian models\n  in practice")).toBe("Bayesian models in practice");
+    expect(qmd('title: "A practical introduction to\n  Bayesian models"')).toBe("A practical introduction to Bayesian models");
+    expect(qmd("title: 'Student''s t test'")).toBe("Student's t test");
+    expect(qmd('title: "Say \\"hi\\""')).toBe('Say "hi"');
+    expect(qmd("title: Plain title")).toBe("Plain title");
+    expect(qmd("title:\n  Next line title")).toBe("Next line title");
+    expect(yamlTitle("title:\n  main: Nested\n  sub: Not a title")).toBeUndefined();
+    expect(yamlTitle("author: Nobody")).toBeUndefined();
+  });
+
+  it("review round 6: a Kindle location beyond any real book is no location, and reading it stays fast", () => {
+    const huge = `- Your Highlight on page 3 | Location 1-${"9".repeat(400)} | Added on Monday, 3 June 2024 08:15:02`;
+    const wide = "- Your Highlight on page 4 | Location 1-9999999 | Added on Monday, 3 June 2024 08:15:02";
+    const file = entry("Dune (Frank Herbert)", huge, "Fear is the mind-killer.") + entry("Dune (Frank Herbert)", wide, "Fear is the little-death.") + entry("Dune (Frank Herbert)", "- Your Highlight on page 5 | Location 5-6 | Added on Monday, 3 June 2024 08:15:02", "I will face my fear.");
+    const started = performance.now();
+    const clips = parseKindleClippings(file);
+    const pages = clippingsToPages(clips);
+    expect(clips[0].location).toBeUndefined();
+    expect(clips[1].location).toEqual([1, 9_999_999]);
+    expect(pages.map((p) => p.text)).toEqual(["Fear is the mind-killer.", "Fear is the little-death.", "I will face my fear."]);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(3);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("review round 3: a fenced block that is not R is kept exactly as written", () => {

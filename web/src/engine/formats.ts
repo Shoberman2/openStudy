@@ -278,6 +278,29 @@ export function readRScript(content: string): FileResult {
   return { pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
 }
 
+/**
+ * The front matter's `title` as one line: plain, quoted (on one line or several) or a block scalar
+ * ("title: >-" or "title: |" with the title on the indented lines below).
+ */
+export function yamlTitle(front: string): string | undefined {
+  const lines = front.split("\n");
+  const at = lines.findIndex((l) => /^title\s*:/.test(l));
+  if (at < 0) return undefined;
+  const first = lines[at].replace(/^title\s*:/, "").trim();
+  const more: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    if (l.trim() && !/^\s/.test(l)) break; // the next key
+    more.push(l.trim());
+  }
+  // A mapping under "title:" (not a title Quarto or R Markdown write) names nothing.
+  if (!first && /^[\w-]+\s*:/.test(more.find(Boolean) ?? "")) return undefined;
+  const block = /^[>|][+-]?\d*$/.test(first);
+  let title = (block ? more : [first, ...more]).join(" ").replace(/\s+/g, " ").trim();
+  const quoted = title.match(/^(["'])(.*)\1$/);
+  if (quoted) title = quoted[1] === "'" ? quoted[2].replace(/''/g, "'") : quoted[2].replace(/\\(["\\])/g, "$1");
+  return title || undefined;
+}
+
 /** A Pandoc attribute block at the end of a heading: "{#id .class key=value}" or "{-}", tokens split by spaces. */
 const ATTR = String.raw`(?:#[^\s{}]+|\.[^\s{}=]+|-|[A-Za-z_][\w.-]*=(?:"[^"]*"|'[^']*'|[^\s{}"']*))`;
 const PANDOC_ATTRS = new RegExp(String.raw`\s*\{\s*${ATTR}(?:\s+${ATTR})*\s*\}\s*$`);
@@ -291,7 +314,7 @@ export function readRMarkdown(content: string): FileResult {
   let sourceTitle: string | undefined;
   const front = text.match(/^---\n([\s\S]*?)\n---\s*\n/);
   if (front) {
-    sourceTitle = front[1].match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1];
+    sourceTitle = yamlTitle(front[1]);
     text = text.slice(front[0].length);
   }
   const paras: DocPara[] = [];

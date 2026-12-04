@@ -71,6 +71,9 @@ function kindOf(meta: string): Clipping["type"] {
   return "highlight";
 }
 
+/** Far beyond any real book (a Kindle location is about 128 bytes); larger numbers are not a location. */
+const MAX_LOCATION = 10_000_000;
+
 /** "345-48" is Kindle shorthand for 345 to 348. */
 function locationOf(meta: string): [number, number] | undefined {
   const m = meta.match(/(?:location|loc\.?|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement|locatie)\s*(\d+)(?:\s*-\s*(\d+))?/i);
@@ -78,6 +81,7 @@ function locationOf(meta: string): [number, number] | undefined {
   const start = Number(m[1]);
   let end = m[2] ? Number(m[2]) : start;
   if (m[2] && end < start && m[2].length < m[1].length) end = Number(m[1].slice(0, m[1].length - m[2].length) + m[2]);
+  if (start > MAX_LOCATION || end > MAX_LOCATION) return undefined;
   return [start, Math.max(start, end)];
 }
 
@@ -125,9 +129,11 @@ const bookOf = (c: Clipping) => `${c.title}\u0000${c.author ?? ""}`;
 // Locations are bucketed so a highlight is compared only with highlights near it (a file can hold
 // thousands; comparing each with all of them took seconds).
 const BUCKET = 64;
+const MAX_BUCKETS = 64;
 const bucketsOf = (loc: [number, number]) => {
   const out: number[] = [];
-  for (let b = Math.floor(loc[0] / BUCKET); b <= Math.floor(loc[1] / BUCKET); b++) out.push(b);
+  const first = Math.floor(loc[0] / BUCKET);
+  for (let b = first; b <= Math.floor(loc[1] / BUCKET) && b < first + MAX_BUCKETS; b++) out.push(b);
   return out;
 };
 /** A book's highlights by exact text, by location bucket, and (with no location, as in a PDF) by page. */

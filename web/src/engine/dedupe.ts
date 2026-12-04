@@ -73,8 +73,10 @@ const exact = spaced;
  * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15").
  */
 const SYMBOLS = /[<>=!&|+*/%^~$@[\](){}\\`]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
+/** Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends and trailing spaces aside. */
+const verbatim = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
 /** Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning. */
-const longKey = (text: string) => (SYMBOLS.test(text) ? `\u0003${exact(text)}` : normalizeLookup(text));
+const longKey = (text: string) => (SYMBOLS.test(text) ? `\u0003${verbatim(text)}` : normalizeLookup(text));
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {
