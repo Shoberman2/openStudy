@@ -18,6 +18,7 @@ import { toBuildPages } from "@/lib/actions";
 import { deleteImage } from "@/lib/images";
 import { needsPlus, useAccount } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
+import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { PageThumb } from "@/components/app/PageThumb";
 import { Paywall } from "@/components/app/Paywall";
@@ -28,10 +29,12 @@ import { SourceThumb } from "@/components/app/SourceImage";
 import { pickShortlist, rankGroups, type RankedGroup, type Shortlist, type StudyIdea } from "@/engine/salience";
 import {
   decideIdea,
+  freeToFile,
   ideaPage,
   markUnbuilt,
   REASON_COPY,
   restoreToInbox,
+  restrictBuild,
   saveForLater,
   savedPages,
   sortablePages,
@@ -73,6 +76,29 @@ async function withDefinitions(pages: LibPage[], update: (fn: (l: Library) => Li
   return out;
 }
 
+type Filed = { sets: number; pages: number; waiting: number; at: number };
+const FILED_KEY = "openstudy.sort.filed";
+/** What was just filed (spec 23), kept in this tab for a few minutes so Inbox clear survives a reload. */
+function readFiled(): Filed | null {
+  try {
+    const f = JSON.parse(sessionStorage.getItem(FILED_KEY) ?? "null") as Filed | null;
+    return f && Date.now() - f.at < 10 * 60_000 ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFiled(f: Omit<Filed, "at"> | null): Filed | null {
+  const next = f && { ...f, at: Date.now() };
+  try {
+    if (next) sessionStorage.setItem(FILED_KEY, JSON.stringify(next));
+    else sessionStorage.removeItem(FILED_KEY);
+  } catch {
+    /* private mode: the summary lasts until the page closes */
+  }
+  return next;
+}
+
 const TYPES: [ProjectType, string][] = [
   ["book", "Book"],
   ["class", "Class"],
@@ -87,11 +113,12 @@ function titleList(gs: { title: string }[]): string {
 }
 
 export default function SortPage() {
-  const { lib, ready, update } = useLibrary();
+  const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
   const router = useRouter();
   const { currentBatch } = useImportQueue();
   const [groups, setGroups] = useState<Group[] | null>(null);
-  const [creating, setCreating] = useState<Group | null>(null);
+  // The set being created in the sheet, with its starter bite and the reset id when it began.
+  const [creating, setCreating] = useState<{ g: Group; starter: string[]; since: string | undefined } | null>(null);
   const [movePage, setMovePage] = useState<{ pageId: string; from: string } | null>(null);
   const [bulk, setBulk] = useState<{ i: number; n: number; title: string } | null>(null);
   // Creating projects needs OpenStudy Plus (spec 11.5); importing and sorting stay free.
@@ -110,7 +137,8 @@ export default function SortPage() {
   const [last, setLast] = useState<(IdeaDecision & { prev?: IdeaChoice }) | null>(null);
   const [sourceOf, setSourceOf] = useState<StudyIdea | null>(null);
   const [filing, setFiling] = useState<{ i: number; n: number; title: string } | null>(null);
-  const [filed, setFiled] = useState<{ sets: number; pages: number; waiting: number } | null>(null);
+  const [filed, setFiledState] = useState<Filed | null>(readFiled);
+  const setFiled = (f: Omit<Filed, "at"> | null) => setFiledState(writeFiled(f));
   const choices = lib.webStudy?.choices;
 
   useEffect(() => {
@@ -181,9 +209,10 @@ export default function SortPage() {
   // The shortlist follows Star and Skip, and drops a group once it is filed or saved for later.
   const shortlist: Shortlist | null = useMemo(() => {
     if (!rankedGroups || !visible) return null;
-    const keys = new Set(visible.map((g) => g.key));
+    // Only ideas on pages still in their group: a page moved, discarded or filed takes its ideas with it.
+    const pagesOf = new Map(visible.map((g) => [g.key, new Set(g.pageIds)]));
     return pickShortlist(
-      rankedGroups.filter((r) => keys.has(r.groupKey)),
+      rankedGroups.filter((r) => pagesOf.has(r.groupKey)).map((r) => ({ ...r, ranked: r.ranked.filter((i) => pagesOf.get(r.groupKey)!.has(i.pageId)) })),
       choices ?? {},
     );
   }, [rankedGroups, visible, choices]);
@@ -196,12 +225,13 @@ export default function SortPage() {
   if (!ready) return <Loading />;
   const byId = new Map(lib.pages.map((p) => [p.id, p]));
 
-  // Every edit is written onto the pages (suggestedTitle / suggestedAuthor), which grouping uses
-  // first, so a reload rebuilds exactly the groups the user arranged.
-  const commit = (next: Group[]) => {
+  // Each edit is written onto the pages of the sets it touched (suggestedTitle / suggestedAuthor), which
+  // grouping uses first, so a reload rebuilds the groups the user arranged. Sets the learner did not
+  // touch keep their own names, so triage still judges them by their sources (spec 23).
+  const commit = (next: Group[], touched: Set<string>) => {
     setGroups(next);
     const assign = new Map<string, { title?: string; author?: string }>();
-    for (const g of next) for (const id of g.pageIds) assign.set(id, { title: g.title.trim() || undefined, author: g.author.trim() || undefined });
+    for (const g of next) if (touched.has(g.key)) for (const id of g.pageIds) assign.set(id, { title: g.title.trim() || undefined, author: g.author.trim() || undefined });
     update((l) => ({
       ...l,
       pages: l.pages.map((p) => {
@@ -210,7 +240,7 @@ export default function SortPage() {
       }),
     }));
   };
-  const edit = (key: string, patch: Partial<Group>) => commit(groups!.map((g) => (g.key === key ? { ...g, ...patch } : g)));
+  const edit = (key: string, patch: Partial<Group>) => commit(groups!.map((g) => (g.key === key ? { ...g, ...patch } : g)), new Set([key]));
   const discard = (pageId: string) => {
     const pg = byId.get(pageId);
     if (pg?.image) void deleteImage(pg.image);
@@ -218,6 +248,7 @@ export default function SortPage() {
   };
   const doMove = (pageId: string, toKey: string | "new") => {
     let next = groups!.map((g) => ({ ...g, pageIds: g.pageIds.filter((id) => id !== pageId) }));
+    const touched = new Set([groups!.find((g) => g.pageIds.includes(pageId))?.key ?? "", toKey === "new" ? `new:${pageId}` : toKey]);
     if (toKey === "new") {
       const taken = new Set(next.map((g) => g.title.toLowerCase()));
       let title = "New study set";
@@ -225,7 +256,10 @@ export default function SortPage() {
       const from = groups!.find((g) => g.pageIds.includes(pageId));
       next = [...next, { key: `new:${pageId}`, title, author: "", pageIds: [pageId], type: from?.type ?? "book", category: from?.category ?? "" }];
     } else next = next.map((g) => (g.key === toKey ? { ...g, pageIds: [...g.pageIds, pageId] } : g));
-    commit(next.filter((g) => g.pageIds.length));
+    commit(
+      next.filter((g) => g.pageIds.length),
+      touched,
+    );
     setMovePage(null);
   };
 
@@ -262,68 +296,112 @@ export default function SortPage() {
   const restoreAll = () => {
     const props = { pages: saved.length };
     update((l) => appendPilotEvent(logEvent(restoreToInbox(l), "pages_restored", props), "pages_restored", props));
-    // Regroup with the restored pages, so they land in their own sets instead of Unsorted.
+    // Regroup with the restored pages, so they land in their own sets instead of Unsorted, and rank
+    // the shortlist again: it is a new shortlist.
     started.current = false;
+    ranked.current = false;
+    shortlistId.current = newId();
+    setRankedGroups(null);
+    setLast(null);
     setGroups(null);
     setFiled(null);
   };
 
-  // File suggested sets (spec 23): each sure set is made (or added to its matching set) from a
-  // starter bite of its pages; the rest are filed too and wait for Find more ideas.
-  const fileGroups = async (list: Group[]) => {
-    const made = [...lib.projects];
-    let sets = 0;
-    let pages = 0;
-    let waiting = 0;
+  /**
+   * Files a set's pages (spec 23), as one change against what every tab has stored: only pages still
+   * in the inbox are filed, the topics keep only cards from the starter bite's pages, and the rest wait
+   * for Find more ideas. Null when nothing was left to file, "stopped" after a Reset.
+   */
+  const fileInto = async (
+    g: Group,
+    starter: string[],
+    result: BuildResult,
+    target: { match?: Project; projectId: string },
+    since: string | undefined,
+    opts: { quotes: QuoteDraft[]; focus?: Project["focus"]; quotesAsked: boolean; after?: (l: Library, filed: { ids: string[]; rest: string[] }) => Library },
+  ): Promise<{ lib: Library; ids: string[]; rest: string[] } | null | "stopped"> => {
+    let filed: { ids: string[]; rest: string[] } | null = null;
+    try {
+      const after = await commitChange((l) => {
+        filed = null;
+        const free = freeToFile(l, g.pageIds, starter);
+        // Nothing left, or the set it was going into was deleted meanwhile.
+        if (!free || (target.match && !l.projects.some((p) => p.id === target.match!.id))) return l;
+        const built = restrictBuild(result, free.bite, free.whole);
+        const quotes = opts.quotes.filter((q) => (q.pageId ? free.bite.has(q.pageId) : free.whole));
+        let next: Library;
+        if (target.match) {
+          const m = l.projects.find((p) => p.id === target.match!.id)!;
+          const hasQuotes = l.lessons.some((x) => x.projectId === m.id && x.kind === "quotes");
+          next = logEvent(extendProject(l, m.id, free.ids, built, hasQuotes || m.focus === "ideas+quotes" ? built.quotes : []), "pages_added", { pages: free.ids.length, projectId: m.id });
+        } else {
+          const focus = opts.focus ?? (quotes.length ? "ideas+quotes" : "ideas");
+          next = addProject(l, { ...g, pageIds: free.ids }, { ...materialize(target.projectId, built, quotes), projectId: target.projectId }, { focus, quotesAsked: opts.quotesAsked });
+        }
+        next = markUnbuilt(next, target.projectId, free.rest);
+        filed = { ids: free.ids, rest: free.rest };
+        return opts.after ? opts.after(next, filed) : next;
+      }, since);
+      const done = filed as { ids: string[]; rest: string[] } | null;
+      return done ? { lib: after, ...done } : null;
+    } catch (e) {
+      if (e instanceof Error && e.message === CHANGE_STOPPED) return "stopped";
+      throw e;
+    }
+  };
+
+  /** Builds each set from its starter bite and files it, one at a time (File suggested sets, Create all). */
+  const fileMany = async (list: Group[], progress: (p: { i: number; n: number; title: string }) => void) => {
+    const since = resetEpoch();
+    let projects = [...lib.projects];
+    const out = { sets: 0, created: 0, pages: 0, waiting: 0, smart: false, categories: new Set<string>(), stopped: false };
     for (const [i, g] of list.entries()) {
-      setFiling({ i: i + 1, n: list.length, title: g.title.trim() });
+      progress({ i: i + 1, n: list.length, title: g.title.trim() });
       const starter = starterPageIds(g.pageIds, starredIn(g));
       const ready = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), update);
-      const match = matchingProject(made, g.title.trim(), g.author);
-      const { result } = await buildLessons(
+      const match = matchingProject(projects, g.title.trim(), g.author);
+      const { result, smart } = await buildLessons(
         { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
         toBuildPages(ready),
         lib.profile,
       );
+      out.smart ||= smart;
       const projectId = match?.id ?? newId();
       const quotes = !match && g.type === "book" && result.quotes.length >= 3 ? result.quotes : [];
-      const built = match ? null : materialize(projectId, result, quotes);
-      update((l) => {
-        // Only pages still in the inbox are filed: another tab may have filed some meanwhile.
-        const free = new Set(l.pages.filter((p) => p.projectId === null).map((p) => p.id));
-        const ids = g.pageIds.filter((id) => free.has(id));
-        if (!ids.length) return l;
-        const rest = ids.filter((id) => !starter.includes(id));
-        let next: Library;
-        if (match) {
-          const hasQuotes = l.lessons.some((x) => x.projectId === match.id && x.kind === "quotes");
-          next = logEvent(extendProject(l, match.id, ids, result, hasQuotes || match.focus === "ideas+quotes" ? result.quotes : []), "pages_added", { pages: ids.length, projectId: match.id });
-        } else {
-          next = addProject(l, { ...g, pageIds: ids }, { ...built!, projectId }, { focus: quotes.length ? "ideas+quotes" : "ideas", quotesAsked: true });
-          const p = next.projects.find((x) => x.id === projectId);
-          if (p) made.push(p);
-        }
-        sets++;
-        pages += ids.length;
-        waiting += rest.length;
-        return markUnbuilt(restoreToInbox(next, ids), projectId, rest);
-      });
+      const r = await fileInto(g, starter, result, { match, projectId }, since, { quotes, quotesAsked: true });
+      if (r === "stopped") {
+        out.stopped = true;
+        break;
+      }
+      if (!r) continue;
+      projects = r.lib.projects;
+      out.sets++;
+      if (!match) out.created++;
+      out.pages += r.ids.length;
+      out.waiting += r.rest.length;
+      const category = r.lib.projects.find((p) => p.id === projectId)?.category;
+      if (category) out.categories.add(category);
     }
-    const props = { sets, pages, waiting };
-    update((l) => appendPilotEvent(logEvent(l, "sets_filed", props), "sets_filed", props));
+    return out;
+  };
+
+  // File suggested sets (spec 23): each sure set is made (or added to its matching set).
+  const fileGroups = async (list: Group[]) => {
+    const r = await fileMany(list, setFiling);
     setFiling(null);
+    if (r.stopped) return;
+    const props = { sets: r.sets, pages: r.pages, waiting: r.waiting };
+    update((l) => appendPilotEvent(logEvent(l, "sets_filed", props), "sets_filed", props));
     setFiled(props);
   };
 
   const addToExisting = async (g: Group, project: Project) => {
-    const pages = await withDefinitions(g.pageIds.map((id) => byId.get(id)!).filter(Boolean), update);
+    const since = resetEpoch();
+    const starter = starterPageIds(g.pageIds, starredIn(g));
+    const pages = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), update);
     const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(pages), lib.profile);
-    update((l) => {
-      const hasQuotes = l.lessons.some((x) => x.projectId === project.id && x.kind === "quotes");
-      const next = extendProject(l, project.id, g.pageIds, result, hasQuotes || project.focus === "ideas+quotes" ? result.quotes : []);
-      return logEvent(next, "pages_added", { pages: g.pageIds.length, projectId: project.id });
-    });
-    router.push(`/app/p/${project.id}`);
+    const r = await fileInto(g, starter, result, { match: project, projectId: project.id }, since, { quotes: [], quotesAsked: true });
+    if (r && r !== "stopped") router.push(`/app/p/${project.id}`);
   };
 
   // Unsorted and "Loose notes" stay here for the user to decide (spec 9.6).
@@ -333,47 +411,10 @@ export default function SortPage() {
 
   // "Create all" (spec 9.6): every group but Unsorted, one at a time, no per-project questions.
   const createAll = async () => {
-    const made = [...lib.projects];
-    let projects = 0;
-    let pageCount = 0;
-    let anySmart = false;
-    const cats = new Set<string>();
-    for (const [i, g] of todo.entries()) {
-      setBulk({ i: i + 1, n: todo.length, title: g.title.trim() });
-      const pages = await withDefinitions(g.pageIds.map((id) => byId.get(id)!).filter(Boolean), update);
-      const match = matchingProject(made, g.title.trim(), g.author);
-      const { result, smart: s } = await buildLessons(
-        { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
-        toBuildPages(pages),
-        lib.profile,
-      );
-      anySmart ||= s;
-      pageCount += pages.length;
-      if (match) {
-        update((l) => {
-          const hasQuotes = l.lessons.some((x) => x.projectId === match.id && x.kind === "quotes");
-          const next = extendProject(l, match.id, g.pageIds, result, hasQuotes || match.focus === "ideas+quotes" ? result.quotes : []);
-          return logEvent(next, "pages_added", { pages: g.pageIds.length, projectId: match.id });
-        });
-        if (match.category) cats.add(match.category);
-        continue;
-      }
-      const projectId = newId();
-      const quotes = g.type === "book" && result.quotes.length >= 3 ? result.quotes : [];
-      const built = materialize(projectId, result, quotes);
-      let category = "";
-      update((l) => {
-        const next = addProject(l, g, { ...built, projectId }, { focus: quotes.length ? "ideas+quotes" : "ideas", quotesAsked: true });
-        const p = next.projects.find((x) => x.id === projectId)!;
-        category = p.category ?? "";
-        made.push(p);
-        return next;
-      });
-      if (category) cats.add(category);
-      projects++;
-    }
-    update((l) => logEvent(l, "organize_all", { projects, pages: pageCount, categories: cats.size, smart: anySmart }));
+    const r = await fileMany(todo, setBulk);
     setBulk(null);
+    if (r.stopped) return;
+    update((l) => logEvent(l, "organize_all", { projects: r.created, pages: r.pages, categories: r.categories.size, smart: r.smart }));
     router.push("/app");
   };
 
@@ -381,6 +422,7 @@ export default function SortPage() {
   const shortGroup = shortlist ? (visible ?? []).find((g) => g.key === shortlist.groupKey) : undefined;
   const startShortlist = async (g: Group, list: Shortlist) => {
     setStartingDrill(true);
+    const since = resetEpoch();
     // A big set starts from a starter bite that holds the shortlisted ideas (spec 23); the rest wait.
     const starter = starterPageIds(g.pageIds, new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]));
     const pages = starter.map((id) => byId.get(id)!).filter(Boolean);
@@ -391,23 +433,25 @@ export default function SortPage() {
       lib.profile,
     );
     const projectId = match?.id ?? newId();
-    const fn = (l: Library): Library => {
-      const next = match
-        ? logEvent(extendProject(l, projectId, g.pageIds, result, []), "pages_added", { pages: g.pageIds.length, projectId })
-        : addProject(l, g, { ...materialize(projectId, result, []), projectId }, { focus: "ideas", quotesAsked: false });
-      const started = logEvent(next, "shortlist_started", { ideas: list.ideas.length, pages: g.pageIds.length, existing: !!match });
-      const logged = appendPilotEvent(started, "shortlist_started", { shortlist: shortlistId.current, pages: g.pageIds.length, existing: !!match }, new Date(), `${shortlistId.current}:started`);
-      return markUnbuilt(logged, projectId, g.pageIds.filter((id) => !starter.includes(id)));
-    };
-    // IDs are made inside the update, so the topic to open is read from the same saved library.
     const goal = list.ideas[0]?.title;
+    // IDs are made inside the change, so the topic to open is read from the same stored library.
     let lessonId: string | undefined;
-    update((l) => {
-      const after = fn(l);
-      const card = after.cards.find((c) => c.projectId === projectId && goal && (c.term === goal || c.answer === goal));
-      lessonId = card?.lessonId ?? currentLesson(projectLessons(after, projectId))?.id;
-      return after;
+    const r = await fileInto(g, starter, result, { match, projectId }, since, {
+      quotes: [],
+      focus: "ideas",
+      quotesAsked: false,
+      after: (l, filed) => {
+        const started = logEvent(l, "shortlist_started", { ideas: list.ideas.length, pages: filed.ids.length, existing: !!match });
+        const logged = appendPilotEvent(started, "shortlist_started", { shortlist: shortlistId.current, pages: filed.ids.length, existing: !!match }, new Date(), `${shortlistId.current}:started`);
+        const card = logged.cards.find((c) => c.projectId === projectId && goal && (c.term === goal || c.answer === goal));
+        lessonId = card?.lessonId ?? currentLesson(projectLessons(logged, projectId))?.id;
+        return logged;
+      },
     });
+    if (!r || r === "stopped") {
+      setStartingDrill(false);
+      return;
+    }
     if (lessonId)
       try {
         sessionStorage.setItem(SHORTLIST_HANDOFF, JSON.stringify({ lessonId, id: shortlistId.current }));
@@ -476,6 +520,17 @@ export default function SortPage() {
                 last={last}
                 onUndo={undo}
               />
+            )}
+            {/* Skipping the last idea leaves no shortlist; its Undo stays. */}
+            {!(shortlist && shortGroup) && last && (
+              <p className="mb-8 flex items-center gap-1 text-[15px] text-muted" aria-live="polite">
+                <span>
+                  {last.d === "skip" ? "Skipped" : last.d === "star" ? "Starred" : "Star removed from"} {last.title}.
+                </span>
+                <button className="h-11 rounded-[10px] px-2 font-extrabold text-ink hover:bg-shelf" onClick={undo}>
+                  Undo
+                </button>
+              </p>
             )}
             <h2 className="text-[26px] font-black leading-tight tracking-tight">
               {visible.length} study set{visible.length === 1 ? "" : "s"}
@@ -623,7 +678,7 @@ export default function SortPage() {
                           Add all to {match.title.length > 22 ? match.title.slice(0, 21) + "…" : match.title}
                         </button>
                       ) : (
-                        <button className={`btn btn-block ${shortlist && shortGroup ? "btn-secondary" : ""}`} onClick={() => plusFirst("create_project", () => setCreating(g))} disabled={!g.title.trim()}>
+                        <button className={`btn btn-block ${shortlist && shortGroup ? "btn-secondary" : ""}`} onClick={() => plusFirst("create_project", () => setCreating({ g, starter: starterPageIds(g.pageIds, starredIn(g)), since: resetEpoch() }))} disabled={!g.title.trim()}>
                           Create study set
                         </button>
                       )}
@@ -731,17 +786,19 @@ export default function SortPage() {
 
       {creating && (
         <CreateFlow
-          group={creating}
-          pages={creating.pageIds.map((id) => byId.get(id)!).filter(Boolean)}
+          group={creating.g}
+          pages={creating.starter.map((id) => byId.get(id)!).filter(Boolean)}
           lib={lib}
           onClose={() => setCreating(null)}
           onUpdate={update}
-          onCreate={(projectId, fn) => {
-            update(fn);
+          onCreate={async (c) => {
+            const { g, starter, since } = creating;
+            const r = await fileInto(g, starter, c.result, { projectId: c.projectId }, since, { quotes: c.quotes, focus: c.focus, quotesAsked: c.quotesAsked, after: c.after });
             setCreating(null);
+            if (!r || r === "stopped") return;
             // Straight into the first drill (spec 17.2); the set's screen comes after.
-            const first = currentLesson(projectLessons(fn(lib), projectId));
-            router.push(first ? `/app/learn/${first.id}` : `/app/p/${projectId}`);
+            const first = currentLesson(projectLessons(r.lib, c.projectId));
+            router.push(first ? `/app/learn/${first.id}` : `/app/p/${c.projectId}`);
           }}
         />
       )}
@@ -761,7 +818,8 @@ function CreateFlow({
   pages: LibPage[];
   lib: Library;
   onClose: () => void;
-  onCreate: (projectId: string, fn: (l: Library) => Library) => void;
+  /** The built set (from the starter bite): the page files it against what is stored. */
+  onCreate: (c: { projectId: string; result: BuildResult; quotes: QuoteDraft[]; focus: Project["focus"]; quotesAsked: boolean; after?: (l: Library) => Library }) => void;
   onUpdate: (fn: (l: Library) => Library) => void;
 }) {
   const [step, setStep] = useState<"focus" | "building" | "quotes">(group.type === "book" ? "focus" : "building");
@@ -772,11 +830,13 @@ function CreateFlow({
   const title = group.title.trim();
 
   const finish = (b: BuildResult, quotes: QuoteDraft[], asked: boolean, yes: boolean, f: Project["focus"]) => {
-    const projectId = newId();
-    const built = materialize(projectId, b, yes ? quotes : []);
-    onCreate(projectId, (l) => {
-      const next = addProject(l, { ...group, pageIds: pages.map((p) => p.id) }, { ...built, projectId }, { focus: f, quotesAsked: asked });
-      return asked ? logEvent(next, "quotes_answer", { yes, count: yes ? quotes.length : 0 }) : next;
+    onCreate({
+      projectId: newId(),
+      result: b,
+      quotes: yes ? quotes : [],
+      focus: f,
+      quotesAsked: asked,
+      after: asked ? (l) => logEvent(l, "quotes_answer", { yes, count: yes ? quotes.length : 0 }) : undefined,
     });
   };
 

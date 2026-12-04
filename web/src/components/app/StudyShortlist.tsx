@@ -48,7 +48,7 @@ export function StudyShortlist({
                   Skip
                 </button>
                 {onSource && (
-                  <button className="h-11 rounded-[10px] px-2 text-[15px] font-extrabold text-muted hover:bg-paper" onClick={() => onSource(idea)}>
+                  <button className="h-11 rounded-[10px] px-2 text-[15px] font-extrabold text-muted hover:bg-paper" aria-label={`View source of ${idea.title}`} onClick={() => onSource(idea)}>
                     View source
                   </button>
                 )}

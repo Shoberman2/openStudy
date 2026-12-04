@@ -1,6 +1,6 @@
 // "Worth Practicing First" (spec 18): pick the few ideas in a pile of new pages that are worth a first drill.
 // Offline and deterministic. Every idea links back to a sentence that can be found on its source page.
-import type { FactDraft } from "./builder";
+import type { BuildResult, FactDraft } from "./builder";
 import { buildProject, type ClassPage } from "./classbuilder";
 import { isCode } from "./code";
 import { centroid, cosine, tfidf, type Vec } from "./tfidf";
@@ -157,3 +157,37 @@ export function pickShortlist(groups: RankedGroup[], choices: Record<string, Ide
 export function buildShortlist(groups: ShortlistGroup[], pagesById: Map<string, ClassPage>, maxGroups = 4, choices: Record<string, IdeaChoice> = {}): Shortlist | null {
   return pickShortlist(rankGroups(groups, pagesById, maxGroups), choices);
 }
+
+const norm = (s?: string) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Leaves out cards for ideas the learner skipped (spec 23). A card matches by its idea key, or, when
+ * another builder wrote it (Smart Organize), when it is on the same page and is about the skipped
+ * idea: its term, answer or concept is that idea, or its statement starts with it ("A stack is ...").
+ */
+export function withoutSkipped(result: BuildResult, choices: Record<string, IdeaChoice> = {}): BuildResult {
+  const byPage = new Map<string, string[]>();
+  for (const [key, c] of Object.entries(choices)) {
+    const i = key.indexOf(":");
+    if (c.d !== "skip" || i <= 0) continue;
+    byPage.set(key.slice(0, i), [...(byPage.get(key.slice(0, i)) ?? []), key.slice(i + 1)]);
+  }
+  if (!byPage.size) return result;
+  const about = (d: FactDraft, goal: string) => {
+    if (isCode(goal)) return [d.term, d.answer, d.cloze].some((x) => x?.trim() === goal) || d.statement.trimStart().startsWith(goal);
+    const g = norm(goal);
+    if (!g) return false;
+    if ([d.term, d.answer, d.concept, d.cloze].some((x) => norm(x) === g)) return true;
+    // `norm` leaves only letters, digits and spaces, so the idea is safe to put in a pattern.
+    return new RegExp(`^(?:(?:a|an|the) )?${g}(?: |$)`, "u").test(norm(d.statement));
+  };
+  const skipped = (d: FactDraft) => {
+    const goals = d.pageId ? byPage.get(d.pageId) : undefined;
+    return !!goals && (goals.includes((draftKey(d) ?? "").slice(d.pageId!.length + 1)) || goals.some((g) => about(d, g)));
+  };
+  const lessons = result.lessons
+    .map((l) => ({ ...l, cards: l.cards.filter((c) => !skipped(c)) }))
+    .filter((l) => l.cards.length || l.pictures?.length);
+  return { ...result, lessons };
+}
+

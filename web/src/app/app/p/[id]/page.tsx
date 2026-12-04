@@ -4,9 +4,10 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { draftKey } from "@/engine/salience";
+import { withoutSkipped } from "@/engine/salience";
 import { appendPilotEvent } from "@/engine/pilot";
-import { markBuilt, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
+import { markBuilt, nextBite, readingOrder, restrictBuild, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
+import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { buildLessons } from "@/lib/ai";
 import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
@@ -27,7 +28,7 @@ import { ProgressBar, Sheet } from "@/components/ui/basics";
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
-  const { lib, ready, update } = useLibrary();
+  const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
   const router = useRouter();
   const [tab, setTab] = useState<"topics" | "pages">("topics");
   const [open, setOpen] = useState<Lesson | null>(null);
@@ -62,24 +63,30 @@ export default function ProjectPage() {
   const waiting = unbuiltPageIds(lib, project.id);
   const findMore = async () => {
     setFinding(true);
-    const ids = waiting.slice(0, STARTER_PAGES);
-    const bite = lib.pages.filter((p) => ids.includes(p.id));
+    const since = resetEpoch();
+    // The next 12 in reading order, so a set is built front to back.
+    const ids = nextBite(lib, project.id);
+    const bite = readingOrder(lib.pages.filter((p) => ids.includes(p.id)));
     const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(bite), lib.profile);
-    // Ideas skipped on the shortlist stay out.
-    const skipped = new Set(Object.entries(lib.webStudy?.choices ?? {}).filter(([, c]) => c.d === "skip").map(([k]) => k));
-    const kept = {
-      ...result,
-      lessons: result.lessons
-        .map((l) => ({ ...l, cards: l.cards.filter((c) => !skipped.has(draftKey(c) ?? "")) }))
-        .filter((l) => l.cards.length || l.pictures?.length),
-    };
-    update((l) => {
-      const hasQuotes = l.lessons.some((x) => x.projectId === project.id && x.kind === "quotes");
-      const next = markBuilt(extendProject(l, project.id, [], kept, hasQuotes || project.focus === "ideas+quotes" ? kept.quotes : []), ids);
-      const props = { pages: ids.length, built: next.lessons.length - l.lessons.length };
-      return appendPilotEvent(logEvent(next, "more_ideas_built", props), "more_ideas_built", props);
-    });
-    setFinding(false);
+    try {
+      // Against what every tab has stored: pages another tab already built, moved or deleted are left out.
+      await commitChange((l) => {
+        const set = l.projects.find((p) => p.id === project.id);
+        const still = new Set(set ? unbuiltPageIds(l, set.id) : []);
+        const ok = new Set(ids.filter((id) => still.has(id)));
+        if (!set || !ok.size) return l;
+        // Ideas skipped on the shortlist stay out, whichever builder wrote them.
+        const kept = withoutSkipped(restrictBuild(result, ok, ok.size === ids.length), l.webStudy?.choices);
+        const hasQuotes = l.lessons.some((x) => x.projectId === set.id && x.kind === "quotes");
+        const next = markBuilt(extendProject(l, set.id, [], kept, hasQuotes || set.focus === "ideas+quotes" ? kept.quotes : []), [...ok]);
+        const props = { pages: ok.size, built: next.lessons.length - l.lessons.length };
+        return appendPilotEvent(logEvent(next, "more_ideas_built", props), "more_ideas_built", props);
+      }, since);
+    } catch (e) {
+      if (!(e instanceof Error && e.message === CHANGE_STOPPED)) throw e;
+    } finally {
+      setFinding(false);
+    }
   };
   const setType = (t: "book" | "class" | "other") => update((l) => ({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }));
 

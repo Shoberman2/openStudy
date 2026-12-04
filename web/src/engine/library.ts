@@ -185,16 +185,22 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
     lessons: merge(lib.lessons, incoming.lessons),
     cards: merge(lib.cards, incoming.cards),
     events: [...lib.events, ...incoming.events.filter((e) => !seenEvents.has(eventKey(e)))].sort((a, b) => a.t.localeCompare(b.t)),
+    // A backup's waiting pages (spec 23) still wait; nothing else of a backup's web state is taken.
+    ...(incoming.webStudy?.unbuilt && Object.keys(incoming.webStudy.unbuilt).length
+      ? { webStudy: { ...(lib.webStudy ?? {}), schema: 1 as const, unbuilt: { ...(lib.webStudy?.unbuilt ?? {}), ...incoming.webStudy.unbuilt } } }
+      : {}),
   };
 }
 
 /** Export form: strips local image keys (not portable). */
 export function exportLibrary(lib: Library): Library {
-  // Device-only web state (spec 21) stays on the device.
-  const { webStudy: _local, ...portable } = lib;
-  void _local;
+  // Device-only web state (spec 21) stays on the device, except the pages a set is still waiting to
+  // build (spec 23): without them a restored set could never reach those pages.
+  const { webStudy: local, ...portable } = lib;
+  const unbuilt = local?.unbuilt;
   return {
     ...portable,
+    ...(unbuilt && Object.keys(unbuilt).length ? { webStudy: { schema: 1 as const, unbuilt } } : {}),
     pages: lib.pages.map((p) => {
       const copy = { ...p };
       delete copy.image;

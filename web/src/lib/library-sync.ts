@@ -49,6 +49,9 @@ const fold = (raw: unknown, journal: JournalEntry[]): Library => {
  */
 type Own = JournalEntry & { state: "inflight" | "landed" | "failed" | "done" };
 
+/** Thrown by `commitChange` when the library was Reset (here or in another tab) since the work began. */
+export const CHANGE_STOPPED = "change_stopped";
+
 export class LibrarySync {
   latest: Library = emptyLibrary();
   readonly id = Math.random().toString(36).slice(2);
@@ -168,6 +171,38 @@ export class LibrarySync {
         throw e;
       }
       return { ...result!, lib: this.latest };
+    });
+  }
+
+  /** The reset id this tab is on: pass it to `commitChange` when slow work (a build) begins. */
+  get resetEpoch(): string | undefined {
+    return this.epoch;
+  }
+
+  /**
+   * A change that must see what every tab has stored, not this tab's copy (spec 23: filing pages into
+   * sets, Find more ideas). `fn` runs on the stored library inside one storage transaction, so two
+   * tabs filing the same pages cannot both file them; it returns its input to change nothing. Throws
+   * CHANGE_STOPPED when a Reset happened after `since` (the epoch read when the work began).
+   */
+  commitChange(fn: (stored: Library) => Library, since: string | undefined): Promise<Library> {
+    const gen = this.generation;
+    return this.enqueue(async () => {
+      if (gen !== this.generation || since !== this.epoch) throw new Error(CHANGE_STOPPED);
+      await this.retryFailed();
+      try {
+        const { lib, present } = await this.transact((raw, journal) => {
+          const base = fold(raw, journal);
+          if (epochOf(base) !== since) throw new Error(CHANGE_STOPPED);
+          const next = fn(base);
+          return next === base && !journal.length ? null : next;
+        });
+        this.adopt(lib, gen, present);
+      } catch (e) {
+        if (e instanceof Error && e.message === CHANGE_STOPPED) void this.refresh();
+        throw e;
+      }
+      return this.latest;
     });
   }
 

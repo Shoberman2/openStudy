@@ -1,17 +1,19 @@
 // Triage for a big inbox (spec 23): which suggested study sets are sure enough to file in one
 // action, and which need a look first. Wraps `groupPages` without changing how it groups.
-import { FILE_KINDS, groupPages, LOOSE_NOTES, normalizeKey, UNSORTED, type GroupPage } from "./grouping";
+import type { BuildResult } from "./builder";
+import { FILE_KINDS, findCourseCode, groupPages, LOOSE_NOTES, normalizeKey, UNSORTED, type GroupPage } from "./grouping";
 import { authorsConflict, titlesMatch } from "./identity";
-import type { IdeaChoice, LaterHold, Library, WebStudy } from "./types";
+import type { IdeaChoice, LaterHold, Library, Page, WebStudy } from "./types";
 
 export type TriageGroup = { key: string; title: string; author?: string; pageIds: string[] };
 
 /**
  * Why a set needs a look: `unsorted` (no name), `photos` (a pile of photos by time taken), `guess`
  * (some pages joined by their wording, not by a name, file, note or shared header), `author`
- * (the matching study set has another author), `several` (more than one study set could take it).
+ * (the matching study set has another author), `several` (more than one study set could take it),
+ * `mixed` (its pages name different authors, or different course codes in their headers).
  */
-export type TriageReason = "unsorted" | "photos" | "guess" | "author" | "several";
+export type TriageReason = "unsorted" | "photos" | "guess" | "author" | "several" | "mixed";
 export type Triage = { strength: "strong" } | { strength: "uncertain"; reason: TriageReason };
 
 /** The group each page would form from its own unit (its file or note, or itself) with nothing else around. */
@@ -35,7 +37,8 @@ export function triageGroups(groups: TriageGroup[], pagesById: Map<string, Group
   const out = new Map<string, Triage>();
   for (const g of groups) {
     const title = g.title.trim();
-    if (!title || title === UNSORTED || title === LOOSE_NOTES || g.key === "unsorted") {
+    // By its title: a set the learner renamed on Sort is judged by its pages, not its first suggestion.
+    if (!title || title === UNSORTED || title === LOOSE_NOTES) {
       out.set(g.key, { strength: "uncertain", reason: "unsorted" });
       continue;
     }
@@ -63,6 +66,14 @@ export function triageGroups(groups: TriageGroup[], pagesById: Map<string, Group
       out.set(g.key, { strength: "uncertain", reason: "guess" });
       continue;
     }
+    // Same title, different books or courses: "Atomic Habits" by two authors, or "BIO 101" and "BIO 102"
+    // headers (header keys drop digits, since page numbers vary).
+    const authors = [...new Set(pages.map((p) => p.suggestedAuthor?.trim()).filter((a): a is string => !!a))];
+    const codes = new Set(pages.map((p) => (p.header ? findCourseCode(p.header)?.code : undefined)).filter(Boolean));
+    if (codes.size > 1 || authors.some((a, i) => authors.slice(i + 1).some((b) => authorsConflict(a, b)))) {
+      out.set(g.key, { strength: "uncertain", reason: "mixed" });
+      continue;
+    }
     const sameTitle = projects.filter((p) => titlesMatch(p.title, title));
     const fits = sameTitle.filter((p) => !authorsConflict(p.author, g.author));
     if (fits.length > 1) out.set(g.key, { strength: "uncertain", reason: "several" });
@@ -79,6 +90,7 @@ export const REASON_COPY: Record<TriageReason, string> = {
   guess: "Some pages were matched by their wording, not by a name.",
   author: "A study set with this title has a different author.",
   several: "More than one study set could take these pages.",
+  mixed: "These pages name different authors or courses.",
 };
 
 /** Pages a large set is first built from; the rest wait for Find more ideas. */
@@ -175,4 +187,53 @@ export function markBuilt(lib: Library, pageIds: string[]): Library {
       changed = true;
     }
   return changed ? { ...lib, webStudy: { ...web(lib), schema: 1, unbuilt } } : lib;
+}
+
+/**
+ * Which of a set's pages can still be filed, read from the stored library when the change is made
+ * (spec 23): pages another tab filed, saved for later or deleted meanwhile are left out. Null when
+ * none are left. `whole` says every page of the starter bite is still free.
+ */
+export function freeToFile(lib: Library, pageIds: string[], starter: string[]): { ids: string[]; bite: Set<string>; rest: string[]; whole: boolean } | null {
+  const free = new Set(sortablePages(lib).map((p) => p.id));
+  const ids = pageIds.filter((id) => free.has(id));
+  if (!ids.length) return null;
+  const bite = new Set(starter.filter((id) => free.has(id)));
+  return { ids, bite, rest: ids.filter((id) => !bite.has(id)), whole: bite.size === starter.length };
+}
+
+/** A build keeps only what came from pages it may use; with part of the bite gone, drafts with no page go too. */
+export function restrictBuild(result: BuildResult, keep: Set<string>, whole: boolean): BuildResult {
+  const ok = (id?: string) => (id ? keep.has(id) : whole);
+  if (whole && result.lessons.every((l) => l.cards.every((c) => ok(c.pageId)) && (l.pictures ?? []).every((p) => ok(p.pageId))) && result.quotes.every((q) => ok(q.pageId)))
+    return result;
+  return {
+    lessons: result.lessons
+      .map((l) => ({ ...l, cards: l.cards.filter((c) => ok(c.pageId)), pictures: l.pictures?.filter((p) => ok(p.pageId)) }))
+      .filter((l) => l.cards.length || l.pictures?.length),
+    quotes: result.quotes.filter((q) => ok(q.pageId)),
+  };
+}
+
+/** Reading order for a set's waiting pages: by file and its page order, then printed page number, then time added. */
+export function readingOrder<T extends Pick<Page, "sourceName" | "sourceIndex" | "pageNumber" | "createdAt">>(pages: T[]): T[] {
+  return pages
+    .map((p, i) => ({ p, i }))
+    .sort(
+      (a, b) =>
+        (a.p.sourceName ?? "").localeCompare(b.p.sourceName ?? "") ||
+        (a.p.sourceIndex ?? 0) - (b.p.sourceIndex ?? 0) ||
+        (a.p.pageNumber ?? 0) - (b.p.pageNumber ?? 0) ||
+        a.p.createdAt.localeCompare(b.p.createdAt) ||
+        a.i - b.i,
+    )
+    .map((x) => x.p);
+}
+
+/** The next bite Find more ideas builds for a set: its waiting pages in reading order, at most 12. */
+export function nextBite(lib: Library, projectId: string, limit = STARTER_PAGES): string[] {
+  const waiting = new Set(unbuiltPageIds(lib, projectId));
+  return readingOrder(lib.pages.filter((p) => waiting.has(p.id)))
+    .slice(0, limit)
+    .map((p) => p.id);
 }

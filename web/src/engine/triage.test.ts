@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { applyDelta, diffLibrary } from "./delta";
 import { groupPages } from "./grouping";
-import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
-import { pickShortlist, STAR_BONUS, type RankedGroup, type StudyIdea } from "./salience";
+import type { BuildResult, FactDraft } from "./builder";
+import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary } from "./library";
+import { pickShortlist, STAR_BONUS, withoutSkipped, type RankedGroup, type StudyIdea } from "./salience";
 import {
   decideIdea,
+  freeToFile,
   ideaPage,
   markBuilt,
   markUnbuilt,
+  nextBite,
   restoreToInbox,
+  restrictBuild,
   saveForLater,
   savedPages,
   sortablePages,
   starterPageIds,
   triageGroups,
+  unbuiltPageIds,
 } from "./triage";
 import type { Library, Page } from "./types";
 
@@ -184,3 +189,106 @@ describe("pages waiting for Find more ideas (spec 23)", () => {
     expect(markBuilt(lib, ["zzz"])).toBe(lib);
   });
 });
+
+describe("sure sets stay apart when their sources disagree (spec 23)", () => {
+  it("two Books excerpts with one title and different authors need a look", () => {
+    const pages = [
+      page("b1", { kind: "note", suggestedTitle: "Habits", suggestedAuthor: "James Clear", verbatim: true }, "Habits compound over time like interest."),
+      page("b2", { kind: "note", suggestedTitle: "Habits", suggestedAuthor: "Charles Duhigg", verbatim: true }, "Every habit has a cue, a routine and a reward."),
+    ];
+    const r = triageOf(pages);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ strength: "uncertain", reason: "mixed" });
+  });
+
+  it("screenshots headed BIO 101 and BIO 102 are not filed as one sure set", () => {
+    const pages = [
+      page("s1", { header: "BIO 101 Cells" }, "Cells have membranes that control what enters."),
+      page("s2", { header: "BIO 101 Cells" }, "The nucleus holds the DNA of the cell."),
+      page("s3", { header: "BIO 102 Cells" }, "Mitosis makes two identical daughter cells."),
+      page("s4", { header: "BIO 102 Cells" }, "Meiosis makes four cells with half the chromosomes."),
+    ];
+    // Header keys drop digits, so grouping joins them; triage must not call that sure.
+    const r = triageOf(pages);
+    expect(r.map((g) => g.pages)).toEqual([4]);
+    expect(r[0]).toMatchObject({ strength: "uncertain", reason: "mixed" });
+  });
+
+  it("a set renamed on Sort is judged by its pages, not by its first suggestion", () => {
+    const pages = [page("u1", { suggestedTitle: "Errands" }, "Pick up the dry cleaning and call the dentist.")];
+    const t = triageGroups([{ key: "unsorted", title: "Errands", pageIds: ["u1"] }], new Map(pages.map((p) => [p.id, p])), []);
+    expect(t.get("unsorted")).toEqual({ strength: "strong" });
+  });
+});
+
+describe("filing against what is stored (spec 23)", () => {
+  const draft = (pageId: string | undefined, statement: string): FactDraft => ({ pageId, statement, cloze: "x", question: "q", answer: "a", distractors: [], falseStatement: "f" });
+  const result: BuildResult = {
+    lessons: [
+      { title: "One", summary: "", cards: [draft("a", "A is first."), draft("b", "B is second.")] },
+      { title: "Two", summary: "", cards: [draft("c", "C is third."), draft(undefined, "No page.")] },
+    ],
+    quotes: [{ pageId: "c", text: "C said it." }],
+  };
+
+  it("files only pages still in the inbox, and keeps cards only from those pages", () => {
+    let lib = libWith(page("a"), page("b"), page("c"), page("d"));
+    // Another tab filed c and saved d for later meanwhile.
+    lib = saveForLater({ ...lib, pages: lib.pages.map((p) => (p.id === "c" ? { ...p, projectId: "other" } : p)) }, ["d"]);
+    const free = freeToFile(lib, ["a", "b", "c", "d"], ["a", "c"])!;
+    expect(free).toMatchObject({ ids: ["a", "b"], rest: ["b"], whole: false });
+    expect([...free.bite]).toEqual(["a"]);
+    const kept = restrictBuild(result, free.bite, free.whole);
+    expect(kept.lessons.map((l) => [l.title, l.cards.map((c) => c.statement)])).toEqual([["One", ["A is first."]]]);
+    expect(kept.quotes).toEqual([]);
+    expect(freeToFile(lib, ["c", "d"], ["c"])).toBeNull();
+  });
+
+  it("an untouched build is passed through as is", () => {
+    expect(restrictBuild(result, new Set(["a", "b", "c"]), true)).toBe(result);
+  });
+});
+
+describe("Find more ideas reads front to back (spec 23)", () => {
+  it("takes the next pages in printed page order, whatever order they were imported in", () => {
+    const shots = Array.from({ length: 40 }, (_, i) => page(`p${40 - i}`, { projectId: "s1", pageNumber: 40 - i, createdAt: `2026-12-04T10:${String(i).padStart(2, "0")}:00.000Z` }));
+    let lib = libWith(...shots);
+    lib = markUnbuilt(lib, "s1", shots.filter((p) => p.pageNumber! > 12).map((p) => p.id));
+    expect(nextBite(lib, "s1")).toEqual(Array.from({ length: 12 }, (_, i) => `p${13 + i}`));
+  });
+});
+
+describe("skipped ideas stay out of later builds (spec 23)", () => {
+  const card = (pageId: string, statement: string, extra: Partial<FactDraft> = {}): FactDraft => ({ pageId, statement, cloze: "x", question: "q", answer: "a", distractors: [], falseStatement: "f", ...extra });
+  it("leaves out a Smart Organize card about the skipped idea on the same page, and nothing else", () => {
+    const result: BuildResult = {
+      lessons: [
+        {
+          title: "Structures",
+          summary: "",
+          cards: [
+            card("p13", "A stack is a last in, first out structure.", { cloze: "last in, first out", answer: "last in, first out" }),
+            card("p13", "A queue is first in, first out.", { cloze: "first in, first out" }),
+            card("p14", "A stack frame holds a function's local variables."),
+          ],
+        },
+      ],
+      quotes: [],
+    };
+    const kept = withoutSkipped(result, { "p13:stack": { d: "skip", at: "2026-12-04T10:00:00.000Z" } });
+    expect(kept.lessons[0].cards.map((c) => c.statement)).toEqual(["A queue is first in, first out.", "A stack frame holds a function's local variables."]);
+    expect(withoutSkipped(result, {})).toBe(result);
+  });
+});
+
+describe("a backup keeps the pages a set is waiting to build (spec 23)", () => {
+  it("restoring it into an empty library leaves them waiting for Find more ideas", () => {
+    let lib = libWith(...Array.from({ length: 13 }, (_, i) => page(`p${i + 1}`, { projectId: "s1" })));
+    lib = markUnbuilt(lib, "s1", ["p13"]);
+    const backup = JSON.parse(JSON.stringify(exportLibrary(lib)));
+    expect(Object.keys(backup.webStudy)).toEqual(["schema", "unbuilt"]);
+    const restored = mergeLibrary(emptyLibrary(), normalizeLibrary(backup));
+    expect(unbuiltPageIds(restored, "s1")).toEqual(["p13"]);
+  });
+});
+
