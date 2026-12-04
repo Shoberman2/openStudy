@@ -32,9 +32,15 @@ export function normalizeKey(s?: string): string {
   return (s ?? "").toLowerCase().replace(/[\d\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Title key: like normalizeKey but keeps digits, so "BIO 101" and "BIO 102" stay apart. */
+/** Title key: like normalizeKey but keeps digits, so "BIO 101" and "BIO 102" stay apart, and "C++" and "C#" stay apart from "C". */
 function titleKey(s?: string): string {
-  return (s ?? "").toLowerCase().replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
+  return (s ?? "")
+    .toLowerCase()
+    .replace(/(\p{L})\+\+/gu, "$1pp")
+    .replace(/(\p{L})#/gu, "$1sharp")
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function mostCommon(values: string[]): string | undefined {
@@ -147,7 +153,8 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
   for (const p of rest) {
     const isNote = !!p.noteId;
     if (isNote || (p.sourceName && p.kind && FILE_KINDS.has(p.kind))) {
-      const key = isNote ? "n:" + p.noteId : "f:" + p.sourceName;
+      // Two files of one name from different folders ("index.qmd") are two units when their titles differ.
+      const key = isNote ? "n:" + p.noteId : "f:" + p.sourceName + "\u0000" + (p.sourceTitle?.trim() ?? "");
       const f = files.get(key) ?? [];
       f.push(p);
       files.set(key, f);

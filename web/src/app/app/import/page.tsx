@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { hasBridgeMarker, importNotes, isNotesExport, notesSummary, parseBridgeText, type AppleNote } from "@/engine/applenotes";
 import { logEvent } from "@/engine/library";
 import { parseNotes, stripHtml } from "@/engine/notes";
-import { dropDuplicates } from "@/engine/dedupe";
+import { dropDuplicates, keepSourceBook } from "@/engine/dedupe";
 import { parseWordList, wordListText } from "@/engine/words";
 import type { Library, Page as LibPage } from "@/engine/types";
 import { localDay, newId } from "@/engine/util";
@@ -26,7 +26,7 @@ type Mode = "files" | "notes";
 /** Adds pages, dropping duplicates of the library and of each other (spec 10.3). */
 function addPages(lib: Library, pages: LibPage[]): { lib: Library; added: number; duplicates: number } {
   const { fresh, duplicates } = dropDuplicates(lib.pages, pages.filter((p) => p.text.trim()));
-  return { lib: { ...lib, pages: [...lib.pages, ...fresh] }, added: fresh.length, duplicates };
+  return { lib: { ...lib, pages: [...lib.pages, ...fresh.map(keepSourceBook)] }, added: fresh.length, duplicates };
 }
 
 const dupLine = (n: number) => (n ? ` ${n} ${n === 1 ? "was a duplicate" : "were duplicates"}.` : "");
@@ -290,7 +290,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         </span>
         <span className="mt-4 max-w-[420px] text-[20px] font-black leading-tight">Drop your notes, slides, PDFs, docs or photos.</span>
         <span className="mt-2 max-w-[380px] text-[15px] text-muted">
-          Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first.
+          Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first. For Kindle highlights, add My Clippings.txt from the Kindle&apos;s documents folder.
         </span>
         <span className="btn btn-sm mt-5">
           <Upload size={18} strokeWidth={2.5} /> Choose files
@@ -298,7 +298,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         <input
           type="file"
           multiple
-          accept="image/*,.pdf,application/pdf,.pptx,.docx,.txt,.md,.markdown,.html,.htm,text/plain,text/markdown,text/html,.json,application/json"
+          accept="image/*,.pdf,application/pdf,.pptx,.docx,.txt,.md,.markdown,.html,.htm,.r,.rmd,.qmd,text/plain,text/markdown,text/html,.json,application/json"
           className="sr-only"
           data-testid="file-input"
           onChange={(e) => {

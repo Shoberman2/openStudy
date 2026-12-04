@@ -1,6 +1,6 @@
 // Save from Apple Books (spec 20): text shared or copied from Books becomes inbox pages,
 // one per excerpt, grouped by the book named in its footer.
-import { dropDuplicates } from "./dedupe";
+import { dropDuplicates, keepSourceBook } from "./dedupe";
 import { logEvent } from "./library";
 import { parseNotes } from "./notes";
 import type { Library, Page } from "./types";
@@ -32,7 +32,10 @@ export type SavedExcerpts = { lib: Library; added: Page[]; duplicates: number };
 export function saveExcerpts(lib: Library, text: string, via: "link" | "paste", now: Date = new Date()): SavedExcerpts {
   const pages = excerptPages(text, now);
   if (!pages.length) return { lib, added: [], duplicates: 0 };
-  const { fresh, duplicates } = dropDuplicates(lib.pages, pages);
+  const dropped = dropDuplicates(lib.pages, pages);
+  // The book it came from stays with the page, so renaming its group in Sort does not make a re-share new.
+  const fresh = dropped.fresh.map(keepSourceBook);
+  const duplicates = dropped.duplicates;
   const next = { ...lib, pages: [...lib.pages, ...fresh] };
   return { lib: logEvent(next, "import", { kind: "books_excerpt", via, count: fresh.length, duplicates }, now), added: fresh, duplicates };
 }
