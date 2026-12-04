@@ -214,7 +214,9 @@ final class AccountController: ObservableObject {
     func submit(_ mode: Mode, email: String, password: String) async -> String? {
         if let problem = Self.check(email: email, password: password) { return problem }
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        if remote == nil, let server { remote = await ServerConfig.fetch(server) }
+        // Through refreshConfig, like every other ask: an answer that arrives after a newer one is not
+        // used, and the one used is timed and re-checked (spec 24).
+        if remote == nil, let server { await refreshConfig(server) }
         guard let auth else { return "Could not reach OpenStudy. Check your connection." }
         do {
             let s = mode == .create ? try await auth.signUp(email: e, password: password) : try await auth.signIn(email: e, password: password)
