@@ -8,6 +8,7 @@ import type { Exercise } from "@/engine/exercises";
 import { isCode, typedCodeTokens } from "@/engine/code";
 import { daysBetween, markExposed, proofDay, provable, recordStudyAttempt } from "@/engine/mastery";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
+import { recordStreakDay, streakOf } from "@/engine/streak";
 import { isDue } from "@/engine/srs";
 import { QUANTITY_RIGHT, checkTyped, quantity, quantityOff } from "@/engine/check";
 import { containsTerm, normalizeAnswer } from "@/engine/text";
@@ -49,6 +50,8 @@ type Track = {
   firstProduction: boolean;
   qualifying: number;
   answered: number;
+  /** XP from memory (spec 27): first answers typed right, unhelped. */
+  xp: number;
 };
 
 /** sessionStorage handoff from "Start this drill" to the drill it opens. */
@@ -114,6 +117,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         firstProduction: false,
         qualifying: 0,
         answered: 0,
+        xp: 0,
       };
       track.current = t;
       const n = { new: 0, due: 0, early: 0 };
@@ -151,6 +155,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       const t = track.current;
       if (!t) return;
       // Helped: a card already answered in this drill, or an answer printed in the question.
+      t.xp += memoryPoint(a, t.seen);
       const assisted = a.ex.cardIds.some((id) => t.seen.has(id)) || answerShown(a.ex);
       for (const id of a.ex.cardIds) t.seen.add(id);
       if (!a.first) return;
@@ -194,23 +199,37 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
     for (const id of helpedBySource(t.pageOf, ex.cardIds)) t.seen.add(id);
   }, []);
 
-  const finish = useCallback(() => {
+  /** Ends the drill and returns its XP from memory (0 when no drill was started). */
+  const finish = useCallback((): number => {
     const t = track.current;
-    if (!t) return;
+    if (!t) return 0;
     track.current = null;
     const now = new Date();
     update((l) => {
       if (l.webStudy?.resetId !== t.resetId) return l;
+      // The streak as this drill leaves it (the page records the day with the rest of the finish).
+      const before = streakOf(l, now);
+      const after = streakOf(recordStreakDay(l, now), now);
       const next = appendPilotEvent(
         l,
         "drill_finished",
-        { session: t.id, qualifying: t.qualifying, answered: t.answered, seconds: Math.round((now.getTime() - t.started) / 1000) },
+        {
+          session: t.id,
+          qualifying: t.qualifying,
+          answered: t.answered,
+          seconds: Math.round((now.getTime() - t.started) / 1000),
+          xp: t.xp,
+          streak: after.current,
+          streak_day: !before.studiedToday,
+          repaired: !before.studiedToday && after.repairedYesterday,
+        },
         now,
         `${t.id}:finish`,
         t.run,
       );
       return t.sample ? next : recordActivity(next, t.qualifying, now, t.id);
     });
+    return t.xp;
   }, [update]);
 
   return useMemo(() => ({ start, attempt, source, finish }), [start, attempt, source, finish]);
@@ -283,6 +302,19 @@ export function stillDue(lib: Library, card: string, read: string | undefined): 
   if (read === undefined) return undefined;
   const c = lib.cards.find((x) => x.id === card);
   return c && c.srs.state !== "new" && c.srs.due === read ? read : undefined;
+}
+
+/**
+ * XP from memory (spec 27): 1 for a first answer typed right (a typed answer, a term for its definition,
+ * or the rest of a quote from its opening words) on a card not yet seen in the session, its source not
+ * opened, and the answer not printed in the question. Choices, self-checks, retries and re-asked
+ * questions earn nothing. `seen` is the session's cards answered (or whose page was opened) before this one.
+ */
+export function memoryPoint(a: AttemptInfo, seen: ReadonlySet<string>): number {
+  if (!a.first || a.verdict !== "correct" || !PRODUCTION.has(a.ex.type)) return 0;
+  if (a.ex.cardIds.some((id) => seen.has(id))) return 0;
+  // A quote's opening words are its question, not its answer.
+  return a.ex.type === "q-recall" || !answerShown(a.ex) ? 1 : 0;
 }
 
 /** The cards a source page shows the answers of: the exercise's own, and every card from the same page. */

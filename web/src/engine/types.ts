@@ -207,13 +207,15 @@ export type WebStudy = {
   proofs?: Record<string, ProofAttempt>;
   /** When each card was first studied in the proof lane, by card id. Two tabs keep the earlier one. */
   exposures?: Record<string, Exposure>;
+  /** Local dates (YYYY-MM-DD) on which a drill was finished: the kind streak's days (spec 27). */
+  streakDays?: Record<string, 1>;
 };
 
 /** A card's first exposure (spec 26): the time, and the local date then (so a time zone change never moves it). */
 export type Exposure = { at: string; day: string };
 
 /** WebStudy fields that are maps of independent entries, so two tabs can each add entries without losing the other's. */
-export const WEB_MAPS = ["choices", "later", "unbuilt", "activity", "pilotRuns", "pilot", "proofs", "exposures"] as const;
+export const WEB_MAPS = ["choices", "later", "unbuilt", "activity", "pilotRuns", "pilot", "proofs", "exposures", "streakDays"] as const;
 export type WebMapKey = (typeof WEB_MAPS)[number];
 
 export type Library = {

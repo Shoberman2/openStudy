@@ -1,6 +1,7 @@
 "use client";
 
 // Home (spec 17.2): today's queue on top, one action to start it, then the study sets as plain rows.
+import { Flame } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -10,6 +11,7 @@ import { buildPlan } from "@/engine/plan";
 import { buildPractice } from "@/engine/session";
 import { useLibrary } from "@/lib/store";
 import { sortablePages } from "@/engine/triage";
+import { streakOf, type Streak } from "@/engine/streak";
 import { AppHeader, Loading, Page } from "@/components/app/AppChrome";
 import { FeasibilityNotice, PlanRow, itemHref } from "@/components/app/PlanRows";
 
@@ -62,6 +64,7 @@ export default function Home() {
               About {planned} min of your {today.budget} min
               {over > 0 ? (testToday ? `. Over by ${over} min to stay on track for your exam.` : `. Over by ${over} min.`) : "."}
             </p>
+            <StreakLine streak={streakOf(lib, now)} />
             <ul className="mt-4 grid grid-cols-1 gap-1">
               {items.map((it, i) => (
                 <PlanRow key={i} item={it} lib={lib} />
@@ -141,5 +144,21 @@ export default function Home() {
         )}
       </Page>
     </>
+  );
+}
+
+/**
+ * The kind streak on Home (spec 27): a quiet line, only while there is a streak to keep. Missing a day
+ * never shows a warning; a missed yesterday says it is repaired for free by studying today.
+ */
+function StreakLine({ streak }: { streak: Streak }) {
+  if (!streak.current) return null;
+  const days = `${streak.current}-day streak.`;
+  const text = streak.studiedToday ? days : streak.repairReady ? `${days} You missed yesterday. Study today and it is repaired for free.` : `${days} Study today to keep it going.`;
+  return (
+    <p className="mt-2 flex items-start gap-1.5 text-[16px] font-bold">
+      <Flame size={18} strokeWidth={2.75} className="mt-[3px] flex-none text-yellow" aria-hidden />
+      <span>{text}</span>
+    </p>
   );
 }

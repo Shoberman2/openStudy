@@ -1,17 +1,7 @@
-// XP, streak and daily goal (spec 5.5).
+// XP bookkeeping and daily goal (spec 5.5). What earns XP, and the streak shown, are in spec 27
+// (`memoryPoint` in lib/drill-log.ts, engine/streak.ts).
 import type { Stats } from "./types";
 import { dayDiff, localDay } from "./util";
-
-export const XP = { correct: 1, lesson: 10, perfect: 5, apply: 3 } as const;
-
-export function sessionXP(o: { correctFirst: number; applyCorrect: number; mistakes: number; completed: boolean }): number {
-  let xp = o.correctFirst * XP.correct + o.applyCorrect * XP.apply;
-  if (o.completed) {
-    xp += XP.lesson;
-    if (o.mistakes === 0) xp += XP.perfect;
-  }
-  return xp;
-}
 
 /** Apply streak rules for activity on `today` (call on XP gain). */
 export function touchStreak(stats: Stats, today: string): Stats {
@@ -45,15 +35,6 @@ export function addXP(stats: Stats, amount: number, now: Date = new Date()): Sta
   const today = localDay(now);
   const s = touchStreak(stats, today);
   return { ...s, xp: s.xp + amount, dayXP: { ...s.dayXP, [today]: (s.dayXP[today] ?? 0) + amount } };
-}
-
-/** Streak as displayed: 0 when the last active day is older than yesterday (and no freeze can cover it). */
-export function displayStreak(stats: Stats, now: Date = new Date()): number {
-  if (!stats.lastActiveDay) return 0;
-  const gap = dayDiff(stats.lastActiveDay, localDay(now));
-  if (gap <= 1) return stats.streak;
-  if (gap === 2 && stats.freezes > 0) return stats.streak;
-  return 0;
 }
 
 export function goalProgress(stats: Stats, dailyGoalXP: number, now: Date = new Date()): number {

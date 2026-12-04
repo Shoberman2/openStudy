@@ -11,6 +11,7 @@ import { relativeTime } from "@/engine/util";
 import { applyGrades, finishPractice } from "@/lib/actions";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
+import { streakOf, type Streak } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -20,7 +21,7 @@ function PracticePageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
   const built = useRef(false);
   const drill = useDrillLog(update);
 
@@ -52,17 +53,17 @@ function PracticePageSession() {
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
-      let xp = 0;
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
+      const xp = drill.finish();
+      let streak = streakOf(lib);
       update((l) => {
-        const r = finishPractice(l, s, count);
-        xp = r.xp;
-        return r.lib;
+        const next = finishPractice(l, s, count, xp);
+        streak = streakOf(next);
+        return next;
       });
-      drill.finish();
-      setDone({ xp, s });
+      setDone({ xp, s, streak });
     },
-    [update, exercises, drill],
+    [update, exercises, drill, lib],
   );
 
   if (!ready || !exercises) return <Loading />;
@@ -72,6 +73,8 @@ function PracticePageSession() {
         title="Review done"
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
+        xp={done.xp}
+        streak={done.streak}
         onContinue={() => router.push("/app")}
       />
     );

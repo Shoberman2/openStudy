@@ -13,6 +13,7 @@ import { applyWrittenConcepts, needsWrittenConcepts, writerInput, writerPages } 
 import { applyGrades, finishLesson } from "@/lib/actions";
 import { writeConcepts } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
+import { streakOf, type Streak } from "@/engine/streak";
 import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
@@ -24,7 +25,7 @@ function LearnPageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
   // Spec 17.2: a class study set without an exam date asks for one after a drill, not in onboarding.
   const [askExam, setAskExam] = useState(false);
   const built = useRef(false);
@@ -67,18 +68,18 @@ function LearnPageSession() {
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
-      let xp = 0;
+      const xp = drill.finish();
+      let streak = streakOf(lib);
       update((l) => {
-        const r = finishLesson(l, lessonId, s);
-        xp = r.xp;
-        return r.lib;
+        const next = finishLesson(l, lessonId, s, xp);
+        streak = streakOf(next);
+        return next;
       });
-      drill.finish();
-      setDone({ xp, s });
+      setDone({ xp, s, streak });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);
     },
-    [update, lessonId, project, lib.lessons, drill],
+    [update, lessonId, project, lib, drill],
   );
 
   if (!ready) return <Loading />;
@@ -98,6 +99,8 @@ function LearnPageSession() {
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
         level={lesson.level}
+        xp={done.xp}
+        streak={done.streak}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       >
         {askExam && (

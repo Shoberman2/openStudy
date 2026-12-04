@@ -1,6 +1,6 @@
 // Profile screen numbers and the subscription status line (spec 11.3). Pure.
 import type { Library } from "./types";
-import { displayStreak } from "./xp";
+import { streakOf } from "./streak";
 
 export type EntitlementStatus = "trialing" | "active" | "past_due" | "canceled" | "expired" | "comp" | "none";
 export type Entitlement = {
@@ -35,10 +35,11 @@ export type ProfileStats = {
 
 export function profileStats(lib: Library, now: Date = new Date()): ProfileStats {
   const first = lib.events.map((e) => e.t).sort()[0];
+  const streak = streakOf(lib, now);
   return {
     xp: lib.stats.xp,
-    streak: displayStreak(lib.stats, now),
-    longestStreak: lib.stats.longestStreak,
+    streak: streak.current,
+    longestStreak: streak.longest,
     projects: lib.projects.filter((p) => !p.sample).length,
     cardsLearned: lib.cards.filter((c) => c.srs.reps >= 1).length,
     sessions: lib.events.filter((e) => e.name === "session_done").length,

@@ -3,6 +3,7 @@ import type { BuildResult, QuoteDraft } from "./builder";
 import { categorize } from "./categories";
 import { defDraft, WORDS_PER_LESSON, wordEntries, wordLessonTitle } from "./classbuilder";
 import { cleanEvent, isIsoTime } from "./pilot";
+import { shiftDay, streakDays } from "./streak";
 import { newSrs } from "./srs";
 import { normalizeForDedupe } from "./text";
 import {
@@ -99,6 +100,8 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const pilot = keep<PilotEvent>(r.pilot, cleanEvent);
   const proofs = keep<ProofAttempt>(r.proofs, cleanProof);
   const exposures = keep<Exposure>(r.exposures, (v) => (isIsoTime(v.at) && isLocalDay(v.day) ? { at: v.at, day: v.day } : null));
+  const streakRaw = keep<1>(r.streakDays, () => null, (v): v is 1 => v === 1);
+  const streakDays = streakRaw && Object.fromEntries(Object.entries(streakRaw).filter(([k]) => isLocalDay(k)));
   return {
     webStudy: {
       schema: 1,
@@ -112,6 +115,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       ...(pilot ? { pilot } : {}),
       ...(proofs ? { proofs } : {}),
       ...(exposures ? { exposures } : {}),
+      ...(streakDays && Object.keys(streakDays).length ? { streakDays } : {}),
     },
   };
 }
@@ -418,13 +422,9 @@ export function continueTarget(lib: Library): { project: Project; lesson: Lesson
 }
 
 export function weekStats(lib: Library, now: Date = new Date()) {
-  const days = new Set<string>();
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    const key = localDay(d);
-    if ((lib.stats.dayXP[key] ?? 0) > 0) days.add(key);
-  }
+  // Days active are streak days (spec 27): a drill finished that day, whatever XP it earned.
+  const weekStart = shiftDay(localDay(now), -6);
+  const days = new Set(streakDays(lib, now).filter((d) => d >= weekStart));
   const since = new Date(now.getTime() - 7 * 86400000).toISOString();
   const done = lib.events.filter((e) => (e.name === "session_done" || e.name === "review_done") && e.t >= since);
   const accs = done.map((e) => e.props?.accuracy).filter((x): x is number => typeof x === "number");

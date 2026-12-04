@@ -12,7 +12,7 @@ import { review, newSrs } from "./srs";
 import { splitSentences, stem } from "./text";
 import type { Profile, Stats } from "./types";
 import { seeded } from "./util";
-import { addXP, displayStreak, sessionXP, touchStreak } from "./xp";
+import { addXP, touchStreak } from "./xp";
 
 const lib = normalizeLibrary(sample as never, new Date("2026-10-10T12:00:00Z"));
 const profile: Profile = { onboarded: true, bringing: ["books"], goals: ["ideas", "quotes"], practice: ["tap"], dailyGoalXP: 20 };
@@ -298,11 +298,6 @@ describe("xp and streaks", () => {
     s = addXP(s, 5, new Date(2026, 9, 1, 20));
     expect(s.dayXP["2026-10-01"]).toBe(17);
     expect(s.xp).toBe(17);
-    expect(displayStreak(s, new Date(2026, 9, 4))).toBe(0);
-  });
-  it("session xp", () => {
-    expect(sessionXP({ correctFirst: 10, applyCorrect: 0, mistakes: 0, completed: true })).toBe(25);
-    expect(sessionXP({ correctFirst: 8, applyCorrect: 1, mistakes: 2, completed: true })).toBe(21);
   });
 });
 

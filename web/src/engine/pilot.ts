@@ -51,12 +51,14 @@ const counts = (names: string) => Object.fromEntries(names.split(" ").map((k) =>
 export const PILOT_FIELDS: Record<string, Field> = {
   ...counts(
     "files pdf images slides docs other added duplicates attention failed ms count typed groups named pages items production " +
-      "eligible_new eligible_due eligible_early qualifying answered seconds sets waiting starter built exposed_days",
+      "eligible_new eligible_due eligible_early qualifying answered seconds sets waiting starter built exposed_days xp streak",
   ),
   existing: "b",
   sample: "b",
   eligible: "b",
   assisted: "b",
+  streak_day: "b",
+  repaired: "b",
   batch: "id",
   shortlist: "id",
   session: "id",

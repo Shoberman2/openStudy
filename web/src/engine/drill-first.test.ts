@@ -119,11 +119,12 @@ describe("drill completion", () => {
   it("finishing a lesson and review still records XP, streaks and the existing events", () => {
     const summary = { total: 5, correctFirst: 5, applyCorrect: 0, mistakes: 0, accuracy: 1, seconds: 60, maxCombo: 5 };
     const lib = { ...emptyLibrary(), projects: [project], lessons: [lesson] };
-    const studied = finishLesson(lib, lesson.id, summary, now);
-    const reviewed = finishPractice(studied.lib, summary, 5, addDays(now, 1));
-    expect(studied.lib.lessons[0]).toMatchObject({ sessions: 1, level: 1 });
-    expect(reviewed.lib.stats).toMatchObject({ xp: studied.xp + reviewed.xp, streak: 2 });
-    expect(reviewed.lib.events.map((e) => e.name)).toEqual(["session_done", "review_done"]);
+    // XP from memory is counted by the drill (spec 27) and passed in.
+    const studied = finishLesson(lib, lesson.id, summary, 4, now);
+    const reviewed = finishPractice(studied, summary, 5, 3, addDays(now, 1));
+    expect(studied.lessons[0]).toMatchObject({ sessions: 1, level: 1 });
+    expect(reviewed.stats).toMatchObject({ xp: 7, streak: 2 });
+    expect(reviewed.events.map((e) => e.name)).toEqual(["session_done", "review_done"]);
   });
 });
 

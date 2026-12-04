@@ -1,0 +1,91 @@
+// The kind streak (spec 27). A streak day is a local date on which you finished a drill: a lesson, a
+// review or a Practice Test. Days in a row make the streak. One missed day between two streak days is
+// repaired for free when you study the day after it, at most once in 7 days; a repaired day counts.
+// Worked out from the days each time, never stored, so every tab and device agrees.
+import type { Library } from "./types";
+import { dayDiff, localDay } from "./util";
+
+/** Days that must pass between two free repairs. */
+export const REPAIR_EVERY_DAYS = 7;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A local date moved by `n` days ("2026-03-01", -1 is "2026-02-28"). */
+export function shiftDay(day: string, n: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/**
+ * Every streak day up to today, in order: the days recorded since the kind streak began
+ * (`webStudy.streakDays`), and before that, every day the library has XP for (`stats.dayXP`, which
+ * also comes from a backup or the iPhone app).
+ */
+export function streakDays(lib: Library, now: Date = new Date()): string[] {
+  const today = localDay(now);
+  const days = new Set<string>();
+  for (const d of Object.keys(lib.webStudy?.streakDays ?? {})) if (DAY.test(d) && d <= today) days.add(d);
+  for (const d of Object.keys(lib.stats.dayXP ?? {})) if (DAY.test(d) && d <= today) days.add(d);
+  return [...days].sort();
+}
+
+export type Streak = {
+  /** Days in a row, repaired days included, while the streak is alive (ending today or yesterday, or the day before with a free repair ready). 0 otherwise. */
+  current: number;
+  /** The longest streak there has been, the one recorded before the kind streak included. */
+  longest: number;
+  studiedToday: boolean;
+  /** Yesterday was missed and a free repair is ready: studying today repairs it. */
+  repairReady: boolean;
+  /** Studying today repaired yesterday. */
+  repairedYesterday: boolean;
+  /** The next date a free repair can be used, when the last one was less than 7 days ago. */
+  nextRepair?: string;
+};
+
+/** The streak as of `now`. */
+export function streakOf(lib: Library, now: Date = new Date()): Streak {
+  const today = localDay(now);
+  const yesterday = shiftDay(today, -1);
+  const days = streakDays(lib, now);
+  let run = 0;
+  let longest = 0;
+  let prev: string | undefined;
+  let lastRepair: string | undefined;
+  const canRepair = (missed: string) => !lastRepair || dayDiff(lastRepair, missed) >= REPAIR_EVERY_DAYS;
+  for (const d of days) {
+    const gap = prev ? dayDiff(prev, d) : Infinity;
+    if (gap === 1) run++;
+    else if (gap === 2 && canRepair(shiftDay(d, -1))) {
+      lastRepair = shiftDay(d, -1);
+      run += 2;
+    } else run = 1;
+    longest = Math.max(longest, run);
+    prev = d;
+  }
+  const out: Streak = { current: 0, longest: Math.max(longest, lib.stats.longestStreak ?? 0), studiedToday: prev === today, repairReady: false, repairedYesterday: false };
+  if (!prev) return out;
+  const since = dayDiff(prev, today);
+  if (since <= 1) out.current = run;
+  else if (since === 2 && canRepair(yesterday)) {
+    out.current = run;
+    out.repairReady = true;
+  }
+  out.repairedYesterday = out.studiedToday && lastRepair === yesterday;
+  if (lastRepair && dayDiff(lastRepair, today) < REPAIR_EVERY_DAYS) out.nextRepair = shiftDay(lastRepair, REPAIR_EVERY_DAYS);
+  return out;
+}
+
+/** Records today as a streak day (a drill was finished). Kept in two places: see `streakDays`. */
+export function recordStreakDay(lib: Library, now: Date = new Date()): Library {
+  const today = localDay(now);
+  const web = lib.webStudy ?? { schema: 1 as const };
+  const has = Object.prototype.hasOwnProperty.call(web.streakDays ?? {}, today);
+  const hasXP = Object.prototype.hasOwnProperty.call(lib.stats.dayXP ?? {}, today);
+  if (has && hasXP) return lib;
+  return {
+    ...lib,
+    webStudy: has ? web : { ...web, schema: 1, streakDays: { ...(web.streakDays ?? {}), [today]: 1 } },
+    stats: hasXP ? lib.stats : { ...lib.stats, dayXP: { ...lib.stats.dayXP, [today]: 0 } },
+  };
+}
