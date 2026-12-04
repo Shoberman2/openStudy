@@ -31,6 +31,7 @@ struct SessionView: View {
     @State private var shake: CGFloat = 0
     @State private var pop = false
     @State private var sourcePage: Page?
+    @State private var drillBegun = false
     @FocusState private var typing: Bool
 
     init(launch: SessionLaunch) {
@@ -93,6 +94,8 @@ struct SessionView: View {
         .environment(\.sourceOpened) { sourceOpened(cardId: $0) }
         .onAppear {
             started = Date(); exerciseStarted = Date()
+            // Proof of recall (spec 36): first exposures now, each first answer as it is checked.
+            if !drillBegun { drillBegun = true; store.beginDrill(launch) }
             #if DEBUG
             if let mode = DebugLaunch.autoAnswer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { debugAnswer(mode) } }
             if DebugLaunch.screen == "complete" || DebugLaunch.screen == "testresult" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { debugComplete() } }
@@ -192,6 +195,8 @@ struct SessionView: View {
         let seconds = Date().timeIntervalSince(exerciseStarted)
         var flashGrade: Grade?
         if case .flash(let g) = a { flashGrade = g }
+        // Recorded before the grade moves the card's schedule, so "still due" reads the schedule it was asked on.
+        store.recordAnswer(ex, result: result, seenBefore: state.seen)
         let grades = state.submit(result, seconds: seconds, flashGrade: flashGrade)
         store.grade(grades)
         let autoAdvance = ex.kind == .flash || ex.kind == .explain || ex.kind == .picture || launch.isTest
@@ -265,6 +270,8 @@ struct SessionView: View {
             answer = .text(right ? ex.answer : (ex.kind == .termType ? "Ribosome" : "The best way to win is to keep arguing"))
         }
         check()
+        // Screenshots of the end screen (spec 36): past the feedback, as a tap on Continue would.
+        if DebugLaunch.autoContinue { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { if feedback != nil { next() } } }
     }
 
     func debugComplete() {

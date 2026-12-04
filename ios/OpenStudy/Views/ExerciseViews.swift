@@ -445,6 +445,7 @@ struct DefMCView: View {
 // MARK: Explain (Feynman): write, compare with the source, self rate
 
 struct ExplainView: View {
+    @Environment(\.sourceOpened) private var sourceOpened
     let ex: Exercise
     var typing: FocusState<Bool>.Binding
     var onRate: (Grade) -> Void
@@ -486,7 +487,12 @@ struct ExplainView: View {
                 Text(words >= 12 ? "Ready to compare" : "\(max(0, 12 - words)) more \(12 - words == 1 ? "word" : "words") to go")
                     .font(Typo.small).foregroundStyle(words >= 12 ? Palette.greenText : Palette.muted)
                     .monospacedDigit()
-                Button("Compare with my notes") { typing.wrappedValue = false; withAnimation(Motion.quick) { comparing = true } }
+                Button("Compare with my notes") {
+                    typing.wrappedValue = false
+                    // Your notes are on screen: a later typed answer from that page is helped (spec 26, as on the web).
+                    sourceOpened?(ex.cardId)
+                    withAnimation(Motion.quick) { comparing = true }
+                }
                     .buttonStyle(.chunky)
                     .disabled(words < 12)
             }

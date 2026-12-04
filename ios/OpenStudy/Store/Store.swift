@@ -18,6 +18,9 @@ struct SessionLaunch: Identifiable {
     var exercises: [Exercise]
     var title: String
     var isTest = false
+    /// Records proof of recall (spec 36): lessons, Practice and connections. A Practice Test and its review
+    /// of misses record none.
+    var recordsProof = true
 }
 
 /// A paywall to show, and what the user was trying to do (spec 11.5 `paywall_view {from}`).
@@ -67,6 +70,14 @@ final class Store: ObservableObject {
     let fileURL: URL
     let imagesURL: URL
     private var saveTask: Task<Void, Never>?
+    /// This iPhone's proof of recall (spec 36): kept on this iPhone only, never exported or saved to the account.
+    @Published private(set) var proofLog = ProofLog()
+    let proofsURL: URL
+    private var proofSaveTask: Task<Void, Never>?
+    private lazy var proofWriter = LibraryWriter(url: proofsURL)
+    /// The drill now open: its proof session, the Reset count it began under, its cards and those already
+    /// Remembered when it began.
+    private var drill: (session: ProofSession, resets: Int, cardIds: Set<String>, rememberedBefore: Set<String>)?
     private let persist: Bool
     /// The library is kept on disk (a demo library in a debug build is kept only in memory).
     var persists: Bool { persist }
@@ -77,18 +88,23 @@ final class Store: ObservableObject {
         return lib
     }()
 
-    init(persist: Bool = true) {
+    /// `directory`: where the library lives (tests use a folder of their own); Application Support by default.
+    init(persist: Bool = true, directory: URL? = nil) {
         self.persist = persist
         let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("OpenStudy", isDirectory: true)
+        let dir = directory ?? base.appendingPathComponent("OpenStudy", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("images"), withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("library.json")
         imagesURL = dir.appendingPathComponent("images", isDirectory: true)
+        proofsURL = dir.appendingPathComponent("proofs.json")
         if persist, let data = try? Data(contentsOf: fileURL), let lib = try? Library.decode(data) {
             library = lib
         } else {
             library = Library()
+        }
+        if persist, let data = try? Data(contentsOf: proofsURL), let log = try? JSONDecoder().decode(ProofLog.self, from: data) {
+            proofLog = log.checked()
         }
     }
 
@@ -111,8 +127,71 @@ final class Store: ObservableObject {
     /// refused it.
     @discardableResult
     func saveNow() -> Bool {
+        saveProofsNow()
         guard persist, let data = try? library.encoded() else { return false }
         return writer.write(data, gen: writer.next())
+    }
+
+    // MARK: Proof of recall (spec 36)
+
+    private func updateProofs(_ change: (inout ProofLog) -> Void) {
+        var log = proofLog
+        change(&log)
+        guard log != proofLog else { return }
+        proofLog = log
+        guard persist else { return }
+        proofSaveTask?.cancel()
+        let writer = proofWriter, gen = writer.next()
+        proofSaveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let data = try? JSONEncoder().encode(log) else { return }
+            writer.write(data, gen: gen)
+        }
+    }
+
+    #if DEBUG
+    /// Screenshots of proof of recall (spec 36): a seeded log.
+    func debugSetProofs(_ log: ProofLog) { updateProofs { $0 = log } }
+    #endif
+
+    private func saveProofsNow() {
+        guard persist, let data = try? JSONEncoder().encode(proofLog) else { return }
+        proofWriter.write(data, gen: proofWriter.next())
+    }
+
+    /// A drill opened: its proof session is read now, before any answer moves a card's schedule, and every
+    /// card of your own material that can earn proof gets its first exposure, even if the drill is left.
+    func beginDrill(_ launch: SessionLaunch, now: Date = Date()) {
+        guard !launch.isTest, launch.recordsProof else { drill = nil; return }
+        let samples = Set(library.projects.filter { $0.sample == true }.map(\.id))
+        let session = ProofSession(exercises: launch.exercises, cards: library.cards, sampleProjects: samples, now: now)
+        let ids = Set(launch.exercises.flatMap(\.cardIds))
+        drill = (session, resets, ids, Mastery.rememberedCards(library.cards, log: proofLog, ids: ids, now: now))
+        updateProofs { Mastery.markExposed(Array(session.proofCards), in: &$0, now: now) }
+    }
+
+    /// A first answer, recorded before its grade moves the card's schedule. `seenBefore`: the drill's cards
+    /// answered, or whose source page was opened, before this one.
+    func recordAnswer(_ ex: Exercise, result: CheckResult, seenBefore: Set<String>, now: Date = Date()) {
+        guard let d = drill, d.resets == resets else { return }
+        let assisted = ex.cardIds.contains(where: seenBefore.contains) || Shown.answerShown(ex)
+        let attempts = d.session.attempts(for: ex, result: result, assisted: assisted, cards: library.cards, now: now)
+        guard !attempts.isEmpty else { return }
+        let fresh = attempts.filter { proofLog.proofs[Mastery.key($0)] == nil }
+        updateProofs { log in for a in fresh { Mastery.record(a, in: &log, now: now) } }
+        for a in fresh where a.chosen != true {
+            var props: [String: JSONValue] = ["mode": .string(ex.kind.rawValue), "due": .string(d.session.eligible[a.card] ?? "early"),
+                                              "assisted": .bool(a.assisted), "verdict": .string(a.verdict)]
+            if let e = proofLog.exposures[a.card] { props["exposed_days"] = .number(Double(Mastery.daysBetween(e.day, a.day))) }
+            library.log("proof_attempted", props, now: now)
+        }
+    }
+
+    /// The drill's cards its own answers made Remembered, not already Remembered when it began. Ends the drill.
+    private func endDrill(now: Date) -> Int {
+        defer { drill = nil }
+        guard let d = drill, d.resets == resets else { return 0 }
+        return Mastery.earnedBy(session: d.session.id, cards: library.cards, log: proofLog, ids: d.cardIds, now: now).subtracting(d.rememberedBefore).count
     }
 
     private lazy var writer = LibraryWriter(url: fileURL)
@@ -376,7 +455,8 @@ final class Store: ObservableObject {
     func startPractice() -> Bool {
         guard plusAllowed(sample: !hasOwnProjects, from: "practice", then: { [weak self] in _ = self?.startPractice() }) else { return true }
         var rng = SystemRandomNumberGenerator()
-        let ex = SessionBuilder.practice(cards: library.cards, profile: library.profile, rng: &rng)
+        // Cards studied since proof of recall began are asked from memory (spec 36).
+        let ex = SessionBuilder.practice(cards: library.cards, profile: library.profile, recall: Set(proofLog.exposures.keys), rng: &rng)
         guard !ex.isEmpty else { return false }
         library.log("session_start", ["lessonKind": .string("review"), "level": .number(0), "concepts": .number(Double(SessionBuilder.conceptCount(ex, cards: library.cards)))])
         session = SessionLaunch(lessonId: nil, projectId: nil, exercises: ex, title: "Practice")
@@ -474,7 +554,7 @@ final class Store: ObservableObject {
             let kind: ExerciseKind = c.isQuote ? .qBank3 : c.isDefinition ? (i % 2 == 0 ? .defMc : .termType) : .mc
             return SessionBuilder.make(kind, card: c, extraWords: extra, defs: defs, rng: &rng)
         }
-        session = SessionLaunch(lessonId: nil, projectId: projectId, exercises: ex, title: "Review your misses")
+        session = SessionLaunch(lessonId: nil, projectId: projectId, exercises: ex, title: "Review your misses", recordsProof: false)
     }
 
     var plan: StudyPlan { PlanEngine.build(library) }
@@ -521,10 +601,12 @@ final class Store: ObservableObject {
         } else if launch.lessonId == nil && launch.title == "Practice" {
             lib.log("review_done", ["count": .number(Double(state.total))], now: now)
         }
-        let celebration = launch.isTest ? nil : CelebrationEngine.forDrill(before: library, after: lib, lessonId: launch.lessonId, now: now)
+        let remembered = endDrill(now: now)
+        let celebration = launch.isTest ? nil : CelebrationEngine.forDrill(before: library, after: lib, lessonId: launch.lessonId, remembered: remembered, now: now)
         if let c = celebration {
             var props: [String: JSONValue] = ["celebration": .string(CelebrationEngine.kind(c))]
             if case .streak(let days) = c { props["streak"] = .number(Double(days)) }
+            if case .remembered(let count) = c { props["count"] = .number(Double(count)) }
             lib.log("celebration_shown", props, now: now)
         }
         library = lib
@@ -558,6 +640,8 @@ final class Store: ObservableObject {
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         path = []
+        drill = nil
+        proofLog = ProofLog()
         library = Library()
         saveNow()
     }

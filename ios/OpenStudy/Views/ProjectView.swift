@@ -10,6 +10,7 @@ struct ProjectView: View {
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var choosingFocus = false
+    @State private var evidenceOpen = false
 
     var body: some View {
         if let project = store.library.project(projectId) {
@@ -28,7 +29,12 @@ struct ProjectView: View {
                         AskBox(projectId: project.id, placeholder: "Ask about \(project.title)")
                             .padding(.horizontal, 20).padding(.top, 12)
                         LessonPath(library: store.library, project: project) { sheetLesson = $0.id }
-                            .padding(.bottom, 40)
+                        if !PracticeEvidenceSheet.studied(store.library, store.proofLog, projectId: project.id).isEmpty {
+                            Button("View practice evidence") { evidenceOpen = true }
+                                .buttonStyle(.chunky(.secondary))
+                                .padding(.horizontal, 20).padding(.top, 8)
+                        }
+                        Color.clear.frame(height: 40)
                     }
                 } else {
                     PagesList(project: project)
@@ -39,6 +45,7 @@ struct ProjectView: View {
             .sheet(item: Binding(get: { sheetLesson.map(IdentifiedString.init) }, set: { sheetLesson = $0?.id })) { s in
                 LessonSheet(lessonId: s.id)
             }
+            .sheet(isPresented: $evidenceOpen) { PracticeEvidenceSheet(projectId: project.id) }
             .sheet(isPresented: $choosingFocus, onDismiss: {
                 // Closing the first ask counts as Everything (spec 13.5).
                 if store.library.project(projectId)?.focusAsked != true { store.setFocus(projectId, lessonIds: []) }
@@ -59,6 +66,7 @@ struct ProjectView: View {
             .onAppear {
                 #if DEBUG
                 if UserDefaults.standard.integer(forKey: "debug.projectTab") == 1 { tab = 1; UserDefaults.standard.removeObject(forKey: "debug.projectTab") }
+                if UserDefaults.standard.bool(forKey: "debug.evidence") { evidenceOpen = true; UserDefaults.standard.removeObject(forKey: "debug.evidence") }
                 #endif
                 if project.focusAsked != true, project.sample != true, themeLessons(project).count >= 2 { choosingFocus = true }
             }

@@ -14,10 +14,16 @@ const VALUE_KEYS = new Set([
   "offered", "chosen", "concepts",
 ]);
 /** Keys that may hold only a number (spec 33: the streak a drill reached). */
-const NUMBER_KEYS = new Set(["streak"]);
+const NUMBER_KEYS = new Set(["streak", "exposed_days"]);
+/** Keys that may hold only true or false (spec 36: the iPhone's `proof_attempted`). */
+const BOOL_KEYS = new Set(["assisted"]);
 /** Keys that may hold only one of a few words (spec 33: the iPhone's `celebration_shown`). */
 const WORD_KEYS: Record<string, readonly string[]> = {
   celebration: ["remembered", "streak", "topic"],
+  // The iPhone's `proof_attempted` (spec 36): how a typed answer from memory was asked and checked.
+  mode: ["type", "term-type"],
+  due: ["new", "due", "early"],
+  verdict: ["correct", "close", "wrong"],
 };
 const DAY = 86_400_000;
 
@@ -30,6 +36,8 @@ export function cleanProps(props: unknown): Record<string, string | number | boo
   for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
     if (Object.hasOwn(WORD_KEYS, k)) {
       if (typeof v === "string" && WORD_KEYS[k].includes(v)) out[k] = v;
+    } else if (BOOL_KEYS.has(k)) {
+      if (typeof v === "boolean") out[k] = v;
     } else if (NUMBER_KEYS.has(k)) {
       if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
     } else if (STRING_KEYS.has(k) && typeof v === "string") out[k] = v.slice(0, 60);

@@ -127,6 +127,8 @@ struct PictureExerciseView: View {
                 Button("Show me") { withAnimation(Motion.quick) { revealed = true } }.buttonStyle(.chunky(.secondary))
             }
         }
+        // The page is on screen: a later typed answer from it is helped (spec 26, as on the web).
+        .task(id: ex.id) { sourceOpened?(ex.cardId) }
         .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
     }
 }
