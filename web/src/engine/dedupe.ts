@@ -35,7 +35,7 @@ export function hamming(a: string, b: string): number {
   return d;
 }
 
-type DupPage = { text: string; imageHash?: string };
+type DupPage = { text: string; imageHash?: string; suggestedTitle?: string };
 
 function jaccard(a: Set<string>, b: Set<string>): number {
   if (!a.size && !b.size) return 1;
@@ -58,8 +58,13 @@ export function isDuplicate(a: DupPage, b: DupPage): boolean {
 export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming: T[]): { fresh: T[]; duplicates: number } {
   const keys = new Set<string>();
   const hashed: DupPage[] = [];
+  // A short highlight or note saved from a book (Kindle, Apple Books) is a duplicate when the same book
+  // already has it word for word, so importing a Kindle file again adds only what is new (spec 25).
+  const quoteKey = (p: DupPage) => (p.suggestedTitle?.trim() ? `${normalizeLookup(p.suggestedTitle)}\u0000${normalizeLookup(p.text)}` : null);
   const remember = (p: DupPage) => {
     if (wordCount(p.text) >= 8) keys.add(normalizeLookup(p.text));
+    const q = quoteKey(p);
+    if (q) keys.add(q);
     if (p.imageHash) hashed.push(p);
   };
   existing.forEach(remember);
@@ -67,7 +72,8 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   let duplicates = 0;
   for (const p of incoming) {
     const k = normalizeLookup(p.text);
-    const dup = (wordCount(p.text) >= 8 && keys.has(k)) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
+    const q = quoteKey(p);
+    const dup = (wordCount(p.text) >= 8 && keys.has(k)) || (!!q && keys.has(q)) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
     if (dup) duplicates++;
     else {
       fresh.push(p);

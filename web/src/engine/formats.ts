@@ -3,6 +3,7 @@ import type JSZip from "jszip";
 
 // .pptx and .docx are zip files; the zip reader loads only when one is imported.
 const loadZip = async (data: ArrayBuffer | Uint8Array) => (await import("jszip")).default.loadAsync(data);
+import { clippingsToPages, isKindleClippings, parseKindleClippings } from "./clippings";
 import { parseNotes, stripHtml } from "./notes";
 import type { PageKind, WordEntry } from "./types";
 import { parseWordList, wordListText } from "./words";
@@ -166,6 +167,10 @@ export async function readDocx(data: ArrayBuffer | Uint8Array): Promise<FileResu
 // ---------- TXT / MD / HTML ----------
 
 export function readTextFile(name: string, content: string): FileResult {
+  // Kindle's My Clippings.txt (spec 25): one page per highlight or note, titled by book.
+  if (isKindleClippings(content)) return { pages: clippingsToPages(parseKindleClippings(content)) };
+  if (/\.r$/i.test(name)) return readRScript(content);
+  if (/\.(rmd|qmd)$/i.test(name)) return readRMarkdown(content);
   const isHtml = /\.html?$/i.test(name) || /^\s*<(!doctype|html|body|div|p|h1)/i.test(content);
   let text = content.replace(/\r\n?/g, "\n");
   if (isHtml) {
@@ -193,6 +198,66 @@ export function readTextFile(name: string, content: string): FileResult {
   return { pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
 }
 
+// ---------- R scripts and R Markdown (spec 25) ----------
+
+/** An RStudio section line: "# Load data ----", "## Models ====", "#### Plots ####". */
+const R_SECTION = /^#+\s*(.*?)\s*(?:-{4,}|={4,}|#{4,})\s*$/;
+
+/** Lines of R code and comments: a comment line is text without its "#", code is kept as written. */
+function rLines(lines: string[], out: DocPara[]) {
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) continue;
+    const section = line.trim().match(R_SECTION);
+    if (section && section[1]) out.push({ text: section[1], heading: true });
+    else if (/^\s*#'?/.test(line)) {
+      const c = line.replace(/^\s*#+'?\s?/, "").trim();
+      if (c && !/^[-=#*\s]+$/.test(c)) out.push({ text: c, heading: false });
+    } else out.push({ text: line.trim(), heading: false });
+  }
+}
+
+/** An .R script: comments become text, RStudio section lines become headings, and code stays code. */
+export function readRScript(content: string): FileResult {
+  const paras: DocPara[] = [];
+  rLines(content.replace(/\r\n?/g, "\n").split("\n"), paras);
+  return { pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
+}
+
+/** An .Rmd or .qmd file: Markdown headings and text, with R chunks read as code (a "#" in a chunk is a comment). */
+export function readRMarkdown(content: string): FileResult {
+  let text = content.replace(/\r\n?/g, "\n");
+  let sourceTitle: string | undefined;
+  const front = text.match(/^---\n([\s\S]*?)\n---\s*\n/);
+  if (front) {
+    sourceTitle = front[1].match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1];
+    text = text.slice(front[0].length);
+  }
+  const paras: DocPara[] = [];
+  let chunk: string[] | null = null;
+  for (const raw of text.split("\n")) {
+    const fence = /^\s*(`{3,}|~{3,})/.test(raw);
+    if (chunk) {
+      if (fence) {
+        rLines(chunk, paras);
+        chunk = null;
+      } else chunk.push(raw);
+      continue;
+    }
+    if (fence) {
+      chunk = [];
+      continue;
+    }
+    const line = raw.trim();
+    if (!line) continue;
+    const h = line.match(/^#{1,3}\s+(.+)$/);
+    if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(/\s*\{[^}]*\}\s*$/, "").trim(), heading: true });
+    else paras.push({ text: line.replace(/^(?:[-*•]|\d+[.)])\s+/, ""), heading: false });
+  }
+  if (chunk) rLines(chunk, paras);
+  return { sourceTitle, pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
+}
+
 /** "Lecture_04 - Enzymes.pptx" -> "Enzymes"; "bio101-week3-notes.pdf" -> "Bio101". */
 export function cleanFileTitle(name: string): string {
   const stem = name.replace(/\.(?:markdown|[a-z0-9]{1,5})$/i, "").replace(/_+/g, " ");
@@ -213,6 +278,6 @@ export function fileKind(name: string, mime = ""): FileKind {
   if (mime === "application/pdf" || n.endsWith(".pdf")) return "pdf";
   if (n.endsWith(".pptx")) return "pptx";
   if (n.endsWith(".docx")) return "docx";
-  if (/\.(txt|md|markdown|html?|text)$/.test(n) || mime.startsWith("text/")) return "text";
+  if (/\.(txt|md|markdown|html?|text|r|rmd|qmd)$/.test(n) || mime.startsWith("text/")) return "text";
   return "unknown";
 }

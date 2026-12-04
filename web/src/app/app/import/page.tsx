@@ -290,7 +290,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         </span>
         <span className="mt-4 max-w-[420px] text-[20px] font-black leading-tight">Drop your notes, slides, PDFs, docs or photos.</span>
         <span className="mt-2 max-w-[380px] text-[15px] text-muted">
-          Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first.
+          Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first. For Kindle highlights, add My Clippings.txt from the Kindle&apos;s documents folder.
         </span>
         <span className="btn btn-sm mt-5">
           <Upload size={18} strokeWidth={2.5} /> Choose files
@@ -298,7 +298,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         <input
           type="file"
           multiple
-          accept="image/*,.pdf,application/pdf,.pptx,.docx,.txt,.md,.markdown,.html,.htm,text/plain,text/markdown,text/html,.json,application/json"
+          accept="image/*,.pdf,application/pdf,.pptx,.docx,.txt,.md,.markdown,.html,.htm,.r,.rmd,.qmd,text/plain,text/markdown,text/html,.json,application/json"
           className="sr-only"
           data-testid="file-input"
           onChange={(e) => {
