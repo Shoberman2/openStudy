@@ -9,6 +9,7 @@ import { withPictures } from "@/engine/pictures";
 import { groupPages, orderByPageNumber, type GroupPage, type SuggestedGroup } from "@/engine/grouping";
 import type { Page, Profile, ProjectType } from "@/engine/types";
 import type { WrittenConcept } from "@/engine/written";
+import { accessToken, authConfigured } from "./auth";
 
 let health: Promise<{ ai: boolean; notes: boolean }> | null = null;
 
@@ -24,6 +25,24 @@ function getHealth() {
 export function smartOrganizeOn(): Promise<boolean> {
   return getHealth().then((h) => h.ai);
 }
+
+/**
+ * Whether AI works for this learner now (spec 30): "off" when the server has no model, "sign_in" when it
+ * needs an account and none is signed in, else "on".
+ */
+export async function aiAccess(): Promise<"on" | "sign_in" | "off"> {
+  if (!(await smartOrganizeOn())) return "off";
+  if (authConfigured() && !(await accessToken().catch(() => null))) return "sign_in";
+  return "on";
+}
+
+// After the server says no (spec 30), this tab stops asking: until the next day (UTC) once the
+// account used its AI for the day, ten minutes when the site paused AI.
+let quietUntil = 0;
+const nextUtcDay = () => {
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+};
 
 /** True when this web app runs locally on a Mac with Apple Notes access turned on (spec 9.2). */
 export function localNotesOn(): Promise<boolean> {
@@ -43,10 +62,22 @@ export async function fetchLocalNotes(): Promise<NotesExport | "permission" | "f
   }
 }
 
+/** One AI request with the account's token; null on any failure, so callers use the offline engine. */
 async function post<T>(url: string, body: unknown): Promise<T | null> {
+  if (Date.now() < quietUntil) return null;
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) return null;
+    const token = await accessToken().catch(() => null);
+    // AI needs an account (spec 30): signed out, the offline engine does the work without a request.
+    if (authConfigured() && !token) return null;
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers.authorization = `Bearer ${token}`;
+    const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!r.ok) {
+      const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
+      if (why === "ai_limit") quietUntil = nextUtcDay();
+      else if (why === "ai_paused") quietUntil = Date.now() + 10 * 60_000;
+      return null;
+    }
     return (await r.json()) as T;
   } catch {
     return null;

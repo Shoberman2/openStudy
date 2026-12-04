@@ -1,5 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import type { Meter } from "./ai-cost";
 
 export const MODEL = "claude-opus-5-5";
 const GATEWAY_MODEL = "anthropic/claude-opus-5.5";
@@ -39,7 +40,7 @@ export class RefusalError extends Error {}
  * One structured-output call. Effort low, server-side fallbacks on refusal.
  * Returns the parsed JSON object matching `schema`.
  */
-export async function structuredCall<T>(opts: { system: string; user: string; schema: Record<string, unknown>; maxTokens?: number }): Promise<T> {
+export async function structuredCall<T>(opts: { system: string; user: string; schema: Record<string, unknown>; maxTokens?: number; meter?: Meter }): Promise<T> {
   const stream = aiClient().beta.messages.stream({
     ...modelParams(),
     max_tokens: opts.maxTokens ?? 32000,
@@ -48,6 +49,7 @@ export async function structuredCall<T>(opts: { system: string; user: string; sc
     messages: [{ role: "user", content: opts.user }],
   });
   const msg = await stream.finalMessage();
+  opts.meter?.add(msg.usage);
   if (msg.stop_reason === "refusal") throw new RefusalError("refused");
   const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
   return JSON.parse(text) as T;

@@ -1,4 +1,5 @@
 import { aiClient, aiEnabled, aiFailed, modelParams, noAi, RefusalError } from "@/lib/server/claude";
+import { beginAi } from "@/lib/server/ai-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,8 @@ export async function POST(req: Request) {
   }
   const mediaType = (MEDIA.includes(body.mediaType as Media) ? body.mediaType : "image/jpeg") as Media;
   if (!body.image || body.image.length > 8_000_000) return Response.json({ error: "bad_request" }, { status: 400 });
+  const ai = await beginAi(req);
+  if (ai instanceof Response) return ai;
   try {
     const msg = await aiClient()
       .beta.messages.stream({
@@ -51,10 +54,13 @@ export async function POST(req: Request) {
         ],
       })
       .finalMessage();
+    ai.meter.add(msg.usage);
     if (msg.stop_reason === "refusal") throw new RefusalError("refused");
     const out = JSON.parse(msg.content.map((b) => (b.type === "text" ? b.text : "")).join("")) as ReadOut;
     return Response.json({ text: out.text ?? "", heading: out.heading || undefined });
   } catch (e) {
     return aiFailed(e);
+  } finally {
+    await ai.end();
   }
 }

@@ -1,6 +1,7 @@
 import { isVerbatim } from "@/engine/ask";
 import { normalizeAnswer } from "@/engine/text";
 import { aiEnabled, aiFailed, noAi, structuredCall } from "@/lib/server/claude";
+import { beginAi } from "@/lib/server/ai-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -88,12 +89,15 @@ export async function POST(req: Request) {
   const pages = (body.pages ?? []).map((p) => ({ id: String(p.id), text: String(p.text ?? "") }));
   if (!pages.length) return Response.json({ lessons: [], quotes: [] });
   const project = { title: String(body.project?.title ?? "Untitled"), author: body.project?.author };
+  const ai = await beginAi(req);
+  if (ai instanceof Response) return ai;
   try {
     const chunks: (typeof pages)[] = [];
     for (let i = 0; i < pages.length; i += CHUNK) chunks.push(pages.slice(i, i + CHUNK));
     const results = await Promise.all(
       chunks.map((chunk) =>
         structuredCall<BuildOut>({
+          meter: ai.meter,
           system: system(!!body.wantQuotes, body.profile?.goals ?? [], body.project?.type),
           user: JSON.stringify({ project, pages: chunk }),
           schema,
@@ -138,5 +142,7 @@ export async function POST(req: Request) {
     return Response.json({ lessons, quotes });
   } catch (e) {
     return aiFailed(e);
+  } finally {
+    await ai.end();
   }
 }
