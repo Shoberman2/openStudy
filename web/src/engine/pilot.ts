@@ -39,14 +39,30 @@ export const PILOT_EVENTS = new Set([
   "more_ideas_built",
 ]);
 
-/** The only fields an event may carry. */
-export const PILOT_FIELDS = new Set(
-  (
-    "batch files pdf images slides docs other added duplicates attention failed ms shortlist count typed groups ideas pages existing " +
-    "idea decision session kind sample items production eligible_new eligible_due eligible_early mode verdict eligible assisted " +
-    "qualifying answered seconds sets starter built"
-  ).split(" "),
-);
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const HEX = /^[0-9a-f]{16}$/;
+type Field = "n" | "b" | "id" | "ids" | string[];
+const counts = (names: string) => Object.fromEntries(names.split(" ").map((k) => [k, "n" as Field]));
+/** The only fields an event may carry, and what each may hold: a count, a flag, a random id, opaque idea ids, or one of a few words. */
+export const PILOT_FIELDS: Record<string, Field> = {
+  ...counts(
+    "files pdf images slides docs other added duplicates attention failed ms count typed groups named pages items production " +
+      "eligible_new eligible_due eligible_early qualifying answered seconds sets waiting starter built",
+  ),
+  existing: "b",
+  sample: "b",
+  eligible: "b",
+  assisted: "b",
+  batch: "id",
+  shortlist: "id",
+  session: "id",
+  idea: "id",
+  ideas: "ids",
+  decision: ["star", "skip", "unstar", "undo"],
+  kind: ["lesson", "review", "connection"],
+  mode: ["type", "term-type", "q-recall"],
+  verdict: ["correct", "close", "wrong"],
+};
 
 type PropValue = string | number | boolean | string[];
 export type PilotProps = Record<string, PropValue | undefined>;
@@ -55,18 +71,21 @@ const web = (lib: Library): WebStudy => lib.webStudy ?? { schema: 1 };
 const withWeb = (lib: Library, patch: Partial<WebStudy>): Library => ({ ...lib, webStudy: { ...web(lib), ...patch, schema: 1 } });
 const markerId = (run: string, name: string) => `${run}:${name}`;
 
-/** A value safe to keep: numbers, flags, and short id-like strings (no spaces, so no sentences). */
-const SAFE = /^[A-Za-z0-9_:.-]{0,64}$/;
+/** Keeps only known fields holding the kind of value each allows; anything else (a name, a sentence) is dropped. */
 export function cleanProps(props: Record<string, unknown>): PilotEvent["props"] | undefined {
   const out: Record<string, PropValue> = {};
   for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || !PILOT_FIELDS.has(k)) continue;
-    if (typeof v === "number") {
-      if (Number.isFinite(v)) out[k] = v;
-    } else if (typeof v === "boolean") out[k] = v;
-    else if (typeof v === "string") {
-      if (SAFE.test(v)) out[k] = v;
-    } else if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string" && SAFE.test(x)).slice(0, 50);
+    const f = Object.hasOwn(PILOT_FIELDS, k) ? PILOT_FIELDS[k] : undefined;
+    if (!f || v === undefined) continue;
+    if (f === "n") {
+      if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+    } else if (f === "b") {
+      if (typeof v === "boolean") out[k] = v;
+    } else if (f === "id") {
+      if (typeof v === "string" && ID.test(v)) out[k] = v;
+    } else if (f === "ids") {
+      if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string" && HEX.test(x)).slice(0, 50);
+    } else if (typeof v === "string" && f.includes(v)) out[k] = v;
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -74,7 +93,7 @@ export function cleanProps(props: Record<string, unknown>): PilotEvent["props"] 
 /** A stored event in the expected shape, with only known names and safe values; otherwise null. */
 export function cleanEvent(v: Record<string, unknown>): PilotEvent | null {
   if (typeof v.run !== "string" || typeof v.seq !== "number" || typeof v.t !== "string" || typeof v.day !== "string" || typeof v.name !== "string") return null;
-  if (!PILOT_EVENTS.has(v.name) || !SAFE.test(v.run) || !SAFE.test(v.day)) return null;
+  if (!PILOT_EVENTS.has(v.name) || !ID.test(v.run) || !/^\d{4}-\d{2}-\d{2}$/.test(v.day) || Number.isNaN(Date.parse(v.t)) || !Number.isFinite(v.seq)) return null;
   const props = v.props && typeof v.props === "object" && !Array.isArray(v.props) ? cleanProps(v.props as Record<string, unknown>) : undefined;
   return { run: v.run, seq: v.seq, t: v.t, day: v.day, name: v.name, ...(props ? { props } : {}) };
 }
@@ -94,11 +113,20 @@ export function openRun(lib: Library): { id: string; run: PilotRun } | null {
   return openRuns(lib)[0] ?? null;
 }
 
-/** The run to download: the open one, else the latest. */
+/**
+ * The run to download: the open one, else the one with the latest recorded event (so after two tabs
+ * joined at once and Stop closed both, the run that holds the log is the one downloaded).
+ */
 export function latestRun(lib: Library): { id: string; run: PilotRun } | null {
   const open = openRun(lib);
   if (open) return open;
-  const runs = Object.entries(web(lib).pilotRuns ?? {}).sort((a, b) => b[1].startedAt.localeCompare(a[1].startedAt) || b[0].localeCompare(a[0]));
+  const lastAt = new Map<string, string>();
+  for (const e of Object.values(web(lib).pilot ?? {})) if (!MARKERS.has(e.name) && e.t > (lastAt.get(e.run) ?? "")) lastAt.set(e.run, e.t);
+  const runs = Object.entries(web(lib).pilotRuns ?? {}).sort((a, b) => {
+    const ta = lastAt.get(a[0]) ?? a[1].startedAt;
+    const tb = lastAt.get(b[0]) ?? b[1].startedAt;
+    return tb.localeCompare(ta) || b[0].localeCompare(a[0]);
+  });
   return runs.length ? { id: runs[0][0], run: runs[0][1] } : null;
 }
 
@@ -132,6 +160,15 @@ export function prunePilot(lib: Library, now: Date = new Date()): Library {
   const runs = w.pilotRuns ?? {};
   const live = new Set<string>();
   const pilot: Record<string, PilotEvent> = {};
+  // A run that reached the cap stays truncated after its events age out: the marker is written first.
+  const perRun = new Map<string, { n: number; seq: number; t: string }>();
+  for (const e of Object.values(all))
+    if (!MARKERS.has(e.name)) {
+      const r = perRun.get(e.run) ?? { n: 0, seq: 0, t: "" };
+      perRun.set(e.run, { n: r.n + 1, seq: Math.max(r.seq, e.seq), t: e.t > r.t ? e.t : r.t });
+    }
+  for (const [run, r] of perRun)
+    if (r.n >= PILOT_CAP && !all[markerId(run, TRUNCATED)]) pilot[markerId(run, TRUNCATED)] = { run, seq: r.seq + 1, t: r.t, day: r.t.slice(0, 10), name: TRUNCATED };
   for (const [id, e] of Object.entries(all)) {
     if (MARKERS.has(e.name) || e.t >= cutoff) pilot[id] = e;
     if (!MARKERS.has(e.name) && e.t >= cutoff) live.add(e.run);
@@ -144,7 +181,7 @@ export function prunePilot(lib: Library, now: Date = new Date()): Library {
   }
   // Events of runs that are gone (or never existed) go too.
   for (const [id, e] of Object.entries(pilot)) if (!keptRuns[e.run]) delete pilot[id];
-  const sameEvents = Object.keys(pilot).length === Object.keys(all).length;
+  const sameEvents = Object.keys(pilot).length === Object.keys(all).length && Object.keys(pilot).every((id) => id in all);
   const sameRuns = Object.keys(keptRuns).length === Object.keys(runs).length;
   if (sameEvents && sameRuns) return lib;
   return withWeb(lib, { pilot, pilotRuns: keptRuns });
@@ -160,9 +197,12 @@ export function appendPilotEvent(
   props: PilotProps | ((runId: string) => PilotProps) = {},
   now: Date = new Date(),
   eventId: string = newId(),
+  /** Only record into this run (a drill keeps the run it began in). */
+  onlyRun?: string,
 ): Library {
   const open = openRun(lib);
   if (!open || !PILOT_EVENTS.has(name) || MARKERS.has(name)) return lib;
+  if (onlyRun !== undefined && open.id !== onlyRun) return lib;
   if (web(lib).pilot?.[eventId] || has(lib, open.id, TRUNCATED)) return lib;
   const pruned = prunePilot(lib, now);
   const kept = web(pruned).pilot ?? {};

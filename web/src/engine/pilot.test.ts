@@ -65,17 +65,20 @@ describe("pilot log (spec 23)", () => {
       {
         items: 3,
         sample: true,
-        session: "abc:123",
+        session: "abc123",
         kind: "binary search halves the list",
         file: "notes.pdf",
+        files: "PrivateClass.pdf" as unknown as number,
+        batch: "notes.pdf",
+        verdict: "correct",
         seconds: Number.NaN,
-        ideas: ["a1", "has space", "b2"],
+        ideas: ["0123456789abcdef", "has space", "head(df)"],
         count: { a: 1 } as unknown as string,
       },
       T0,
       "e1",
     );
-    expect(exportPilotRun(lib, T0)!.events[0].props).toEqual({ items: 3, sample: true, session: "abc:123", ideas: ["a1", "b2"] });
+    expect(exportPilotRun(lib, T0)!.events[0].props).toEqual({ items: 3, sample: true, session: "abc123", verdict: "correct", ideas: ["0123456789abcdef"] });
   });
 
   it("a stale tab cannot reopen a stopped run, and its late events stay out of the download", () => {
@@ -95,7 +98,19 @@ describe("pilot log (spec 23)", () => {
     let stored = applyDelta(base, diffLibrary(base, a)!);
     stored = applyDelta(stored, diffLibrary(base, b)!);
     expect(openRun(stored)!.id).toBe("runA");
-    expect(openRun(stopPilot(stored, T0))).toBeNull();
+    // Both tabs log into runA; after Stop the download is runA's log, not the empty runB.
+    const logged = appendPilotEvent(stored, "drill_started", { items: 1 }, at("2026-12-04T15:02:00.000Z"), "e1");
+    const stopped = stopPilot(logged, at("2026-12-04T15:03:00.000Z"));
+    expect(openRun(stopped)).toBeNull();
+    const ex = exportPilotRun(stopped, at("2026-12-04T15:04:00.000Z"))!;
+    expect(ex.run).toBe("runA");
+    expect(ex.events).toHaveLength(1);
+  });
+
+  it("a drill keeps the run it began in", () => {
+    const lib = enrolled();
+    expect(appendPilotEvent(lib, "drill_finished", {}, T0, "e1", "otherRun")).toBe(lib);
+    expect(appendPilotEvent(lib, "drill_finished", {}, T0, "e1", "run1")).not.toBe(lib);
   });
 
   it("caps a run even when two tabs both add the last event, and stays stopped after old events age out", () => {
@@ -118,6 +133,11 @@ describe("pilot log (spec 23)", () => {
     expect(Object.keys(marked.webStudy!.pilot!)).toContain("run1:run_truncated");
     const monthLater = at("2027-01-10T12:00:00.000Z");
     expect(Object.values(appendPilotEvent(marked, "drill_started", {}, monthLater, "d").webStudy!.pilot!).some((e) => e.name === "drill_started" && e.t === monthLater.toISOString())).toBe(false);
+    // Even with no event after the overflow, pruning the old events first records the truncation.
+    const pruned = prunePilot(stored, monthLater);
+    expect(Object.keys(pruned.webStudy!.pilot!)).toEqual(["run1:run_truncated"]);
+    expect(appendPilotEvent(pruned, "drill_started", {}, monthLater, "e")).toBe(pruned);
+    expect(exportPilotRun(pruned, monthLater)!.truncated).toBe(true);
   });
 
   it("drops events older than 30 days when recording", () => {
@@ -169,9 +189,10 @@ describe("pilot log (spec 23)", () => {
         activity: { "2026-12-04|s1": 2, "2026-12-03|s2": -1, "2026-12-02|s3": "x", "not a date": 3 },
         pilotRuns: { r: { startedAt: "t" }, s: { endedAt: "t" } },
         pilot: {
-          e: { run: "r", seq: 1, t: "t", day: "d", name: "drill_started", props: { items: 2, answer: "the whole answer", file: "notes.pdf" } },
+          e: { run: "r", seq: 1, t: "2026-12-04T15:00:00.000Z", day: "2026-12-04", name: "drill_started", props: { items: 2, answer: "the whole answer", file: "notes.pdf", files: "PrivateClass.pdf" } },
           f: { run: "r" },
-          g: { run: "r", seq: 2, t: "t", day: "d", name: "my_answer" },
+          g: { run: "r", seq: 2, t: "2026-12-04T15:00:00.000Z", day: "2026-12-04", name: "my_answer" },
+          h: { run: "r", seq: 3, t: "not a time", day: "2026-12-04", name: "drill_started" },
         },
       },
     };

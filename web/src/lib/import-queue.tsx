@@ -245,6 +245,8 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     const ids = order.filter((id) => items[id]?.status === "error");
     if (!ids.length) return;
     logged.current = false;
+    // A retry belongs to the batch it retries: files chosen meanwhile join it, as they share its list.
+    if (batch.current) batch.current.open = true;
     importer.current?.retry(ids);
   }, [order, items]);
   const fileFor = useCallback((id: string) => importer.current?.file(id), []);

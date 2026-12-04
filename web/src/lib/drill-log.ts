@@ -5,7 +5,7 @@
 // first try at a typed-from-memory answer on a card that was new or due when the drill began.
 import { useCallback, useMemo, useRef } from "react";
 import type { Exercise } from "@/engine/exercises";
-import { appendPilotEvent, recordActivity } from "@/engine/pilot";
+import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
 import { isDue } from "@/engine/srs";
 import type { Card, Library } from "@/engine/types";
 import { newId } from "@/engine/util";
@@ -32,6 +32,8 @@ type Track = {
   sampleCards: Set<string>;
   /** The Reset epoch the drill began under; nothing is written once another Reset happened. */
   resetId: string | undefined;
+  /** The pilot run the drill began in ("" when none): its events never go into a later run. */
+  run: string;
   firstProduction: boolean;
   qualifying: number;
   answered: number;
@@ -77,6 +79,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         eligible,
         sampleCards,
         resetId: lib.webStudy?.resetId,
+        run: openRun(lib)?.id ?? "",
         firstProduction: false,
         qualifying: 0,
         answered: 0,
@@ -101,6 +104,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
           },
           now,
           `${t.id}:start`,
+          t.run,
         ),
       );
     },
@@ -121,7 +125,16 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       const now = new Date();
       // Logged at once, so an abandoned drill still shows its first typed answer.
       update((l) =>
-        appendPilotEvent(l, "first_production_submitted", { session: t.id, mode: a.ex.type, verdict: a.verdict, eligible, assisted: false, ms: now.getTime() - t.started }, now, `${t.id}:first`),
+        l.webStudy?.resetId !== t.resetId
+          ? l
+          : appendPilotEvent(
+              l,
+              "first_production_submitted",
+              { session: t.id, mode: a.ex.type, verdict: a.verdict, eligible, assisted: false, ms: now.getTime() - t.started },
+              now,
+              `${t.id}:first`,
+              t.run,
+            ),
       );
     },
     [update],
@@ -140,6 +153,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         { session: t.id, qualifying: t.qualifying, answered: t.answered, seconds: Math.round((now.getTime() - t.started) / 1000) },
         now,
         `${t.id}:finish`,
+        t.run,
       );
       return t.sample ? next : recordActivity(next, t.qualifying, now, t.id);
     });
