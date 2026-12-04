@@ -233,9 +233,8 @@ export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
  * earlier changes whose write failed) is added to what is stored, once: two tabs finishing drills at
  * once both keep their XP, and a change written again, or overtaken by a later one, never counts a gain
  * twice. A gain older than the 30 kept dates was counted and let go. XP and each day's XP never go below
- * what the change leaves (a backup merged in) plus the gains stored that the change has not seen (a drill
- * another tab finished while this one restored a backup), every study day is kept, and the streak fields
- * come from whichever has the later active day.
+ * what the change leaves (a backup merged in), every study day is kept, and the streak fields come from
+ * whichever has the later active day.
  */
 export function combineStats(stored: Library["stats"], next: Library["stats"]): Library["stats"] {
   const counted = xpGains(stored.recentXP);
@@ -248,18 +247,15 @@ export function combineStats(stored: Library["stats"], next: Library["stats"]): 
     seen.add(g.id);
     fresh.push(g);
   }
-  // Gains stored that the change has not seen: they are in neither its total nor its days.
-  const carriedIds = new Set(carried.map((g) => g.id));
-  const unseen = counted.filter((g) => g.day >= from && !carriedIds.has(g.id));
-  const sum = (gains: XPGain[], day?: string) => gains.reduce((n, g) => n + (day === undefined || g.day === day ? g.xp : 0), 0);
+  const freshOn = (day: string) => fresh.reduce((n, g) => n + (g.day === day ? g.xp : 0), 0);
   const dayXP: Record<string, number> = {};
-  for (const [d, x] of Object.entries(stored.dayXP ?? {})) if (typeof x === "number") put(dayXP, d, x + sum(fresh, d));
-  for (const [d, x] of Object.entries(next.dayXP ?? {})) if (typeof x === "number") put(dayXP, d, Math.max(own(dayXP, d) ?? 0, x + sum(unseen, d)));
+  for (const [d, x] of Object.entries(stored.dayXP ?? {})) if (typeof x === "number") put(dayXP, d, x + freshOn(d));
+  for (const [d, x] of Object.entries(next.dayXP ?? {})) if (typeof x === "number") put(dayXP, d, Math.max(own(dayXP, d) ?? 0, x));
   const newer = (next.lastActiveDay ?? "") >= (stored.lastActiveDay ?? "") ? next : stored;
   const recentXP = [...counted, ...fresh].filter((g) => g.day >= from);
   const out: Library["stats"] = {
     ...next,
-    xp: Math.max(stored.xp + sum(fresh), next.xp + sum(unseen)),
+    xp: Math.max(stored.xp + fresh.reduce((n, g) => n + g.xp, 0), next.xp),
     longestStreak: Math.max(stored.longestStreak, next.longestStreak),
     streak: newer.streak,
     freezes: newer.freezes,

@@ -236,22 +236,24 @@ describe("XP and streak days between two tabs (spec 27)", () => {
     expect(out.stats.dayXP).toEqual({ [iso(9)]: 12, [iso(10)]: 3 });
   });
 
-  it("a backup restored in one tab while another finishes a drill keeps the drill's XP, in either order", () => {
+  it("a backup merged in one tab while another finishes a drill gives the two one after the other, in the order written", () => {
     const stored = finishPractice(emptyLibrary(), summary, 5, 10, at(9));
-    // A 20 XP backup from before the drill, restored in one tab.
-    const older = finishPractice(emptyLibrary(), summary, 5, 20, at(8));
-    const backup = normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(older))));
-    const restore = diffLibrary(stored, mergeLibrary(stored, backup))!;
-    // The other tab finishes a drill for 3 XP before it hears of the restore.
-    const drill = diffLibrary(stored, finishPractice(stored, summary, 5, 3, at(10)))!;
-    for (const order of [[drill, restore], [restore, drill]]) {
-      const out = order.reduce(applyDelta, stored);
-      expect(out.stats.xp).toBe(23);
-      expect(out.stats.dayXP).toEqual({ [iso(8)]: 20, [iso(9)]: 10, [iso(10)]: 3 });
-      expect(normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(out)))).stats.xp).toBe(23);
-      // Written again, nothing counts twice.
-      expect(order.reduce(applyDelta, out).stats.xp).toBe(23);
-    }
+    const withDrill = finishPractice(stored, summary, 5, 3, at(10));
+    const drill = diffLibrary(stored, withDrill)!;
+    // A 20 XP backup from before the drill, restored in a tab that has not heard of the drill yet.
+    const older = normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(finishPractice(emptyLibrary(), summary, 5, 20, at(8))))));
+    const restore = diffLibrary(stored, mergeLibrary(stored, older))!;
+    // Restore written first, then the drill: 20 + 3.
+    expect([restore, drill].reduce(applyDelta, stored).stats.xp).toBe(23);
+    // Drill written first, then the restore: what merging that backup after the drill in one tab gives
+    // (the larger total, as merging a backup always has).
+    const afterDrill = applyDelta(stored, drill);
+    expect(applyDelta(afterDrill, restore).stats.xp).toBe(mergeLibrary(afterDrill, older).stats.xp);
+    // A backup exported after the drill, restored in a tab that has not heard of it, counts the drill once.
+    const newer = normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(withDrill))));
+    const late = applyDelta(afterDrill, diffLibrary(stored, mergeLibrary(stored, newer))!);
+    expect(late.stats.xp).toBe(13);
+    expect(late.stats.dayXP[iso(10)]).toBe(3);
   });
 
   it("two tabs' days either side of midnight keep the longer streak they make together", () => {
