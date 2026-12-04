@@ -32,13 +32,6 @@ public enum AnswerChecker {
         return prev[y.count]
     }
 
-    public static func check(_ given: String, against target: String) -> CheckResult {
-        let g = normalize(given), t = normalize(target)
-        guard !g.isEmpty else { return .wrong }
-        if g == t { return .correct }
-        return levenshtein(g, t) <= max(1, Int(Double(t.count) * 0.15)) ? .close : .wrong
-    }
-
     static func quoteWords(_ s: String) -> [String] {
         TextKit.rawWords(s.replacingOccurrences(of: "\u{2019}", with: "'")).map { $0.replacingOccurrences(of: "'", with: "") }
     }
