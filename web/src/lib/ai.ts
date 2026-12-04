@@ -42,7 +42,7 @@ export async function aiAccess(): Promise<"on" | "sign_in" | "off"> {
   return "on";
 }
 
-// After the server says no (spec 30), this tab stops asking: until the next day (UTC) once the
+// After the server says no (spec 30), this tab stops asking: until the server's next day (UTC) once the
 // account used its AI for the day, ten minutes when the site paused AI. A shorter pause never
 // shortens a longer one.
 let quietUntil = 0;
@@ -86,9 +86,9 @@ async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { s
     if (token) headers.authorization = `Bearer ${token}`;
     const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
     if (!r.ok) {
-      const no = (await r.json().catch(() => null)) as { error?: string; resetAt?: string } | null;
-      // Until the end of the day the server counted on, which may already have passed.
-      if (no?.error === "ai_limit") quietFor(Date.parse(no.resetAt ?? "") || nextUtcDay());
+      const no = (await r.json().catch(() => null)) as { error?: string; retryIn?: number } | null;
+      // Until the end of the day the server counted on, timed from now, so this device's clock does not matter.
+      if (no?.error === "ai_limit") quietFor(typeof no.retryIn === "number" && Number.isFinite(no.retryIn) ? Date.now() + no.retryIn * 1000 : nextUtcDay());
       else if (no?.error === "ai_paused") quietFor(Date.now() + 10 * 60_000);
       return { sent: true, data: null };
     }

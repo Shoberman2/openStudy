@@ -1,4 +1,5 @@
 import "server-only";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 // AI limits (spec 30): AI needs a signed-in account, each account has a number of AI actions a day, and
 // the site starts no action whose most possible cost would take its spending for the day (UTC) past the
 // daily stop. Every model call's cost is recorded from its token counts.
@@ -21,6 +22,8 @@ async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
   try {
     const { data, error } = await adminClient().auth.getUser(m[1]);
     if (!error) return data.user;
+    // A revoked session comes back as "session missing", without its code.
+    if (isAuthSessionMissingError(error)) return null;
     return error.code && TOKEN_REJECTED.has(error.code) ? null : "down";
   } catch {
     return "down";
@@ -58,8 +61,12 @@ export async function beginAi(req: Request, worst: number): Promise<AiAction | R
     p_reserve: reserve,
   });
   if (error) return refuse("ai_paused", 503);
-  // The account's limits reset at the end of the UTC day this action was counted on.
-  if (data === "account") return Response.json({ error: "ai_limit", resetAt: new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString() }, { status: 429 });
+  if (data === "account") {
+    // The account's limits reset at the end of the UTC day this action was counted on; `retryIn`
+    // (seconds) lets a device whose clock is off wait the right time.
+    const reset = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
+    return Response.json({ error: "ai_limit", resetAt: new Date(reset).toISOString(), retryIn: Math.max(0, Math.ceil((reset - Date.now()) / 1000)) }, { status: 429 });
+  }
   if (data !== "ok") return refuse("ai_paused", 503);
   return {
     meter: m,

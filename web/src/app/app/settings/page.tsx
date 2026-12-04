@@ -7,6 +7,7 @@ import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary, weekStats 
 import type { Bringing, DailyGoal, Goal, PracticePref } from "@/engine/types";
 import { localDay } from "@/engine/util";
 import { aiAccess } from "@/lib/ai";
+import { supabase } from "@/lib/auth";
 import { setSharingUsage, sharingUsage } from "@/lib/events";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
@@ -67,8 +68,24 @@ export default function SettingsPage() {
   const stored = useSyncExternalStore(noSubscribe, sharingUsage, () => null);
   const [chosen, setShare] = useState<boolean | null>(null);
   const share = chosen ?? stored;
+  // Checked again when the account changes, here or in another tab, and when this tab is shown.
   useEffect(() => {
-    void aiAccess().then(setSmart);
+    let alive = true;
+    const check = () => void aiAccess().then((a) => alive && setSmart(a));
+    check();
+    let stop = () => {};
+    void supabase().then((sb) => {
+      if (!sb || !alive) return;
+      const { data } = sb.auth.onAuthStateChange(() => check());
+      stop = () => data.subscription.unsubscribe();
+    });
+    const shown = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      alive = false;
+      stop();
+      document.removeEventListener("visibilitychange", shown);
+    };
   }, []);
   if (!ready) return <Loading />;
 
