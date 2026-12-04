@@ -47,6 +47,8 @@ type Ctx = {
   resetEpoch: () => string | undefined;
   /** A change against what every tab has stored (spec 23); rejects with CHANGE_STOPPED after a Reset. */
   commitChange: (fn: Updater, since: string | undefined) => Promise<Library>;
+  /** The library as every tab has stored it, read without changing anything (spec 29); rejects with CHANGE_STOPPED after a Reset. */
+  readStored: (since: string | undefined) => Promise<Library>;
 };
 
 const JOURNAL = "journal:";
@@ -154,6 +156,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const onReset = useCallback((cb: () => void) => sync.onReset(cb), [sync]);
   const resetEpoch = useCallback(() => sync.resetEpoch, [sync]);
   const commitChange = useCallback((fn: Updater, since: string | undefined) => sync.commitChange(fn, since), [sync]);
+  const readStored = useCallback((since: string | undefined) => sync.readStored(since), [sync]);
 
   // Usage data (spec 12.3): one app_open per page load, then events go out 3 seconds after they are
   // logged and when the tab is hidden.
@@ -174,7 +177,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", hidden);
   }, [sync]);
 
-  return <LibraryContext.Provider value={{ lib, ready, update, replace, commitImport, onReset, resetEpoch, commitChange }}>{children}</LibraryContext.Provider>;
+  return <LibraryContext.Provider value={{ lib, ready, update, replace, commitImport, onReset, resetEpoch, commitChange, readStored }}>{children}</LibraryContext.Provider>;
 }
 
 export function useLibrary(): Ctx {

@@ -48,7 +48,7 @@ function world(initial: Library = emptyLibrary()) {
       journal.clear();
     },
   };
-  const tab = () => {
+  const tab = (emit: (lib: Library) => void = () => undefined) => {
     let mine: (() => void) | null = null;
     const channel: LibraryChannel = {
       post: () => {
@@ -60,7 +60,7 @@ function world(initial: Library = emptyLibrary()) {
         return () => void listeners.delete(cb);
       },
     };
-    const sync = new LibrarySync(storage, () => undefined);
+    const sync = new LibrarySync(storage, emit);
     return { sync, load: () => sync.load(channel) };
   };
   return {
@@ -800,6 +800,41 @@ describe("bringing in the account's copy (spec 29)", () => {
     expect(added).toEqual({ projects: 0, pages: 0, lessons: 0, cards: 0 });
     expect(w.stored().pages.find((p) => p.id === "p1")?.text).toBe("Edited in tab A.");
     expect(b.sync.latest.pages.find((p) => p.id === "p1")?.text).toBe("Edited in tab A.");
+  });
+
+  it("reads what every tab stored for a save without writing or showing a change", async () => {
+    const w = world();
+    let shown = 0;
+    const a = w.tab(() => shown++);
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    b.sync.update((l) => ({ ...l, pages: [page("p5", "Saved in tab B.")] }));
+    await b.sync.settle();
+    a.sync.update((l) => ({ ...l, pages: [...l.pages, page("p6", "Typed in tab A.")] }));
+    await tick();
+    await tick();
+    const before = shown;
+    const writes = w.log.length;
+    const read = await a.sync.readStored(a.sync.resetEpoch);
+    await tick();
+    expect(read.pages.map((p) => p.id).sort()).toEqual(["p5", "p6"]);
+    expect(shown).toBe(before);
+    expect(w.log.slice(writes).filter((l) => l === "fold" || l === "reset")).toEqual([]);
+  });
+
+  it("stops a save's read after another tab's Reset, before this tab has heard of it", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p9", "Not saved to the account yet.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    const since = a.sync.resetEpoch;
+    await b.sync.replace(emptyLibrary());
+    await expect(a.sync.readStored(since)).rejects.toThrow(CHANGE_STOPPED);
+    await tick();
+    await tick();
+    expect(a.sync.latest.pages).toEqual([]);
   });
 
   it("brings in nothing after a Reset made while the copy was being read", async () => {

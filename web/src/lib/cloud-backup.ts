@@ -154,18 +154,13 @@ function useUserId(): string | null {
 
 /** Saves the library to the account while signed in (spec 29). Mounted once in the app layout. */
 export function AccountBackup() {
-  const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
+  const { lib, ready, update, commitChange, resetEpoch, readStored } = useLibrary();
   const userId = useUserId();
-  const latest = useRef(lib);
   // The copy this tab saved or read last: a save reads the account's copy again only when another
   // device or tab saved since.
   const cached = useRef<{ userId: string; version: number; copy: Library } | null>(null);
   const kick = useRef<() => void>(() => {});
   const dirtySince = useRef<number | null>(null);
-
-  useEffect(() => {
-    latest.current = lib;
-  }, [lib]);
 
   useEffect(() => {
     if (!ready || !userId) return;
@@ -196,9 +191,10 @@ export function AccountBackup() {
       }
       if (!alive) return;
       const c = cached.current?.userId === userId ? cached.current : null;
-      // The library as stored, with every tab's changes, read again on each try (spec 29).
-      const current = () => commitChange((stored) => stored, resetEpoch()).catch(() => latest.current);
-      const r = await saveCopy(store, current, readState(userId).last ?? null, c);
+      // The library as stored, with every tab's changes, read again on each try (spec 29). After a
+      // Reset in any tab the read stops the save: the cleared library is saved after it, never what was before.
+      const since = resetEpoch();
+      const r = await saveCopy(store, () => readStored(since), readState(userId).last ?? null, c);
       if (r.kind === "saved") {
         cached.current = { userId, version: r.save.version, copy: r.copy };
         writeState(userId, { last: r.save, savedAt: new Date().toISOString(), status: "saved" });
@@ -221,8 +217,9 @@ export function AccountBackup() {
           again = false;
           try {
             await once();
-          } catch {
-            writeState(userId, { status: "failed" });
+          } catch (e) {
+            // A Reset stopped this save; the cleared library is a change, so it is saved soon after.
+            if (!(e instanceof Error && e.message === CHANGE_STOPPED)) writeState(userId, { status: "failed" });
           }
         } while (again && alive);
       } finally {
@@ -241,7 +238,7 @@ export function AccountBackup() {
       kick.current = () => {};
       document.removeEventListener("visibilitychange", onHide);
     };
-  }, [ready, userId, update, commitChange, resetEpoch]);
+  }, [ready, userId, update, commitChange, resetEpoch, readStored]);
 
   // About 20 seconds after a change, and at least once a minute while changes keep coming.
   useEffect(() => {

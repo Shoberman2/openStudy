@@ -31,8 +31,8 @@ export default function PrivacyPage() {
           in. It never includes the text of your notes, titles, file names, images or answers. We use it to see what people study and what to improve.
         </li>
         <li>
-          <strong>Your library, when you sign in on the web:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, so another browser
-          or device can bring it in. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it.
+          <strong>Your library, when you sign in on the web:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
+          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Another browser or device can then bring it in. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it.
         </li>
         <li>
           <strong>Your subscription status:</strong> whether you are subscribed or in a trial and when it renews. App Store purchases are confirmed with Apple; web payments are processed by

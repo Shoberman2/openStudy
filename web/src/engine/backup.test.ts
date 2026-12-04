@@ -169,6 +169,38 @@ describe("saveCopy (spec 29)", () => {
     expect(m.row?.version).toBe(3);
   });
 
+  it("never sends a library read before another tab's save, even when that save went first", async () => {
+    const { m, store } = memoryStore({ library: lib({ pages: [page("a", "first words")] }), version: 1 });
+    // This device's storage, which its tabs share.
+    let stored = lib({ pages: [page("a", "first words"), page("b")] });
+    let reads = 0;
+    const library = async () => {
+      const now = stored;
+      if (++reads === 1) {
+        // Just after this tab read the library, another tab edits the page and saves it to the account.
+        stored = lib({ pages: [page("a", "edited in another tab"), page("b")] });
+        m.row = { library: stored, version: 2 };
+      }
+      return now;
+    };
+    const r = await saveCopy(store, library, { version: 1, mine: "an older library" });
+    expect(r.kind).toBe("saved");
+    expect(m.row?.library.pages.find((p) => p.id === "a")?.text).toBe("edited in another tab");
+    expect(m.row?.library.pages.map((p) => p.id).sort()).toEqual(["a", "b"]);
+    expect(m.row?.version).toBe(3);
+  });
+
+  it("sends nothing when only another device saved since, so it never puts back this device's older pages", async () => {
+    const { m, store } = memoryStore();
+    const here = lib({ pages: [page("a", "old words")] });
+    const first = await saveCopy(store, here, null);
+    if (first.kind !== "saved") throw new Error(first.kind);
+    m.row = { library: lib({ pages: [page("a", "edited on the laptop")] }), version: 2 };
+    expect(await saveCopy(store, here, first.save, { version: 1, copy: first.copy })).toEqual({ kind: "same" });
+    expect(m.writes).toBe(1);
+    expect(m.row.library.pages[0].text).toBe("edited on the laptop");
+  });
+
   it("gives up after three saves that each lost to another device", async () => {
     const { m, store } = memoryStore({ library: emptyLibrary(), version: 1 });
     m.beforeWrite = () => {

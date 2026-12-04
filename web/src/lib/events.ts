@@ -42,13 +42,26 @@ export function setSharingUsage(on: boolean) {
   if (on) write(CURSOR_KEY, new Date().toISOString());
 }
 
-let sending = false;
+let inflight: Promise<void> | null = null;
 
-export async function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
-  if (sending || !sharingUsage()) return;
+/**
+ * Sends the events after the cursor, one send at a time. A call during a send waits for it, then sends
+ * what is still after the cursor, so it resolves only once its events went (or could not): signing out
+ * waits for it, and nothing logged before then goes under the next account.
+ */
+export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
+  if (inflight) return inflight.then(() => sendEvents(events, keepalive));
+  if (!sharingUsage()) return Promise.resolve();
   const batch = pendingEvents(events, read(CURSOR_KEY));
-  if (!batch.length) return;
-  sending = true;
+  if (!batch.length) return Promise.resolve();
+  const run = send(batch, keepalive).finally(() => {
+    inflight = null;
+  });
+  inflight = run;
+  return run;
+}
+
+async function send(batch: LibEvent[], keepalive: boolean): Promise<void> {
   try {
     const { accessToken, accountsUp } = await import("./auth");
     // Accounts off or down: nothing would store them; keep the cursor so they go once it is back.
@@ -63,7 +76,5 @@ export async function sendEvents(events: LibEvent[], keepalive = false): Promise
     if (r.ok) write(CURSOR_KEY, batch[batch.length - 1].t);
   } catch {
     /* offline: the cursor stays, so these go next time */
-  } finally {
-    sending = false;
   }
 }

@@ -99,9 +99,14 @@ export type SaveResult = { kind: "saved"; save: LastSave; copy: Library } | { ki
 
 /**
  * Saves the library to the account (spec 29), keeping what only the account's copy has. Nothing is sent
- * when the copy is still the one this device saved and the library has not changed since. A save never
- * replaces a copy it did not read: when another device saved in between, it reads that copy and tries
- * again, up to `tries` times. `cached` is the copy this tab saved last, so an unchanged copy is not read again.
+ * when the library has not changed since this device's last save, whatever other devices saved since.
+ * A save never replaces a copy it did not read: when another device or tab saved in between, it reads
+ * that copy and tries again, up to `tries` times. `cached` is the copy this tab saved last, so an
+ * unchanged copy is not read again.
+ *
+ * `library` reads the library as this device stores it. It is read after the account's copy on every
+ * try: whatever another tab on this device saved by then came from this device's storage, so it is
+ * already in what is read, and an older library never replaces it.
  */
 export async function saveCopy(
   store: AccountStore,
@@ -110,24 +115,24 @@ export async function saveCopy(
   cached: { version: number; copy: Library } | null = null,
   tries = 3,
 ): Promise<SaveResult> {
+  const read = typeof library === "function" ? library : async () => library;
+  const mineOf = (lib: Library) => fingerprint(JSON.stringify(accountCopy(lib, null)));
+  if (last && mineOf(await read()) === last.mine) return { kind: "same" };
   for (let i = 0; i < tries; i++) {
-    // Read again on every try: a try that lost to another tab's save must not send this tab's older copy.
-    const lib = typeof library === "function" ? await library() : library;
-    const mine = fingerprint(JSON.stringify(accountCopy(lib, null)));
     let at = await store.version();
-    if (last && at === last.version && mine === last.mine) return { kind: "same" };
     let base: Library | null = null;
     if (at !== null) {
       if (cached && cached.version === at) base = cached.copy;
       else {
-        const read = await store.read();
-        base = read?.library ?? null;
-        at = read?.version ?? null;
+        const stored = await store.read();
+        base = stored?.library ?? null;
+        at = stored?.version ?? null;
       }
     }
+    const lib = await read();
     const copy = accountCopy(lib, base);
     if (new TextEncoder().encode(JSON.stringify(copy)).length > ACCOUNT_COPY_LIMIT) return { kind: "too_large" };
-    if (await store.write(copy, at)) return { kind: "saved", save: { version: (at ?? 0) + 1, mine }, copy };
+    if (await store.write(copy, at)) return { kind: "saved", save: { version: (at ?? 0) + 1, mine: mineOf(lib) }, copy };
   }
   return { kind: "busy" };
 }
