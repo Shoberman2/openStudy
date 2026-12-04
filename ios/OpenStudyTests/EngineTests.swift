@@ -232,7 +232,8 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(AnswerChecker.check("appreciation", against: "apreciation"), .close)
         XCTAssertEqual(AnswerChecker.check("offensive", against: "defensive"), .wrong)
         XCTAssertEqual(AnswerChecker.check("", against: "defensive"), .wrong)
-        XCTAssertEqual(AnswerChecker.check("cat", against: "car"), .close)
+        // Spec 22 (spec 34 on the iPhone): under 4 characters a changed letter is wrong, not a typo.
+        XCTAssertEqual(AnswerChecker.check("cat", against: "car"), .wrong)
     }
 
     func testQuoteLCSScoring() {

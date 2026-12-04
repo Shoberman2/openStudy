@@ -335,8 +335,8 @@ struct FeedbackPanel: View {
                 Text("Word for word:").font(Typo.small).foregroundStyle(tint)
                 DiffText(tokens: AnswerChecker.diff(given, ex.answer))
             }
-        } else if feedback.result == .close, ex.kind == .type, case .text = feedback.given {
-            Text("Watch the spelling: \(ex.answer)").font(Typo.bodyBold).foregroundStyle(tint)
+        } else if feedback.result == .close, ex.kind == .type || ex.kind == .termType, case .text = feedback.given {
+            Text("\(AnswerChecker.closeHint(ex.answer)): \(ex.answer)").font(Typo.bodyBold).foregroundStyle(tint)
         } else if feedback.result == .close, ex.kind == .match {
             Text("One pair took a second try.").font(Typo.bodyBold).foregroundStyle(tint)
         } else if !ok {
