@@ -6,25 +6,31 @@ vi.mock("./auth", () => ({ authConfigured: () => false, accessToken: async () =>
 let account = true;
 let reply = () => Response.json({ error: "sign_in" }, { status: 401 });
 const asked: string[] = [];
-vi.stubGlobal(
-  "fetch",
-  vi.fn(async (url: string) => {
+const auths: (string | null)[] = [];
+const fetchStub = vi.fn(async (url: string, init?: RequestInit) => {
     asked.push(url);
+    if (url !== "/api/health") auths.push(((init?.headers ?? {}) as Record<string, string>).authorization ?? null);
     if (url === "/api/health") return Response.json({ ai: true, notes: false, account });
     return reply();
-  }),
-);
+  });
+vi.stubGlobal("fetch", fetchStub);
 
 const pages = [{ id: "p1", title: "Cells", text: "Mitochondria make ATP from glucose and oxygen in the cell." }];
 
 describe("AI needs an account (spec 30)", () => {
   beforeEach(() => {
     asked.length = 0;
+    auths.length = 0;
     token = null;
+    account = true;
     reply = () => Response.json({ error: "sign_in" }, { status: 401 });
     vi.resetModules();
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", fetchStub);
+  });
 
   it("sends nothing signed out when the server needs an account, and answers from the notes as with AI off", async () => {
     account = true;
@@ -60,5 +66,51 @@ describe("AI needs an account (spec 30)", () => {
     vi.setSystemTime(new Date("2026-12-05T02:00:31Z"));
     await askNotes("What makes ATP in the cell?", pages);
     expect(sent()).toBe(2);
+  });
+
+  it("never sends a token again once the server turned it down, and a new sign-in works at once", async () => {
+    token = "old-token";
+    const { askNotes } = await import("./ai");
+    await askNotes("What makes ATP in the cell?", pages);
+    await askNotes("What makes ATP in the cell?", pages);
+    expect(auths).toEqual(["Bearer old-token"]);
+    token = "new-token";
+    await askNotes("What makes ATP in the cell?", pages);
+    expect(auths).toEqual(["Bearer old-token", "Bearer new-token"]);
+  });
+
+  it("on this computer, follows the server: no token needed when it has no accounts", async () => {
+    vi.stubGlobal("location", { hostname: "localhost" });
+    account = false;
+    reply = () => Response.json({ answer: "ATP", grounded: false, citations: [] });
+    const { askNotes, aiAccess } = await import("./ai");
+    await askNotes("What makes ATP in the cell?", pages);
+    expect(auths).toEqual([null]);
+    expect(await aiAccess()).toBe("on");
+  });
+
+  it("on this computer, sends nothing signed out when the server has accounts", async () => {
+    vi.stubGlobal("location", { hostname: "localhost" });
+    account = true;
+    const { askNotes, aiAccess } = await import("./ai");
+    await askNotes("What makes ATP in the cell?", pages);
+    expect(auths).toEqual([]);
+    expect(await aiAccess()).toBe("sign_in");
+  });
+
+  it("a device clock set back does not stretch the wait", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
+    vi.setSystemTime(new Date("2026-12-04T23:00:00Z"));
+    token = "a-token";
+    reply = () => Response.json({ error: "ai_limit", retryIn: 60 }, { status: 429 });
+    const { askNotes } = await import("./ai");
+    await askNotes("What makes ATP in the cell?", pages);
+    vi.setSystemTime(new Date("2026-12-04T22:00:00Z"));
+    vi.advanceTimersByTime(30_000);
+    await askNotes("What makes ATP in the cell?", pages);
+    expect(auths.length).toBe(1);
+    vi.advanceTimersByTime(31_000);
+    await askNotes("What makes ATP in the cell?", pages);
+    expect(auths.length).toBe(2);
   });
 });
