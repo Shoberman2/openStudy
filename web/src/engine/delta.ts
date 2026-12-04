@@ -225,11 +225,31 @@ export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
   return Object.keys(d).length ? d : null;
 }
 
+/**
+ * Stats as a change leaves them, on top of stats another tab may have moved since (spec 27): XP and
+ * each day's XP never go down, so two tabs finishing drills at once both keep their study day and the
+ * larger total; the streak fields come from whichever has the later active day.
+ */
+export function combineStats(stored: Library["stats"], next: Library["stats"]): Library["stats"] {
+  const dayXP: Record<string, number> = {};
+  for (const [d, x] of [...Object.entries(stored.dayXP ?? {}), ...Object.entries(next.dayXP ?? {})]) if (typeof x === "number") put(dayXP, d, Math.max(own(dayXP, d) ?? 0, x));
+  const newer = (next.lastActiveDay ?? "") >= (stored.lastActiveDay ?? "") ? next : stored;
+  return {
+    ...next,
+    xp: Math.max(stored.xp, next.xp),
+    longestStreak: Math.max(stored.longestStreak, next.longestStreak),
+    streak: newer.streak,
+    freezes: newer.freezes,
+    ...(newer.lastActiveDay ? { lastActiveDay: newer.lastActiveDay } : {}),
+    dayXP,
+  };
+}
+
 /** Apply a change on top of a (possibly newer) stored library. */
 export function applyDelta(lib: Library, d: LibraryDelta): Library {
   const out: Library = { ...lib };
   if (d.profile) out.profile = d.profile;
-  if (d.stats) out.stats = d.stats;
+  if (d.stats) out.stats = combineStats(lib.stats, d.stats);
   for (const k of COLLECTIONS) {
     const c = d[k] as CollDelta<Rec> | undefined;
     if (c) (out as unknown as Record<CollKey, Rec[]>)[k] = applyColl(lib[k] as Rec[], c);

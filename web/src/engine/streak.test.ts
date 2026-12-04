@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryPoint } from "../lib/drill-log";
+import { applyDelta, diffLibrary } from "./delta";
 import { finishLesson, finishPractice } from "../lib/actions";
 import type { Exercise } from "./exercises";
 import { emptyLibrary, normalizeLibrary, weekStats } from "./library";
@@ -92,7 +93,7 @@ describe("XP from memory (spec 27)", () => {
   });
 
   it("the rest of a quote typed from its opening words is from memory", () => {
-    const quote: Exercise = { id: "q", cardIds: ["c2"], projectId: "p", type: "q-recall", target: "Be one.", starts: "Waste no more time" };
+    const quote: Exercise = { id: "q", cardIds: ["c2"], projectId: "p", type: "q-recall", target: "Waste no more time arguing about what a good man should be. Be one.", starts: "Waste no more" };
     expect(memoryPoint({ ex: quote, verdict: "correct", first: true }, none)).toBe(1);
   });
 
@@ -112,5 +113,37 @@ describe("XP from memory (spec 27)", () => {
       ["session_done", 2],
       ["review_done", 0],
     ]);
+  });
+});
+
+describe("XP and streak days between two tabs (spec 27)", () => {
+  const summary = { total: 5, correctFirst: 5, applyCorrect: 0, mistakes: 0, accuracy: 1, seconds: 60, maxCombo: 5 };
+  it("two drills finished at once both keep their XP and their study day", () => {
+    const stored = finishPractice(emptyLibrary(), summary, 5, 10, at(9));
+    // Both tabs read the same library, then finish: one with 2 XP, one with none.
+    const a = diffLibrary(stored, finishPractice(stored, summary, 5, 2, at(10)))!;
+    const b = diffLibrary(stored, finishPractice(stored, summary, 5, 0, at(10)))!;
+    for (const order of [[a, b], [b, a]]) {
+      const out = order.reduce(applyDelta, stored);
+      expect(out.stats.xp).toBe(12);
+      expect(out.stats.dayXP).toEqual({ [iso(9)]: 10, [iso(10)]: 2 });
+    }
+  });
+
+  it("across midnight, each tab's day is kept, so a backup keeps the streak", () => {
+    const stored = studied(7, 8);
+    const late = diffLibrary(stored, finishPractice(stored, summary, 5, 0, new Date(2026, 9, 9, 23, 59)))!;
+    const early = diffLibrary(stored, finishPractice(stored, summary, 5, 0, new Date(2026, 9, 10, 0, 1)))!;
+    const out = [early, late].reduce(applyDelta, stored);
+    expect(Object.keys(out.stats.dayXP).sort()).toEqual([iso(7), iso(8), iso(9), iso(10)]);
+    const backup = { ...out, webStudy: undefined };
+    expect(streakOf(backup, at(10))).toMatchObject({ current: 4, longest: 4 });
+  });
+});
+
+describe("XP from memory: quotes (spec 27)", () => {
+  it("a quote whose opening words are the whole quote earns nothing", () => {
+    const whole: Exercise = { id: "q", cardIds: ["c3"], projectId: "p", type: "q-recall", target: "Know thyself.", starts: "Know thyself." };
+    expect(memoryPoint({ ex: whole, verdict: "correct", first: true }, new Set())).toBe(0);
   });
 });

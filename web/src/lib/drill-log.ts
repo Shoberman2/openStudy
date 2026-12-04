@@ -306,15 +306,16 @@ export function stillDue(lib: Library, card: string, read: string | undefined): 
 
 /**
  * XP from memory (spec 27): 1 for a first answer typed right (a typed answer, a term for its definition,
- * or the rest of a quote from its opening words) on a card not yet seen in the session, its source not
+ * or the rest of a quote from its opening words, when they are not the whole quote) on a card not yet seen in the session, its source not
  * opened, and the answer not printed in the question. Choices, self-checks, retries and re-asked
  * questions earn nothing. `seen` is the session's cards answered (or whose page was opened) before this one.
  */
 export function memoryPoint(a: AttemptInfo, seen: ReadonlySet<string>): number {
   if (!a.first || a.verdict !== "correct" || !PRODUCTION.has(a.ex.type)) return 0;
   if (a.ex.cardIds.some((id) => seen.has(id))) return 0;
-  // A quote's opening words are its question, not its answer.
-  return a.ex.type === "q-recall" || !answerShown(a.ex) ? 1 : 0;
+  // A quote's opening words are its question, not its answer, unless they are the whole quote.
+  if (a.ex.type === "q-recall") return a.ex.target.split(/\s+/).filter(Boolean).length > a.ex.starts.split(/\s+/).filter(Boolean).length ? 1 : 0;
+  return answerShown(a.ex) ? 0 : 1;
 }
 
 /** The cards a source page shows the answers of: the exercise's own, and every card from the same page. */

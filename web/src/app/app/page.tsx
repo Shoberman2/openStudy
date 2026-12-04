@@ -10,6 +10,7 @@ import { LOOKED_UP_ID, lookedUpFacts } from "@/engine/lookup";
 import { buildPlan } from "@/engine/plan";
 import { buildPractice } from "@/engine/session";
 import { useLibrary } from "@/lib/store";
+import { useLocalDay } from "@/lib/use-local-day";
 import { sortablePages } from "@/engine/triage";
 import { streakOf, type Streak } from "@/engine/streak";
 import { AppHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -23,6 +24,7 @@ const shortDate = (day: string) => {
 export default function Home() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
+  const now = useLocalDay();
 
   useEffect(() => {
     if (ready && !lib.profile.onboarded) router.replace("/app/welcome");
@@ -30,7 +32,6 @@ export default function Home() {
 
   if (!ready || !lib.profile.onboarded) return <Loading />;
 
-  const now = new Date();
   const inbox = sortablePages(lib).length;
   const projects = lib.projects.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const plan = projects.length ? buildPlan(lib, now) : null;
@@ -43,6 +44,7 @@ export default function Home() {
   const testToday = items.some((it) => it.kind === "test" && !it.done);
   const planned = Math.round(today?.items.reduce((s, x) => s + x.minutes, 0) ?? 0);
   const over = Math.round(today?.overBy ?? 0);
+  const streak = streakOf(lib, now);
 
   return (
     <>
@@ -64,7 +66,7 @@ export default function Home() {
               About {planned} min of your {today.budget} min
               {over > 0 ? (testToday ? `. Over by ${over} min to stay on track for your exam.` : `. Over by ${over} min.`) : "."}
             </p>
-            <StreakLine streak={streakOf(lib, now)} />
+            <StreakLine streak={streak} />
             <ul className="mt-4 grid grid-cols-1 gap-1">
               {items.map((it, i) => (
                 <PlanRow key={i} item={it} lib={lib} />
@@ -104,6 +106,8 @@ export default function Home() {
             />
           </div>
         ))}
+
+        {projects.length > 0 && !(today && items.length > 0) && <StreakLine streak={streak} />}
 
         {projects.length > 0 && (
           <section className="mt-12" aria-label="Study sets">
