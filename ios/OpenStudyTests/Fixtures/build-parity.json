@@ -5109,5 +5109,2191 @@
     }
    ]
   }
+ },
+ {
+  "name": "Book from two titled PDFs",
+  "project": {
+   "title": "Chromosomes & Line",
+   "type": "book"
+  },
+  "pages": [
+   {
+    "id": "t1",
+    "text": "During mitosis the duplicated chromosomes line up along the middle of the dividing cell. Spindle fibers then pull the sister chromatids toward opposite poles of the cell. Each new nucleus ends up with the same number of chromosomes as the parent cell had.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "division.pdf",
+    "sourceIndex": 1,
+    "sourceTitle": "Cell Division"
+   },
+   {
+    "id": "t2",
+    "text": "The cell membrane is a thin double layer of lipids that surrounds every living cell. Proteins embedded in the membrane carry selected molecules into and out of the cell. Cholesterol tucked between the lipids keeps the membrane flexible at different temperatures.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "membranes.pdf",
+    "sourceIndex": 1,
+    "sourceTitle": "Cell Membranes"
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Cell & Membrane",
+     "summary": "The cell membrane is a thin double layer of lipids that surrounds every living cell.",
+     "cards": [
+      {
+       "pageId": "t1",
+       "statement": "During mitosis the duplicated chromosomes line up along the middle of the dividing cell.",
+       "cloze": "duplicated chromosomes line",
+       "question": "During mitosis the ____ up along the middle of the dividing cell.",
+       "answer": "duplicated chromosomes line",
+       "distractors": [
+        "sister chromatids toward",
+        "thin double layer",
+        "parent cell"
+       ],
+       "falseStatement": "During mitosis the sister chromatids toward up along the middle of the dividing cell."
+      },
+      {
+       "pageId": "t1",
+       "statement": "Spindle fibers then pull the sister chromatids toward opposite poles of the cell.",
+       "cloze": "sister chromatids toward",
+       "question": "Spindle fibers then pull the ____ opposite poles of the cell.",
+       "answer": "sister chromatids toward",
+       "distractors": [
+        "duplicated chromosomes line",
+        "thin double layer",
+        "parent cell"
+       ],
+       "falseStatement": "Spindle fibers then pull the duplicated chromosomes line opposite poles of the cell."
+      },
+      {
+       "pageId": "t1",
+       "statement": "Each new nucleus ends up with the same number of chromosomes as the parent cell had.",
+       "cloze": "parent cell",
+       "question": "Each new nucleus ends up with the same number of chromosomes as the ____ had.",
+       "answer": "parent cell",
+       "distractors": [
+        "thin double layer",
+        "sister chromatids toward",
+        "duplicated chromosomes line"
+       ],
+       "falseStatement": "Each new nucleus ends up with the same number of chromosomes as the thin double layer had."
+      },
+      {
+       "pageId": "t2",
+       "statement": "The cell membrane is a thin double layer of lipids that surrounds every living cell.",
+       "cloze": "thin double layer",
+       "question": "The cell membrane is a ____ of lipids that surrounds every living cell.",
+       "answer": "thin double layer",
+       "distractors": [
+        "parent cell",
+        "sister chromatids toward",
+        "duplicated chromosomes line"
+       ],
+       "falseStatement": "The cell membrane is a parent cell of lipids that surrounds every living cell."
+      },
+      {
+       "pageId": "t2",
+       "statement": "Proteins embedded in the membrane carry selected molecules into and out of the cell.",
+       "cloze": "membrane carry selected",
+       "question": "Proteins embedded in the ____ molecules into and out of the cell.",
+       "answer": "membrane carry selected",
+       "distractors": [
+        "sister chromatids toward",
+        "duplicated chromosomes line",
+        "thin double layer"
+       ],
+       "falseStatement": "Proteins embedded in the sister chromatids toward molecules into and out of the cell."
+      },
+      {
+       "pageId": "t2",
+       "statement": "Cholesterol tucked between the lipids keeps the membrane flexible at different temperatures.",
+       "cloze": "lipids",
+       "question": "Cholesterol tucked between the ____ keeps the membrane flexible at different temperatures.",
+       "answer": "lipids",
+       "distractors": [
+        "parent cell",
+        "thin double layer",
+        "membrane carry selected"
+       ],
+       "falseStatement": "Cholesterol tucked between the parent cell keeps the membrane flexible at different temperatures."
+      }
+     ]
+    }
+   ],
+   "quotes": [
+    {
+     "pageId": "t1",
+     "text": "During mitosis the duplicated chromosomes line up along the middle of the dividing cell."
+    }
+   ]
+  }
+ },
+ {
+  "name": "Bilingual R notes",
+  "project": {
+   "title": "R for Data Science",
+   "type": "class"
+  },
+  "pages": [
+   {
+    "id": "z1",
+    "text": "Missing data\nNA marks missing values缺失值 when data is unavailable.\nis.na(x) returns TRUE for every element of x that is missing.\nna.omit(df) drops every row of a data frame that contains a missing value.\nThe mean of a vector with a missing value is NA unless you pass na.rm = TRUE.\nImputation fills missing values with estimates such as the column average.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Lecture 5 - Missing data.pdf"
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Missing Values",
+     "summary": "is.na(x) returns TRUE for every element of x that is missing.",
+     "cards": [
+      {
+       "pageId": "z1",
+       "term": "NA",
+       "definition": "Marks missing values缺失值 when data is unavailable",
+       "statement": "NA: marks missing values缺失值 when data is unavailable.",
+       "cloze": "NA",
+       "question": "What does NA do?",
+       "answer": "NA",
+       "distractors": [
+        "is.na(x)",
+        "na.omit(df)"
+       ],
+       "falseStatement": "is.na(x): marks missing values缺失值 when data is unavailable."
+      },
+      {
+       "pageId": "z1",
+       "term": "is.na(x)",
+       "definition": "Returns TRUE for every element of x that is missing",
+       "statement": "is.na(x): returns TRUE for every element of x that is missing.",
+       "cloze": "is.na(x)",
+       "question": "What does is.na(x) do?",
+       "answer": "is.na(x)",
+       "distractors": [
+        "na.omit(df)",
+        "NA"
+       ],
+       "falseStatement": "na.omit(df): returns TRUE for every element of x that is missing."
+      },
+      {
+       "pageId": "z1",
+       "term": "na.omit(df)",
+       "definition": "Drops every row of a data frame that contains a missing value",
+       "statement": "na.omit(df): drops every row of a data frame that contains a missing value.",
+       "cloze": "na.omit(df)",
+       "question": "What does na.omit(df) do?",
+       "answer": "na.omit(df)",
+       "distractors": [
+        "is.na(x)",
+        "NA"
+       ],
+       "falseStatement": "is.na(x): drops every row of a data frame that contains a missing value."
+      },
+      {
+       "pageId": "z1",
+       "statement": "The mean of a vector with a missing value is NA unless you pass na.rm = TRUE.",
+       "cloze": "missing value",
+       "question": "The mean of a vector with a ____ is NA unless you pass na.rm = TRUE.",
+       "answer": "missing value",
+       "distractors": [
+        "column average",
+        "values",
+        "data"
+       ],
+       "falseStatement": "The mean of a vector with a column average is NA unless you pass na.rm = TRUE."
+      },
+      {
+       "pageId": "z1",
+       "statement": "Imputation fills missing values with estimates such as the column average.",
+       "cloze": "column average",
+       "question": "Imputation fills missing values with estimates such as the ____.",
+       "answer": "column average",
+       "distractors": [
+        "missing value",
+        "true",
+        "data"
+       ],
+       "falseStatement": "Imputation fills missing values with estimates such as the missing value."
+      }
+     ]
+    }
+   ],
+   "quotes": []
+  }
+ },
+ {
+  "name": "Eszett and double s",
+  "project": {
+   "title": "German Spelling",
+   "type": "book"
+  },
+  "pages": [
+   {
+    "id": "g1",
+    "text": "Maße and Masse appear in four forms during language lessons. Learners practice spelling every week in short dictation exercises. The teacher reads each sentence aloud twice before the class writes it down.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "screenshot",
+    "header": "German Spelling"
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Appear & Forms",
+     "summary": "Maße and Masse appear in four forms during language lessons.",
+     "cards": [
+      {
+       "pageId": "g1",
+       "statement": "Maße and Masse appear in four forms during language lessons.",
+       "cloze": "Masse",
+       "question": "Maße and ____ appear in four forms during language lessons.",
+       "answer": "Masse",
+       "distractors": [
+        "practice",
+        "teacher reads",
+        "learners"
+       ],
+       "falseStatement": "Maße and Practice appear in four forms during language lessons."
+      },
+      {
+       "pageId": "g1",
+       "statement": "Learners practice spelling every week in short dictation exercises.",
+       "cloze": "practice",
+       "question": "Learners ____ spelling every week in short dictation exercises.",
+       "answer": "practice",
+       "distractors": [
+        "masse",
+        "teacher reads",
+        "appear"
+       ],
+       "falseStatement": "Learners masse spelling every week in short dictation exercises."
+      },
+      {
+       "pageId": "g1",
+       "statement": "The teacher reads each sentence aloud twice before the class writes it down.",
+       "cloze": "teacher reads",
+       "question": "The ____ each sentence aloud twice before the class writes it down.",
+       "answer": "teacher reads",
+       "distractors": [
+        "practice",
+        "masse",
+        "appear"
+       ],
+       "falseStatement": "The practice each sentence aloud twice before the class writes it down."
+      }
+     ]
+    }
+   ],
+   "quotes": []
+  }
+ },
+ {
+  "name": "Seventy numbered and unnumbered files",
+  "project": {
+   "title": "World Regions",
+   "type": "class"
+  },
+  "pages": [
+   {
+    "id": "w0",
+    "text": "The coastal region AA trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AA Lecture 1.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w1",
+    "text": "The northern region AB trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AB.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w2",
+    "text": "The southern region AC trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AC Lecture 67.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w3",
+    "text": "The eastern region AD trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AD Lecture 29.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w4",
+    "text": "The western region AE trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AE.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w5",
+    "text": "The central region AF trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AF Lecture 24.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w6",
+    "text": "The mountain region AG trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AG Lecture 57.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w7",
+    "text": "The river region AH trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AH.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w8",
+    "text": "The island region AI trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AI Lecture 52.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w9",
+    "text": "The desert region AJ trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AJ Lecture 14.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w10",
+    "text": "The coastal region AK trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AK.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w11",
+    "text": "The northern region AL trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AL Lecture 9.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w12",
+    "text": "The southern region AM trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AM Lecture 42.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w13",
+    "text": "The eastern region AN trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AN.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w14",
+    "text": "The western region AO trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AO Lecture 37.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w15",
+    "text": "The central region AP trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AP Lecture 70.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w16",
+    "text": "The mountain region AQ trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AQ.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w17",
+    "text": "The river region AR trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AR Lecture 65.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w18",
+    "text": "The island region AS trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AS Lecture 27.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w19",
+    "text": "The desert region AT trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AT.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w20",
+    "text": "The coastal region AU trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AU Lecture 22.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w21",
+    "text": "The northern region AV trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AV Lecture 55.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w22",
+    "text": "The southern region AW trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AW.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w23",
+    "text": "The eastern region AX trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AX Lecture 50.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w24",
+    "text": "The western region AY trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AY Lecture 12.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w25",
+    "text": "The central region AZ trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group AZ.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w26",
+    "text": "The mountain region BA trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BA Lecture 7.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w27",
+    "text": "The river region BB trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BB Lecture 40.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w28",
+    "text": "The island region BC trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BC.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w29",
+    "text": "The desert region BD trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BD Lecture 35.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w30",
+    "text": "The coastal region BE trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BE Lecture 68.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w31",
+    "text": "The northern region BF trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BF.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w32",
+    "text": "The southern region BG trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BG Lecture 63.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w33",
+    "text": "The eastern region BH trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BH Lecture 25.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w34",
+    "text": "The western region BI trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BI.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w35",
+    "text": "The central region BJ trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BJ Lecture 20.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w36",
+    "text": "The mountain region BK trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BK Lecture 53.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w37",
+    "text": "The river region BL trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BL.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w38",
+    "text": "The island region BM trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BM Lecture 48.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w39",
+    "text": "The desert region BN trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BN Lecture 10.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w40",
+    "text": "The coastal region BO trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BO.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w41",
+    "text": "The northern region BP trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BP Lecture 5.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w42",
+    "text": "The southern region BQ trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BQ Lecture 38.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w43",
+    "text": "The eastern region BR trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BR.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w44",
+    "text": "The western region BS trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BS Lecture 33.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w45",
+    "text": "The central region BT trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BT Lecture 66.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w46",
+    "text": "The mountain region BU trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BU.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w47",
+    "text": "The river region BV trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BV Lecture 61.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w48",
+    "text": "The island region BW trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BW Lecture 23.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w49",
+    "text": "The desert region BX trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BX.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w50",
+    "text": "The coastal region BY trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BY Lecture 18.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w51",
+    "text": "The northern region BZ trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group BZ Lecture 51.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w52",
+    "text": "The southern region CA trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CA.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w53",
+    "text": "The eastern region CB trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CB Lecture 46.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w54",
+    "text": "The western region CC trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CC Lecture 8.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w55",
+    "text": "The central region CD trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CD.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w56",
+    "text": "The mountain region CE trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CE Lecture 3.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w57",
+    "text": "The river region CF trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CF Lecture 36.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w58",
+    "text": "The island region CG trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CG.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w59",
+    "text": "The desert region CH trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CH Lecture 31.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w60",
+    "text": "The coastal region CI trades grain, salt and timber with its eastern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CI Lecture 64.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w61",
+    "text": "The northern region CJ trades grain, salt and timber with its western neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CJ.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w62",
+    "text": "The southern region CK trades grain, salt and timber with its central neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CK Lecture 59.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w63",
+    "text": "The eastern region CL trades grain, salt and timber with its mountain neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CL Lecture 21.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w64",
+    "text": "The western region CM trades grain, salt and timber with its river neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CM.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w65",
+    "text": "The central region CN trades grain, salt and timber with its island neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CN Lecture 16.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w66",
+    "text": "The mountain region CO trades grain, salt and timber with its desert neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CO Lecture 49.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w67",
+    "text": "The river region CP trades grain, salt and timber with its coastal neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CP.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w68",
+    "text": "The island region CQ trades grain, salt and timber with its northern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CQ Lecture 44.pdf",
+    "sourceIndex": 1
+   },
+   {
+    "id": "w69",
+    "text": "The desert region CR trades grain, salt and timber with its southern neighbors every season.",
+    "createdAt": "2026-11-05T10:00:00.000Z",
+    "kind": "pdf",
+    "sourceName": "Group CR Lecture 6.pdf",
+    "sourceIndex": 1
+   }
+  ],
+  "result": {
+   "lessons": [
+    {
+     "title": "Group AA",
+     "summary": "The coastal region AA trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w0",
+       "statement": "The coastal region AA trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region AA",
+       "question": "The ____ trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region AA",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AB",
+     "summary": "The northern region AB trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w1",
+       "statement": "The northern region AB trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region AB",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region AB",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BA",
+     "summary": "The mountain region BA trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w26",
+       "statement": "The mountain region BA trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region BA",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region BA",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region bk"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AL",
+     "summary": "The northern region AL trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w11",
+       "statement": "The northern region AL trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region AL",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region AL",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AY",
+     "summary": "The western region AY trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w24",
+       "statement": "The western region AY trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region AY",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region AY",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AJ",
+     "summary": "The desert region AJ trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w9",
+       "statement": "The desert region AJ trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region AJ",
+       "question": "The ____ trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region AJ",
+       "distractors": [
+        "desert region bd",
+        "desert region bn",
+        "desert region bx"
+       ],
+       "falseStatement": "The desert region bd trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AU",
+     "summary": "The coastal region AU trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w20",
+       "statement": "The coastal region AU trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region AU",
+       "question": "The ____ trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region AU",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AF",
+     "summary": "The central region AF trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w5",
+       "statement": "The central region AF trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region AF",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region AF",
+       "distractors": [
+        "central region ap",
+        "central region az",
+        "central region bj"
+       ],
+       "falseStatement": "The central region ap trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BH",
+     "summary": "The eastern region BH trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w33",
+       "statement": "The eastern region BH trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region BH",
+       "question": "The ____ trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region BH",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AS",
+     "summary": "The island region AS trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w18",
+       "statement": "The island region AS trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region",
+       "question": "The ____ AS trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region",
+       "distractors": [
+        "desert region",
+        "coastal region",
+        "eastern region"
+       ],
+       "falseStatement": "The desert region AS trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AD",
+     "summary": "The eastern region AD trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w3",
+       "statement": "The eastern region AD trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region AD",
+       "question": "The ____ trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region AD",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BD",
+     "summary": "The desert region BD trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w29",
+       "statement": "The desert region BD trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region BD",
+       "question": "The ____ trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region BD",
+       "distractors": [
+        "desert region aj",
+        "desert region bn",
+        "desert region bx"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AO",
+     "summary": "The western region AO trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w14",
+       "statement": "The western region AO trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region AO",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region AO",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BB",
+     "summary": "The river region BB trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w27",
+       "statement": "The river region BB trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region BB",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region BB",
+       "distractors": [
+        "river region ah",
+        "river region ar",
+        "river region bl"
+       ],
+       "falseStatement": "The river region ah trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AM",
+     "summary": "The southern region AM trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w12",
+       "statement": "The southern region AM trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region",
+       "question": "The ____ AM trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region",
+       "distractors": [
+        "river region ah",
+        "river region ar",
+        "river region bb"
+       ],
+       "falseStatement": "The river region ah AM trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AX",
+     "summary": "The eastern region AX trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w23",
+       "statement": "The eastern region AX trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region AX",
+       "question": "The ____ trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region AX",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AI",
+     "summary": "The island region AI trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w8",
+       "statement": "The island region AI trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region AI",
+       "question": "The ____ trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region AI",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BG",
+     "summary": "The southern region BG trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w32",
+       "statement": "The southern region BG trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region BG",
+       "question": "The ____ trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region BG",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AC",
+     "summary": "The southern region AC trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w2",
+       "statement": "The southern region AC trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region AC",
+       "question": "The ____ trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region AC",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AE",
+     "summary": "The western region AE trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w4",
+       "statement": "The western region AE trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region AE",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region AE",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AG",
+     "summary": "The mountain region AG trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w6",
+       "statement": "The mountain region AG trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region AG",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region AG",
+       "distractors": [
+        "mountain region aq",
+        "mountain region ba",
+        "mountain region bk"
+       ],
+       "falseStatement": "The mountain region aq trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AH",
+     "summary": "The river region AH trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w7",
+       "statement": "The river region AH trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region AH",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region AH",
+       "distractors": [
+        "river region ar",
+        "river region bb",
+        "river region bl"
+       ],
+       "falseStatement": "The river region ar trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AK",
+     "summary": "The coastal region AK trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w10",
+       "statement": "The coastal region AK trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region AK",
+       "question": "The ____ trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region AK",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AN",
+     "summary": "The eastern region AN trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w13",
+       "statement": "The eastern region AN trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region",
+       "question": "The ____ AN trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region",
+       "distractors": [
+        "coastal region",
+        "desert region",
+        "island region"
+       ],
+       "falseStatement": "The coastal region AN trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AR",
+     "summary": "The river region AR trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w17",
+       "statement": "The river region AR trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region AR",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region AR",
+       "distractors": [
+        "river region ah",
+        "river region bb",
+        "river region bl"
+       ],
+       "falseStatement": "The river region ah trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BE",
+     "summary": "The coastal region BE trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w30",
+       "statement": "The coastal region BE trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region",
+       "question": "The ____ BE trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region",
+       "distractors": [
+        "eastern region",
+        "desert region",
+        "island region"
+       ],
+       "falseStatement": "The eastern region BE trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AP",
+     "summary": "The central region AP trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w15",
+       "statement": "The central region AP trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region AP",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region AP",
+       "distractors": [
+        "central region af",
+        "central region az",
+        "central region bj"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AQ",
+     "summary": "The mountain region AQ trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w16",
+       "statement": "The mountain region AQ trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region AQ",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region AQ",
+       "distractors": [
+        "mountain region ag",
+        "mountain region ba",
+        "mountain region bk"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AT",
+     "summary": "The desert region AT trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w19",
+       "statement": "The desert region AT trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region",
+       "question": "The ____ AT trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region",
+       "distractors": [
+        "island region",
+        "coastal region",
+        "eastern region"
+       ],
+       "falseStatement": "The island region AT trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AV",
+     "summary": "The northern region AV trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w21",
+       "statement": "The northern region AV trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region AV",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region AV",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AW",
+     "summary": "The southern region AW trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w22",
+       "statement": "The southern region AW trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region AW",
+       "question": "The ____ trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region AW",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group AZ",
+     "summary": "The central region AZ trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w25",
+       "statement": "The central region AZ trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region AZ",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region AZ",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region bj"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BC",
+     "summary": "The island region BC trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w28",
+       "statement": "The island region BC trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region BC",
+       "question": "The ____ trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region BC",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BF",
+     "summary": "The northern region BF trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w31",
+       "statement": "The northern region BF trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region BF",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region BF",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BI",
+     "summary": "The western region BI trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w34",
+       "statement": "The western region BI trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region BI",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region BI",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BP",
+     "summary": "The northern region BP trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w41",
+       "statement": "The northern region BP trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region BP",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region BP",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CR",
+     "summary": "The desert region CR trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w69",
+       "statement": "The desert region CR trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region CR",
+       "question": "The ____ trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region CR",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BJ",
+     "summary": "The central region BJ trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w35",
+       "statement": "The central region BJ trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region BJ",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region BJ",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BK",
+     "summary": "The mountain region BK trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w36",
+       "statement": "The mountain region BK trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region BK",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region BK",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BL",
+     "summary": "The river region BL trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w37",
+       "statement": "The river region BL trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region BL",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region BL",
+       "distractors": [
+        "river region ah",
+        "river region ar",
+        "river region bb"
+       ],
+       "falseStatement": "The river region ah trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BN",
+     "summary": "The desert region BN trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w39",
+       "statement": "The desert region BN trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region BN",
+       "question": "The ____ trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region BN",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bx"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CN",
+     "summary": "The central region CN trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w65",
+       "statement": "The central region CN trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region CN",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region CN",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BY",
+     "summary": "The coastal region BY trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w50",
+       "statement": "The coastal region BY trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region",
+       "question": "The ____ BY trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region",
+       "distractors": [
+        "eastern region",
+        "desert region",
+        "island region"
+       ],
+       "falseStatement": "The eastern region BY trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CL",
+     "summary": "The eastern region CL trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w63",
+       "statement": "The eastern region CL trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region CL",
+       "question": "The ____ trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region CL",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BW",
+     "summary": "The island region BW trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w48",
+       "statement": "The island region BW trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region BW",
+       "question": "The ____ trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region BW",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BQ",
+     "summary": "The southern region BQ trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w42",
+       "statement": "The southern region BQ trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region BQ",
+       "question": "The ____ trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region BQ",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BM",
+     "summary": "The island region BM trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w38",
+       "statement": "The island region BM trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region BM",
+       "question": "The ____ trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region BM",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BO",
+     "summary": "The coastal region BO trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w40",
+       "statement": "The coastal region BO trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region BO",
+       "question": "The ____ trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region BO",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BR",
+     "summary": "The eastern region BR trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w43",
+       "statement": "The eastern region BR trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region BR",
+       "question": "The ____ trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region BR",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CH",
+     "summary": "The desert region CH trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w59",
+       "statement": "The desert region CH trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region CH",
+       "question": "The ____ trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region CH",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BS",
+     "summary": "The western region BS trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w44",
+       "statement": "The western region BS trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region BS",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region BS",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CQ",
+     "summary": "The island region CQ trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w68",
+       "statement": "The island region CQ trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region CQ",
+       "question": "The ____ trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region CQ",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CO",
+     "summary": "The mountain region CO trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w66",
+       "statement": "The mountain region CO trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region CO",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region CO",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BZ",
+     "summary": "The northern region BZ trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w51",
+       "statement": "The northern region BZ trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region BZ",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region BZ",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BT",
+     "summary": "The central region BT trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w45",
+       "statement": "The central region BT trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region BT",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region BT",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BU",
+     "summary": "The mountain region BU trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w46",
+       "statement": "The mountain region BU trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region BU",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region BU",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BV",
+     "summary": "The river region BV trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w47",
+       "statement": "The river region BV trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region BV",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region BV",
+       "distractors": [
+        "river region ah",
+        "river region ar",
+        "river region bb"
+       ],
+       "falseStatement": "The river region ah trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group BX",
+     "summary": "The desert region BX trades grain, salt and timber with its southern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w49",
+       "statement": "The desert region BX trades grain, salt and timber with its southern neighbors every season.",
+       "cloze": "desert region BX",
+       "question": "The ____ trades grain, salt and timber with its southern neighbors every season.",
+       "answer": "desert region BX",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its southern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CA",
+     "summary": "The southern region CA trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w52",
+       "statement": "The southern region CA trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region CA",
+       "question": "The ____ trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region CA",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CE",
+     "summary": "The mountain region CE trades grain, salt and timber with its desert neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w56",
+       "statement": "The mountain region CE trades grain, salt and timber with its desert neighbors every season.",
+       "cloze": "mountain region CE",
+       "question": "The ____ trades grain, salt and timber with its desert neighbors every season.",
+       "answer": "mountain region CE",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its desert neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CC",
+     "summary": "The western region CC trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w54",
+       "statement": "The western region CC trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region CC",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region CC",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CF",
+     "summary": "The river region CF trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w57",
+       "statement": "The river region CF trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region CF",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region CF",
+       "distractors": [
+        "river region ah",
+        "river region ar",
+        "river region bb"
+       ],
+       "falseStatement": "The river region ah trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CB",
+     "summary": "The eastern region CB trades grain, salt and timber with its mountain neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w53",
+       "statement": "The eastern region CB trades grain, salt and timber with its mountain neighbors every season.",
+       "cloze": "eastern region CB",
+       "question": "The ____ trades grain, salt and timber with its mountain neighbors every season.",
+       "answer": "eastern region CB",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its mountain neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CD",
+     "summary": "The central region CD trades grain, salt and timber with its island neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w55",
+       "statement": "The central region CD trades grain, salt and timber with its island neighbors every season.",
+       "cloze": "central region CD",
+       "question": "The ____ trades grain, salt and timber with its island neighbors every season.",
+       "answer": "central region CD",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its island neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CG",
+     "summary": "The island region CG trades grain, salt and timber with its northern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w58",
+       "statement": "The island region CG trades grain, salt and timber with its northern neighbors every season.",
+       "cloze": "island region CG",
+       "question": "The ____ trades grain, salt and timber with its northern neighbors every season.",
+       "answer": "island region CG",
+       "distractors": [
+        "desert region aj",
+        "desert region bd",
+        "desert region bn"
+       ],
+       "falseStatement": "The desert region aj trades grain, salt and timber with its northern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CI",
+     "summary": "The coastal region CI trades grain, salt and timber with its eastern neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w60",
+       "statement": "The coastal region CI trades grain, salt and timber with its eastern neighbors every season.",
+       "cloze": "coastal region CI",
+       "question": "The ____ trades grain, salt and timber with its eastern neighbors every season.",
+       "answer": "coastal region CI",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its eastern neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CJ",
+     "summary": "The northern region CJ trades grain, salt and timber with its western neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w61",
+       "statement": "The northern region CJ trades grain, salt and timber with its western neighbors every season.",
+       "cloze": "northern region CJ",
+       "question": "The ____ trades grain, salt and timber with its western neighbors every season.",
+       "answer": "northern region CJ",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its western neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CK",
+     "summary": "The southern region CK trades grain, salt and timber with its central neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w62",
+       "statement": "The southern region CK trades grain, salt and timber with its central neighbors every season.",
+       "cloze": "southern region CK",
+       "question": "The ____ trades grain, salt and timber with its central neighbors every season.",
+       "answer": "southern region CK",
+       "distractors": [
+        "mountain region ag",
+        "mountain region aq",
+        "mountain region ba"
+       ],
+       "falseStatement": "The mountain region ag trades grain, salt and timber with its central neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CM",
+     "summary": "The western region CM trades grain, salt and timber with its river neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w64",
+       "statement": "The western region CM trades grain, salt and timber with its river neighbors every season.",
+       "cloze": "western region CM",
+       "question": "The ____ trades grain, salt and timber with its river neighbors every season.",
+       "answer": "western region CM",
+       "distractors": [
+        "central region af",
+        "central region ap",
+        "central region az"
+       ],
+       "falseStatement": "The central region af trades grain, salt and timber with its river neighbors every season."
+      }
+     ]
+    },
+    {
+     "title": "Group CP",
+     "summary": "The river region CP trades grain, salt and timber with its coastal neighbors every season.",
+     "cards": [
+      {
+       "pageId": "w67",
+       "statement": "The river region CP trades grain, salt and timber with its coastal neighbors every season.",
+       "cloze": "river region CP",
+       "question": "The ____ trades grain, salt and timber with its coastal neighbors every season.",
+       "answer": "river region CP",
+       "distractors": [
+        "river region ah",
+        "river region ar",
+        "river region bb"
+       ],
+       "falseStatement": "The river region ah trades grain, salt and timber with its coastal neighbors every season."
+      }
+     ]
+    }
+   ],
+   "quotes": []
+  }
  }
 ]

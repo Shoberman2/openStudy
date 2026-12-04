@@ -261,25 +261,83 @@ public enum WebText {
         }.joined(separator: " ")
     }
 
+    /// One code point under JavaScript's `u`-flag case folding (simple folding: one code point to one, so
+    /// "ß" never matches "ss" the way ICU's full folding lets it). Two code points fold alike when they match.
+    static func simpleFold(_ s: Unicode.Scalar) -> UInt32 {
+        // Turkish dotted and dotless i have no simple folding.
+        if s.value == 0x130 || s.value == 0x131 { return s.value }
+        let lower = s.properties.lowercaseMapping.unicodeScalars
+        if lower.count == 1, let l = lower.first, l != s { return l.value }
+        let upper = s.properties.uppercaseMapping.unicodeScalars
+        if upper.count == 1, let u = upper.first, u != s {
+            let back = u.properties.lowercaseMapping.unicodeScalars
+            if back.count == 1, let b = back.first { return b.value }
+        }
+        return s.value
+    }
+
+    static func isLetterOrNumber(_ s: Unicode.Scalar) -> Bool {
+        switch s.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber: return true
+        default: return false
+        }
+    }
+
+    /// The first whole-word occurrence of `term` in `text` as a UTF-16 range, the way the web's
+    /// `(^|[^\p{L}\p{N}])term(?![\p{L}\p{N}])` with the `iu` flags finds it: not preceded or followed by a
+    /// letter or digit, case folded one code point at a time.
+    public static func findTerm(_ text: String, _ term: String, caseSensitive: Bool = false) -> NSRange? {
+        let t = Array(text.unicodeScalars), w = Array(term.unicodeScalars)
+        guard w.count <= t.count else { return nil }
+        let key: (Unicode.Scalar) -> UInt32 = caseSensitive ? { $0.value } : simpleFold
+        let wk = w.map(key)
+        var offset = 0
+        for i in 0...(t.count - w.count) {
+            defer { offset += t[i].utf16.count }
+            if i > 0 && isLetterOrNumber(t[i - 1]) { continue }
+            if i + w.count < t.count && isLetterOrNumber(t[i + w.count]) { continue }
+            var same = true
+            for j in 0..<w.count where key(t[i + j]) != wk[j] { same = false; break }
+            if same { return NSRange(location: offset, length: t[i..<(i + w.count)].reduce(0) { $0 + $1.utf16.count }) }
+        }
+        return nil
+    }
+
+    /// A JavaScript regular expression for ICU. JavaScript's `\b` and `\d` are ASCII (a word character is
+    /// [A-Za-z0-9_]), while ICU counts every letter and digit, so "values\u{7F3A}" has a boundary after
+    /// "values" on the web and none on the iPhone. This spells both out the way JavaScript reads them.
+    public static func js(_ pattern: String) -> String {
+        pattern
+            .replacingOccurrences(of: #"\b"#, with: "(?:(?<=[A-Za-z0-9_])(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]))")
+            .replacingOccurrences(of: #"\d"#, with: "[0-9]")
+    }
+
     /// Whole-word match: not preceded or followed by a letter or digit (web containsTerm).
     public static func containsTerm(_ text: String, _ term: String, caseSensitive: Bool = false) -> Bool {
-        text.range(of: "(^|[^\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: term) + "(?![\\p{L}\\p{N}])",
-                   options: caseSensitive ? [.regularExpression] : [.regularExpression, .caseInsensitive]) != nil
+        findTerm(text, term, caseSensitive: caseSensitive) != nil
     }
 
     /// Replaces the first whole-word occurrence of `term` (case-insensitive) and capitalizes the
     /// replacement when the found word starts with a capital (web replaceTerm).
     public static func replaceTerm(_ text: String, _ term: String, _ replacement: String) -> String {
-        let pattern = "(^|[^\\p{L}\\p{N}])(" + NSRegularExpression.escapedPattern(for: term) + ")(?![\\p{L}\\p{N}])"
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+        guard let r = findTerm(text, term) else { return text }
         let ns = text as NSString
-        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return text }
-        let found = ns.substring(with: m.range(at: 2))
+        let found = ns.substring(with: r)
         var rep = replacement
-        if let f = found.first, String(f) == String(f).uppercased(), String(f) != String(f).lowercased() {
-            rep = rep.prefix(1).uppercased() + rep.dropFirst()
+        // JavaScript compares the first UTF-16 unit with its own upper and lower case.
+        if let f = found.utf16.first.map({ String(utf16CodeUnits: [$0], count: 1) }), f == f.uppercased(), f != f.lowercased() {
+            rep = WebText.upperFirstUnit(rep)
         }
-        return ns.replacingCharacters(in: m.range(at: 2), with: rep)
+        return ns.replacingCharacters(in: r, with: rep)
+    }
+
+    /// JavaScript's `s.charAt(0).toUpperCase() + s.slice(1)`.
+    static func upperFirstUnit(_ s: String) -> String {
+        let ns = s as NSString
+        // A surrogate has no case of its own, so JavaScript leaves the string as it is.
+        guard ns.length > 0, !UTF16.isLeadSurrogate(ns.character(at: 0)), !UTF16.isTrailSurrogate(ns.character(at: 0)) else { return s }
+        return ns.substring(to: 1).uppercased() + ns.substring(from: 1)
     }
 
     /// Cuts at a word boundary past 60% of the length, in UTF-16 units like JavaScript (web truncate).
@@ -417,9 +475,8 @@ public enum LessonBuilder {
     }
 
     static func exactSurface(_ sentence: String, _ lower: String) -> String? {
-        let pattern = "(?<![\\p{L}\\p{N}])(" + NSRegularExpression.escapedPattern(for: lower) + ")(?![\\p{L}\\p{N}])"
-        guard let r = sentence.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { return nil }
-        return String(sentence[r])
+        guard let r = WebText.findTerm(sentence, lower) else { return nil }
+        return (sentence as NSString).substring(with: r)
     }
 
     static func containsTerm(_ text: String, _ term: String, caseSensitive: Bool = false) -> Bool {
@@ -462,8 +519,8 @@ public enum LessonBuilder {
     public static func isClozeVerb(_ w: String) -> Bool { clozeVerbs.contains(w.lowercased()) }
 
     static let notationRe = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_.])(?:[O\x{0398}\x{03A9}]\([A-Za-z0-9_\s+*^./-]+\)|Big O)(?![\p{L}\p{N}_])"#)
-    static let propertyRe = try! NSRegularExpression(pattern: #"\b(?:is|are|be) ([a-z]{4,})(?=[.!?]?$)"#, options: [.caseInsensitive])
-    static let articleRe = try! NSRegularExpression(pattern: #"\b(a|an|the) +([a-z]+(?: +[a-z]+){0,2})"#, options: [.caseInsensitive])
+    static let propertyRe = try! NSRegularExpression(pattern: WebText.js(#"\b(?:is|are|be) ([a-z]{4,})(?=[.!?]?$)"#), options: [.caseInsensitive])
+    static let articleRe = try! NSRegularExpression(pattern: WebText.js(#"\b(a|an|the) +([a-z]+(?: +[a-z]+){0,2})"#), options: [.caseInsensitive])
 
     /// The blank for a fact sentence (web clozeTerm): complexity notation whole, else the best ranked word or
     /// noun phrase. Verbs rank lowest, then weak words, then content words; a property after is/are/be
@@ -483,9 +540,9 @@ public enum LessonBuilder {
             } else { keys.append(term); cands[term] = (rank, weight) }
         }
         for (i, tk) in s.toks.enumerated() {
-            guard tk.surface.count >= 4, let term = exactSurface(s.text, tk.surface) else { continue }
+            guard tk.surface.utf16.count >= 4, let term = exactSurface(s.text, tk.surface) else { continue }
             let rank = isClozeVerb(term) || shapeClass(term) == "ly" ? 0 : isWeak(tk.surface) ? 1 : 2
-            let weight = (s.vec[tk.stem] ?? 0) * (i == 0 && s.text.hasPrefix(term) ? 0.6 : 1)
+            let weight = (s.vec[tk.stem] ?? 0) * (i == 0 && s.text.utf16.starts(with: term.utf16) ? 0.6 : 1)
             add(term, rank, weight)
         }
         if let m = propertyRe.firstMatch(in: s.text, range: all) {
@@ -588,7 +645,8 @@ public enum LessonBuilder {
                 guard (7...45).contains(n) else { continue }
                 let key = WebText.words(s).joined(separator: " ")
                 guard seen.insert(key).inserted else { continue }
-                sents.append(Sent(text: s, pageId: p.id, header: p.header, toks: WebText.tokens(s), order: order))
+                // A file's title is not a chapter: the web keeps it apart from `header` (spec 37).
+                sents.append(Sent(text: s, pageId: p.id, header: ClassBuilder.pageHeader(p), toks: WebText.tokens(s), order: order))
                 order += 1
             }
         }

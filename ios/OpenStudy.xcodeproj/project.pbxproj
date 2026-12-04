@@ -20,6 +20,7 @@
 		0A5E5CEDE6FB44115CC63B3B /* Ask.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A9E72117C4CB8596676B921 /* Ask.swift */; };
 		0EF644A29516D2AB17E6F847 /* OpenStudyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F69ED61997F374BA69769C /* OpenStudyApp.swift */; };
 		103DE33D8BF87E64FC2FC1B3 /* V3Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F37A68CF41E1147CFB58300 /* V3Tests.swift */; };
+		112B416756D3D18F3836B603 /* JSSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2542CAF913DF0C87C540A6E /* JSSort.swift */; };
 		1215C00E5F0C255D50A2ABD4 /* BillingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D060C50A0EE5221E94563C /* BillingTests.swift */; };
 		133703627AD00AC4D286FDB9 /* SmartOrganize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFF43948862C644BF2EF0FC /* SmartOrganize.swift */; };
 		162F381074A6B05D2C637786 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E5A73841208EC2082881548 /* ProfileView.swift */; };
@@ -40,6 +41,7 @@
 		2CB2965DB2DE90B82FBABDDD /* ClassBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555F87889D14BDBA6778C111 /* ClassBuilder.swift */; };
 		2F6DD1ED83ACD802E48C8874 /* apple-notes.json in Resources */ = {isa = PBXBuildFile; fileRef = 78E3ECE7EF6F76A24ADFDE65 /* apple-notes.json */; };
 		2FEE38DF7926BB14DBA16EDD /* Zip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E915EEC85DAD901FFDB33A4 /* Zip.swift */; };
+		309697F259F901C716F4B82F /* file-order.json in Resources */ = {isa = PBXBuildFile; fileRef = BBC9A5E8C1FACC5D92B4DC94 /* file-order.json */; };
 		333AE13652F81C106FEA17E6 /* BuildParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D14AFFBCF451FA8E0D544DE7 /* BuildParityTests.swift */; };
 		3436CDD6A6D994D4FC1E31AD /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AF4C66AB89A12450E99E2E4 /* Components.swift */; };
 		35264BCCE6C5C206FEE86930 /* LibraryWriterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C2DFE739951FE9B3030792 /* LibraryWriterTests.swift */; };
@@ -119,6 +121,7 @@
 		BF4D454371F5EF50D56A935B /* Study.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A6F07A10AD66F5080C4F76 /* Study.swift */; };
 		C237643F112D4108273052C6 /* Importer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3586B1F7F19A4502C0D7710 /* Importer.swift */; };
 		C2BFB115CB4FFFE6DB6A3355 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98CF384FECBCA1BC35E57CFA /* SignInView.swift */; };
+		C541BD0F86DF3D22F8359C35 /* JSSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2542CAF913DF0C87C540A6E /* JSSort.swift */; };
 		C857F5E4C80EB49CEB71B397 /* Documents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5F98AC3DD32BEF0593839A /* Documents.swift */; };
 		CDF5FBFEAC7772B600E30A57 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E8B6AAF1647A3CFDAAA9E1C /* HomeView.swift */; };
 		CE695B2A87375CAE5FE6F4AC /* V9Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E6527409C10FF96925B665 /* V9Tests.swift */; };
@@ -261,11 +264,13 @@
 		B064E1DE20D70DA407CEA370 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		B0F089B2230423ED35BD48C7 /* AccountBringInUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountBringInUITests.swift; sourceTree = "<group>"; };
 		B129FDB91560CB3F7E866E28 /* LibraryOps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryOps.swift; sourceTree = "<group>"; };
+		B2542CAF913DF0C87C540A6E /* JSSort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSSort.swift; sourceTree = "<group>"; };
 		B2D060C50A0EE5221E94563C /* BillingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillingTests.swift; sourceTree = "<group>"; };
 		B3CACEF34D1F2C65B14E3A10 /* OpenStudyAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpenStudyAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B9891B927E5619BBC064BD7B /* ImportFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportFlowUITests.swift; sourceTree = "<group>"; };
 		B9EC404BC9BBE34CC3D8DCAA /* book_p13.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = book_p13.png; sourceTree = "<group>"; };
 		BAC750FBF9FC5636B907062A /* build-parity.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "build-parity.json"; sourceTree = "<group>"; };
+		BBC9A5E8C1FACC5D92B4DC94 /* file-order.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "file-order.json"; sourceTree = "<group>"; };
 		BDDC539DD9D0D64260A6A420 /* PracticeEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeEvidence.swift; sourceTree = "<group>"; };
 		C547DD7C7D7744A8710FD27F /* V5Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V5Tests.swift; sourceTree = "<group>"; };
 		C92337095ABBFF8CFB41E02E /* Concepts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Concepts.swift; sourceTree = "<group>"; };
@@ -433,6 +438,7 @@
 				3C5F98AC3DD32BEF0593839A /* Documents.swift */,
 				D5E9C441AE5C14C561A10CE6 /* Grouping.swift */,
 				0BACC35BE17337415A8DCD5D /* Identity.swift */,
+				B2542CAF913DF0C87C540A6E /* JSSort.swift */,
 				B129FDB91560CB3F7E866E28 /* LibraryOps.swift */,
 				6AC647C3826C0F06C769A638 /* Mastery.swift */,
 				9F861CC1FD11D553DA5F1413 /* MemoryXP.swift */,
@@ -548,6 +554,7 @@
 			children = (
 				78E3ECE7EF6F76A24ADFDE65 /* apple-notes.json */,
 				BAC750FBF9FC5636B907062A /* build-parity.json */,
+				BBC9A5E8C1FACC5D92B4DC94 /* file-order.json */,
 				25F03B88707986222C07D1AA /* shown-parity.json */,
 				72C2D9BBC4F8B54D0AF658A7 /* v4-cases.json */,
 			);
@@ -708,6 +715,7 @@
 				2F6DD1ED83ACD802E48C8874 /* apple-notes.json in Resources */,
 				D956058FA3599E07E980A2A8 /* build-parity.json in Resources */,
 				1F8EB6B6E21FFA53BB4675D8 /* categories.json in Resources */,
+				309697F259F901C716F4B82F /* file-order.json in Resources */,
 				83880B96BA09027564A56261 /* sample-library.json in Resources */,
 				EA07530431B0282D3F2888EA /* shown-parity.json in Resources */,
 				A5AB41BF05B7C374F1DD6ED8 /* v4-cases.json in Resources */,
@@ -813,6 +821,7 @@
 				D1CEECAE7DDA6A2402FA45AA /* Identity.swift in Sources */,
 				AE51B590D8043E2A161E5881 /* ImportViews.swift in Sources */,
 				C237643F112D4108273052C6 /* Importer.swift in Sources */,
+				112B416756D3D18F3836B603 /* JSSort.swift in Sources */,
 				A415A819E203625CBF10888B /* LibraryOps.swift in Sources */,
 				AB45B7C88521CB29B0424643 /* Mastery.swift in Sources */,
 				1A13F20D72821891CE40F24A /* MemoryXP.swift in Sources */,
@@ -882,6 +891,7 @@
 				7518F68ED0281B8E1C71266D /* GradingTests.swift in Sources */,
 				02906D3D4286D6FB9E577F1E /* Grouping.swift in Sources */,
 				82D6092D3434CF599814F0FB /* Identity.swift in Sources */,
+				C541BD0F86DF3D22F8359C35 /* JSSort.swift in Sources */,
 				8002D118751FD4C48B2E5B3B /* KindStreakTests.swift in Sources */,
 				DC601F5AD241FF6640E5B86D /* LibraryOps.swift in Sources */,
 				B2558F0455B016CF3E265088 /* Mastery.swift in Sources */,

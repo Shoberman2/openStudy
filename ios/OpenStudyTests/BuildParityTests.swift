@@ -2,7 +2,8 @@ import XCTest
 
 /// Spec 37: the iPhone builds the same lessons and cards as the web from the same notes.
 /// Fixtures/build-parity.json holds note sets (R, Python and algorithms class notes, biology files,
-/// mixed file names, headings, photos, word lists, the sample library and book prose) with the cards
+/// mixed file names, headings, photos, word lists, the sample library, book prose, a book from titled PDFs,
+/// R notes with Chinese glosses, "Maße" next to "Masse", and 70 numbered and unnumbered files) with the cards
 /// the web's buildProject made from them (web/src/engine/classbuilder.ts at the time of this step).
 /// Quotes are not compared: the iPhone's quote picker is older and differs in order (spec 37, "Not in this step").
 final class BuildParityTests: XCTestCase {
@@ -36,7 +37,7 @@ final class BuildParityTests: XCTestCase {
 
     func testEveryCardMatchesTheWeb() throws {
         let all = try cases()
-        XCTAssertGreaterThanOrEqual(all.count, 20)
+        XCTAssertGreaterThanOrEqual(all.count, 24)
         var cards = 0
         for c in all {
             let r = LessonFactory.build(pages: c.pages.map(page), title: c.project.title, author: c.project.author, type: c.project.type)
@@ -97,6 +98,42 @@ final class BuildParityTests: XCTestCase {
         XCTAssertTrue(CodeNotes.onlyInCode("install.packages(\"dplyr\") downloads a package", "packages"))
         XCTAssertTrue(CodeNotes.onlyInCode("group_by() then one row per group", "group"))
         XCTAssertFalse(CodeNotes.onlyInCode("keeps only the columns you name.", "name"))
+    }
+
+    /// Term matching folds case one code point at a time like JavaScript's `iu` flags (ICU would match "ß" to "ss").
+    /// Expected values come from the web's containsTerm, replaceTerm, exactSurface and onlyInCode.
+    func testTermMatchingFoldsCaseLikeJavaScript() {
+        XCTAssertEqual(WebText.replaceTerm("Maße and Masse", "masse", "____"), "Maße and ____")
+        XCTAssertEqual(LessonBuilder.exactSurface("Maße and Masse appear", "masse"), "Masse")
+        XCTAssertFalse(WebText.containsTerm("Maße", "masse"))
+        XCTAssertTrue(WebText.containsTerm("GROẞ", "groß"))
+        XCTAssertTrue(WebText.containsTerm("ſun", "sun"))
+        XCTAssertFalse(WebText.containsTerm("ıs", "is"))
+        XCTAssertFalse(WebText.containsTerm("İs", "is"))
+        XCTAssertFalse(WebText.containsTerm("Σοφία", "σοφια"))
+        XCTAssertFalse(WebText.containsTerm("values缺失值", "values"))
+        XCTAssertEqual(WebText.replaceTerm("Élan matters", "élan", "spirit"), "Spirit matters")
+        XCTAssertTrue(CodeNotes.onlyInCode("x.Maße and Masse(", "masse"))
+        // JavaScript's \b is ASCII, so a Chinese gloss right after "values" still ends the word.
+        XCTAssertEqual(CodeNotes.detectDefinition("NA marks missing values缺失值 when data is unavailable.")?.term, "NA")
+    }
+
+    /// The web orders files with a comparator that is not a total order; the iPhone sorts like V8 (TimSort) to
+    /// match it. Fixtures/file-order.json holds 41 lists of 64 to 400 files (a file number or none at each
+    /// position) and the order V8 gave them.
+    func testFileOrderMatchesV8() throws {
+        struct Case: Decodable { let numbers: [Int?]; let order: [Int] }
+        let url = try XCTUnwrap(Bundle(for: BuildParityTests.self).url(forResource: "file-order", withExtension: "json"))
+        let all = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        XCTAssertEqual(all.count, 41)
+        func tag(_ i: Int) -> String { String(String(i).map { Array("abcdefghij")[Int(String($0))!] }) }
+        for (n, c) in all.enumerated() {
+            let names = c.numbers.enumerated().map { i, num in num.map { "Lecture \($0) \(tag(i)).pdf" } ?? "Notes \(tag(i)).pdf" }
+            XCTAssertEqual(ClassBuilder.orderFiles(names), c.order.map { names[$0] }, "case \(n), \(names.count) files")
+        }
+        // Small inputs and a plain comparator behave like any stable sort.
+        XCTAssertEqual(JSSort.sorted([3, 1, 2, 1, 0], by: { $0 - $1 }), [0, 1, 1, 2, 3])
+        XCTAssertEqual(JSSort.sorted(Array((0..<500).reversed()), by: { $0 - $1 }), Array(0..<500))
     }
 
     func testDefinitionQuestions() {

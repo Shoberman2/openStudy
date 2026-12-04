@@ -20,7 +20,7 @@ public enum DefinitionDetector {
     ]
 
     static func has(_ s: String, _ pattern: String, _ options: String.CompareOptions = []) -> Bool {
-        s.range(of: pattern, options: options.union(.regularExpression)) != nil
+        s.range(of: WebText.js(pattern), options: options.union(.regularExpression)) != nil
     }
 
     static func cleanTerm(_ t: String) -> String? {
@@ -45,7 +45,7 @@ public enum DefinitionDetector {
     static let verbPattern = try! NSRegularExpression(
         pattern: #"^((?:\p{L}[\p{L}'-]*\s+){0,4}\p{L}[\p{L}'-]*)(\s*\([^)]{1,20}\))?\s+(is|are|means|refers to)\s+(.+)$"#, options: [.caseInsensitive])
     static let procedural = try! NSRegularExpression(
-        pattern: #"^(.+?\b(?:search|sort|stack|case|notation))\s+((?:repeatedly )?(?:describes|finds|checks|splits|picks|stores|stops)\s+.+)$"#,
+        pattern: WebText.js(#"^(.+?\b(?:search|sort|stack|case|notation))\s+((?:repeatedly )?(?:describes|finds|checks|splits|picks|stores|stops)\s+.+)$"#),
         options: [.caseInsensitive])
 
     /// Detects code definitions first (spec 16), then "Term: definition", "Term - definition", "Term = definition",
@@ -157,15 +157,16 @@ public enum ClassBuilder {
 
     struct Unit { var title: String?; var sents: [Sent] }
 
-    static func fileNumber(_ name: String) -> Int? {
-        guard let r = name.range(of: "\\d+", options: .regularExpression) else { return nil }
-        return Int(name[r]) ?? Int.max
+    /// The first run of ASCII digits as JavaScript's Number reads it (a very long run is a large double, not an overflow).
+    static func fileNumber(_ name: String) -> Double? {
+        guard let r = name.range(of: "[0-9]+", options: .regularExpression) else { return nil }
+        return Double(name[r])
     }
 
     /// A file name or title cleaned for display (web cleanFileTitle): no extension, lecture/week numbers or draft words.
     public static func cleanFileTitle(_ name: String) -> String {
         func re(_ s: String, _ p: String, _ with: String, _ ci: Bool = false) -> String {
-            s.replacingOccurrences(of: p, with: with, options: ci ? [.regularExpression, .caseInsensitive] : .regularExpression)
+            s.replacingOccurrences(of: WebText.js(p), with: with, options: ci ? [.regularExpression, .caseInsensitive] : .regularExpression)
         }
         let stem = re(re(name, #"\.(?:markdown|[a-z0-9]{1,5})$"#, "", true), "_+", " ")
         var t = stem
@@ -181,7 +182,7 @@ public enum ClassBuilder {
 
     /// "Lecture 4: Enzymes" -> "Enzymes". Course codes belong to the project title, not to each lesson.
     public static func lessonTitleFromFile(_ title: String) -> String {
-        let noCode = title.replacingOccurrences(of: #"\b[A-Z]{2,5}\s?-?\d{2,4}[A-Z]?\b"#, with: " ", options: .regularExpression)
+        let noCode = title.replacingOccurrences(of: WebText.js(#"\b[A-Z]{2,5}\s?-?\d{2,4}[A-Z]?\b"#), with: " ", options: .regularExpression)
         let hasExt = noCode.range(of: #"\.(?:markdown|[a-z0-9]{2,5})$"#, options: [.regularExpression, .caseInsensitive]) != nil
         let t = cleanFileTitle(hasExt ? noCode : noCode + ".x")
         return t.isEmpty ? cleanFileTitle(title + ".x") : t
@@ -216,43 +217,14 @@ public enum ClassBuilder {
             .sorted { $0.sents[0].order < $1.sents[0].order }
     }
 
-    /// Files in order: the number in the file name, else import order. The web sorts with a comparator that
-    /// is not a total order when numbered and unnumbered names mix, so this replays V8's sort for short arrays
-    /// (one run, then binary insertion) to land on the same order.
+    /// Files in order: the number in the file name, else import order. The web's comparator is not a total
+    /// order when numbered and unnumbered names mix, so this sorts the way V8 does to land on the same order.
     static func orderFiles(_ files: [String]) -> [String] {
         let index = Dictionary(files.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
-        func cmp(_ a: String, _ b: String) -> Int {
+        return JSSort.sorted(files) { a, b in
             if let na = fileNumber(a), let nb = fileNumber(b), na != nb { return na < nb ? -1 : 1 }
             return index[a]! - index[b]!
         }
-        var a = files
-        let n = a.count
-        guard n > 1 else { return a }
-        guard n < 64 else { return a.enumerated().sorted { cmp($0.element, $1.element) != 0 ? cmp($0.element, $1.element) < 0 : $0.offset < $1.offset }.map(\.element) }
-        // CountAndMakeRun.
-        var run = 2
-        let descending = cmp(a[1], a[0]) < 0
-        var prev = a[1]
-        var i = 2
-        while i < n {
-            let order = cmp(a[i], prev)
-            if descending ? order >= 0 : order < 0 { break }
-            prev = a[i]; run += 1; i += 1
-        }
-        if descending { a[0..<run].reverse() }
-        // BinaryInsertionSort over the rest.
-        for start in run..<n {
-            let pivot = a[start]
-            var left = 0, right = start
-            while left < right {
-                let mid = left + (right - left) / 2
-                if cmp(pivot, a[mid]) < 0 { right = mid } else { left = mid + 1 }
-            }
-            var p = start
-            while p > left { a[p] = a[p - 1]; p -= 1 }
-            a[left] = pivot
-        }
-        return a
     }
 
     public static func build(pages: [Page], title: String? = nil, author: String? = nil) -> BuildResult {

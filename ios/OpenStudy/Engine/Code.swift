@@ -19,9 +19,9 @@ public enum CodeNotes {
     // mean(x, na.rm = TRUE), ggplot(df, aes(x = a)) + geom_point(), obj.append(x).
     static let call = #"[A-Za-z_.][A-Za-z0-9_.]*\((?:[^()]|\([^()]*\))*\)"#
     static let chain = call + #"(?:\s*(?:\+|%>%|\|>|\.|\bfollowed\s+by\b)\s*"# + call + ")*"
-    static let leadCode = try! NSRegularExpression(pattern: "^(" + chain + "|" + constants.joined(separator: "|") + #")\s+(is|are|means|[a-z]+s)\s+(.+)$"#)
+    static let leadCode = try! NSRegularExpression(pattern: WebText.js("^(" + chain + "|" + constants.joined(separator: "|") + #")\s+(is|are|means|[a-z]+s)\s+(.+)$"#))
     static let codeContext = try! NSRegularExpression(
-        pattern: #"\b(?:in R|RStudio|Python|NumPy|pandas|programming|sentinel|missing values?|logical values?|boolean|numeric values?|infinite values?|not a number|null object)\b"#,
+        pattern: WebText.js(#"\b(?:in R|RStudio|Python|NumPy|pandas|programming|sentinel|missing values?|logical values?|boolean|numeric values?|infinite values?|not a number|null object)\b"#),
         options: [.caseInsensitive])
     // "The pipe operator %>% passes ...", "The $ operator selects ...".
     static let namedOp = try! NSRegularExpression(
@@ -31,7 +31,7 @@ public enum CodeNotes {
     static let opIs = try! NSRegularExpression(
         pattern: #"^the\s+([a-z]+(?:\s[a-z]+)?)\s+operator(\s+in\s+[A-Za-z0-9_]+)?\s+is\s+(\S+?)[,.]?(?:\s|$)"#,
         options: [.caseInsensitive])
-    static let example = try! NSRegularExpression(pattern: #"[,;(]?\s*(?:for example|for instance|e\.g\.|such as)\b"#, options: [.caseInsensitive])
+    static let example = try! NSRegularExpression(pattern: WebText.js(#"[,;(]?\s*(?:for example|for instance|e\.g\.|such as)\b"#), options: [.caseInsensitive])
 
     static let skipVerbs: Set<String> = ["was", "has", "does", "this", "its", "always", "sometimes", "less", "unless", "thus", "plus"]
 
@@ -91,12 +91,10 @@ public enum CodeNotes {
     /// "packages" in install.packages("dplyr") or "group" in group_by(). Blanking it would test a
     /// fragment of a name, not the idea.
     public static func onlyInCode(_ text: String, _ word: String) -> Bool {
-        let pattern = "(^|[^\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: word) + "(?![\\p{L}\\p{N}])"
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return false }
         let ns = text as NSString
         // Blanking replaces the first occurrence, so that is the one that must be plain text.
-        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return false }
-        let start = m.range.location + m.range(at: 1).length
+        guard let found = WebText.findTerm(text, word) else { return false }
+        let start = found.location
         let len = (word as NSString).length
         func unit(_ i: Int) -> String { i >= 0 && i < ns.length ? ns.substring(with: NSRange(location: i, length: 1)) : "" }
         let before = unit(start - 1), after = unit(start + len)

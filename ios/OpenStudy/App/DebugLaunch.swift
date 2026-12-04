@@ -9,8 +9,8 @@ import UIKit
 ///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
 ///   -autoanswer correct|wrong   answer the first exercise and show the feedback panel
 ///   -milestone            the demo studied the 6 days before today but not today, so finishing a drill makes 7 (spec 33)
-///   -codeDemo             adds an R class set built from code notes (spec 37); -screen lesson opens the lesson with the
-///                         longest code answer, and -exercise asks about that card
+///   -codeDemo             adds an R class set built from code notes (spec 37), in memory like -demo; -screen lesson
+///                         opens the lesson with the longest code answer, and -exercise asks about that card
 ///   -seedScreenshots      render Apple Books style pages and run them through Vision OCR + the import pipeline
 ///   DEBUG_SIGN_IN_EMAIL, DEBUG_SIGN_IN_PASSWORD (environment): sign in at launch (UI tests; typing in the
 ///                         form brings up iOS's Save Password sheet, which a test cannot dismiss)
@@ -30,11 +30,12 @@ enum DebugLaunch {
     static var codeDemo: Bool { args.contains("-codeDemo") }
 
     @MainActor static func makeStore() -> Store {
-        let wantsFresh = demo || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
+        // -codeDemo adds a project, so it never runs against the saved library.
+        let wantsFresh = demo || codeDemo || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
         let store = Store(persist: !wantsFresh)
         if demo { store.library = demoLibrary(store.sample) }
         if screen == "welcome" || screen == "onboarding" { store.library = Library() }
-        if (args.contains("-seedScreenshots") || args.contains("-seedFiles")) && !demo {
+        if (args.contains("-seedScreenshots") || args.contains("-seedFiles") || codeDemo) && !demo {
             var lib = demoLibrary(store.sample)
             lib.profile.onboarded = true
             store.library = lib
