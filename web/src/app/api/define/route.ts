@@ -1,4 +1,5 @@
-import { aiEnabled, aiFailed, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, callWorstCents, noAi, structuredCall } from "@/lib/server/claude";
+import { beginAi } from "@/lib/server/ai-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +44,11 @@ export async function POST(req: Request) {
     .filter((w) => w && w.length <= 48)
     .slice(0, MAX);
   if (!words.length) return Response.json({ definitions: [] });
+  const user = JSON.stringify({ terms: words });
+  const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user, schema, maxTokens: 8000 }));
+  if (ai instanceof Response) return ai;
   try {
-    const r = await structuredCall<DefineOut>({ system: SYSTEM, user: JSON.stringify({ terms: words }), schema, maxTokens: 8000 });
+    const r = await structuredCall<DefineOut>({ meter: ai.meter, system: SYSTEM, user, schema, maxTokens: 8000 });
     const asked = new Set(words.map((w) => w.toLowerCase()));
     const definitions = r.definitions
       .filter((d) => asked.has(d.term.trim().toLowerCase()) && d.definition.trim())
@@ -52,5 +56,7 @@ export async function POST(req: Request) {
     return Response.json({ definitions });
   } catch (e) {
     return aiFailed(e);
+  } finally {
+    await ai.end();
   }
 }

@@ -40,7 +40,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Smart organize and Ask, only when you use them:</strong> the text of the pages involved (and, for reading handwriting, the image) is sent to our server and to Anthropic to sort,
-          build lessons or answer your question. It is used only to produce that result.
+          build lessons or answer your question. It is used only to produce that result. They need a signed-in account, and we count how many times each account uses them a day and what
+          that cost, to keep them free within a daily limit.
         </li>
       </ul>
 

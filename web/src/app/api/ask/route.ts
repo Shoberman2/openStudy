@@ -1,5 +1,6 @@
 import { isVerbatim } from "@/engine/ask";
-import { aiEnabled, aiFailed, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, callWorstCents, noAi, structuredCall } from "@/lib/server/claude";
+import { beginAi } from "@/lib/server/ai-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -47,13 +48,18 @@ export async function POST(req: Request) {
     return { id: String(o.id ?? ""), title: String(o.title ?? ""), text: String(o.text ?? "").slice(0, 3000) };
   });
   if (!question || !pages.length) return Response.json({ answer: "", grounded: false, citations: [] });
+  const user = JSON.stringify({ question, pages });
+  const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user, schema, maxTokens: 8000 }));
+  if (ai instanceof Response) return ai;
   try {
-    const r = await structuredCall<AskOut>({ system: SYSTEM, user: JSON.stringify({ question, pages }), schema, maxTokens: 8000 });
+    const r = await structuredCall<AskOut>({ meter: ai.meter, system: SYSTEM, user, schema, maxTokens: 8000 });
     const byId = new Map(pages.map((p) => [p.id, p.text]));
     // Keep only quotes that really are in the cited page.
     const citations = r.citations.filter((c) => byId.has(c.pageId) && isVerbatim(c.quote, byId.get(c.pageId)!));
     return Response.json({ answer: r.answer, grounded: r.grounded && citations.length > 0, citations });
   } catch (e) {
     return aiFailed(e);
+  } finally {
+    await ai.end();
   }
 }
