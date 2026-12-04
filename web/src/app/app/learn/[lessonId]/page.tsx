@@ -13,6 +13,7 @@ import { applyWrittenConcepts, needsWrittenConcepts, writerInput, writerPages } 
 import { applyGrades, finishLesson } from "@/lib/actions";
 import { writeConcepts } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
+import { streakOf } from "@/engine/streak";
 import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
@@ -28,6 +29,8 @@ function LearnPageSession() {
   // Spec 17.2: a class study set without an exam date asks for one after a drill, not in onboarding.
   const [askExam, setAskExam] = useState(false);
   const built = useRef(false);
+  // The library's reset id when the drill began: after a Reset in any tab, its finish saves nothing (spec 21).
+  const began = useRef<string | undefined>(undefined);
   const drill = useDrillLog(update);
   const lesson = lib.lessons.find((l) => l.id === lessonId);
   const project = lesson ? lib.projects.find((p) => p.id === lesson.projectId) : undefined;
@@ -35,6 +38,7 @@ function LearnPageSession() {
   useEffect(() => {
     if (!ready || built.current || !lesson || !project) return;
     built.current = true;
+    began.current = lib.webStudy?.resetId;
     const start = (cards: Card[]) => {
       const ex = buildSession(lesson, cards, lib.profile, new Date(), Math.random, cards.filter((c) => c.projectId === lesson.projectId), { projectType: project.type });
       setExercises(ex);
@@ -67,18 +71,15 @@ function LearnPageSession() {
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
-      let xp = 0;
-      update((l) => {
-        const r = finishLesson(l, lessonId, s);
-        xp = r.xp;
-        return r.lib;
-      });
-      drill.finish();
+      // One clock read for the pilot log and the finish, so midnight cannot split them.
+      const now = new Date();
+      const xp = drill.finish(now);
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishLesson(l, lessonId, s, xp, now)));
       setDone({ xp, s });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);
     },
-    [update, lessonId, project, lib.lessons, drill],
+    [update, lessonId, project, lib, drill],
   );
 
   if (!ready) return <Loading />;
@@ -98,6 +99,8 @@ function LearnPageSession() {
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
         level={lesson.level}
+        xp={done.xp}
+        streak={streakOf(lib)}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       >
         {askExam && (

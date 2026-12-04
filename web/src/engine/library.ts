@@ -3,6 +3,7 @@ import type { BuildResult, QuoteDraft } from "./builder";
 import { categorize } from "./categories";
 import { defDraft, WORDS_PER_LESSON, wordEntries, wordLessonTitle } from "./classbuilder";
 import { cleanEvent, isIsoTime } from "./pilot";
+import { keepLongest, shiftDay, streakDays, streakOf } from "./streak";
 import { newSrs } from "./srs";
 import { normalizeForDedupe } from "./text";
 import {
@@ -99,6 +100,8 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const pilot = keep<PilotEvent>(r.pilot, cleanEvent);
   const proofs = keep<ProofAttempt>(r.proofs, cleanProof);
   const exposures = keep<Exposure>(r.exposures, (v) => (isIsoTime(v.at) && isLocalDay(v.day) ? { at: v.at, day: v.day } : null));
+  const streakRaw = keep<1>(r.streakDays, () => null, (v): v is 1 => v === 1);
+  const streakDays = streakRaw && Object.fromEntries(Object.entries(streakRaw).filter(([k]) => isLocalDay(k)));
   return {
     webStudy: {
       schema: 1,
@@ -112,6 +115,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       ...(pilot ? { pilot } : {}),
       ...(proofs ? { proofs } : {}),
       ...(exposures ? { exposures } : {}),
+      ...(streakDays && Object.keys(streakDays).length ? { streakDays } : {}),
     },
   };
 }
@@ -210,16 +214,19 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
   const dayXP = { ...lib.stats.dayXP };
   for (const [d, x] of Object.entries(incoming.stats.dayXP ?? {})) dayXP[d] = Math.max(dayXP[d] ?? 0, x);
   const later = (a?: string, b?: string) => (!a ? b : !b ? a : a > b ? a : b);
-  return {
+  // The merged days can make a longer streak than either side had: it is kept too (spec 27).
+  return keepLongest({
     ...lib,
     profile: lib.profile.onboarded ? lib.profile : { ...incoming.profile },
     stats: {
       xp: Math.max(lib.stats.xp, incoming.stats.xp),
       streak: later(lib.stats.lastActiveDay, incoming.stats.lastActiveDay) === lib.stats.lastActiveDay ? lib.stats.streak : incoming.stats.streak,
-      longestStreak: Math.max(lib.stats.longestStreak, incoming.stats.longestStreak),
+      // The longest streak either side has shown is kept, even when a merged-in day moves a free repair (spec 27).
+      longestStreak: Math.max(streakOf(lib).longest, streakOf(incoming).longest),
       lastActiveDay: later(lib.stats.lastActiveDay, incoming.stats.lastActiveDay),
       freezes: Math.max(lib.stats.freezes, incoming.stats.freezes),
       dayXP,
+      ...(lib.stats.recentXP ? { recentXP: lib.stats.recentXP } : {}),
     },
     projects: merge(lib.projects, incoming.projects),
     pages: merge(lib.pages, incoming.pages),
@@ -230,7 +237,7 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
     ...(incoming.webStudy?.unbuilt && Object.keys(incoming.webStudy.unbuilt).length
       ? { webStudy: { ...(lib.webStudy ?? {}), schema: 1 as const, unbuilt: { ...(lib.webStudy?.unbuilt ?? {}), ...incoming.webStudy.unbuilt } } }
       : {}),
-  };
+  });
 }
 
 /** Export form: strips local image keys (not portable). */
@@ -239,8 +246,12 @@ export function exportLibrary(lib: Library): Library {
   // build (spec 23): without them a restored set could never reach those pages.
   const { webStudy: local, ...portable } = lib;
   const unbuilt = local?.unbuilt;
+  // The XP gain ids only keep two tabs in step (spec 27); a backup has the totals.
+  const { recentXP: _gains, ...stats } = lib.stats;
+  void _gains;
   return {
     ...portable,
+    stats,
     ...(unbuilt && Object.keys(unbuilt).length ? { webStudy: { schema: 1 as const, unbuilt } } : {}),
     pages: lib.pages.map((p) => {
       const copy = { ...p };
@@ -418,13 +429,9 @@ export function continueTarget(lib: Library): { project: Project; lesson: Lesson
 }
 
 export function weekStats(lib: Library, now: Date = new Date()) {
-  const days = new Set<string>();
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    const key = localDay(d);
-    if ((lib.stats.dayXP[key] ?? 0) > 0) days.add(key);
-  }
+  // Days active are streak days (spec 27): a drill finished that day, whatever XP it earned.
+  const weekStart = shiftDay(localDay(now), -6);
+  const days = new Set(streakDays(lib, now).filter((d) => d >= weekStart));
   const since = new Date(now.getTime() - 7 * 86400000).toISOString();
   const done = lib.events.filter((e) => (e.name === "session_done" || e.name === "review_done") && e.t >= since);
   const accs = done.map((e) => e.props?.accuracy).filter((x): x is number => typeof x === "number");

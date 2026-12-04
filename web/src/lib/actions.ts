@@ -3,8 +3,9 @@ import { orderByPageNumber } from "@/engine/grouping";
 import { addSample, logEvent } from "@/engine/library";
 import { review } from "@/engine/srs";
 import type { ClassPage } from "@/engine/classbuilder";
-import type { Grade, Library, Page } from "@/engine/types";
-import { addXP, sessionXP } from "@/engine/xp";
+import type { Grade, LibEvent, Library, Page } from "@/engine/types";
+import { recordStreakDay } from "@/engine/streak";
+import { addXP } from "@/engine/xp";
 import type { SessionSummary } from "@/components/exercise/SessionPlayer";
 
 export const sample = sampleJson as unknown as Parameters<typeof addSample>[1];
@@ -17,22 +18,31 @@ export function applyGrades(lib: Library, grades: Record<string, Grade>, now = n
   return { ...lib, cards: lib.cards.map((c) => (grades[c.id] ? { ...c, srs: review(c.srs, grades[c.id], now) } : c)) };
 }
 
-export function finishLesson(lib: Library, lessonId: string, s: SessionSummary, now = new Date()): { lib: Library; xp: number } {
-  const xp = sessionXP({ correctFirst: s.correctFirst, applyCorrect: s.applyCorrect, mistakes: s.mistakes, completed: true });
+/** A finished lesson: its level goes up, its XP from memory is added, and today is a streak day (spec 27). */
+export function finishLesson(lib: Library, lessonId: string, s: SessionSummary, xp: number, now = new Date()): Library {
   let next: Library = {
     ...lib,
     lessons: lib.lessons.map((l) => (l.id === lessonId ? { ...l, sessions: l.sessions + 1, level: Math.min(5, l.level + 1) } : l)),
     stats: addXP(lib.stats, xp, now),
   };
-  next = logEvent(next, "session_done", { accuracy: Math.round(s.accuracy * 100) / 100, seconds: s.seconds, xp, lessonId }, now);
-  return { lib: next, xp };
+  next = recordStreakDay(next, now);
+  return logEvent(next, "session_done", { accuracy: Math.round(s.accuracy * 100) / 100, seconds: s.seconds, xp, lessonId }, now);
 }
 
-export function finishPractice(lib: Library, s: SessionSummary, count: number, now = new Date()): { lib: Library; xp: number } {
-  const xp = sessionXP({ correctFirst: s.correctFirst, applyCorrect: 0, mistakes: s.mistakes, completed: true });
-  let next: Library = { ...lib, stats: addXP(lib.stats, xp, now) };
-  next = logEvent(next, "review_done", { count, accuracy: Math.round(s.accuracy * 100) / 100, seconds: s.seconds, xp }, now);
-  return { lib: next, xp };
+/** A finished review: its XP from memory is added, and today is a streak day (spec 27). */
+export function finishPractice(lib: Library, s: SessionSummary, count: number, xp: number, now = new Date()): Library {
+  const next = recordStreakDay({ ...lib, stats: addXP(lib.stats, xp, now) }, now);
+  return logEvent(next, "review_done", { count, accuracy: Math.round(s.accuracy * 100) / 100, seconds: s.seconds, xp }, now);
+}
+
+/**
+ * A finished Practice Test: its grades, its XP from memory and today as a streak day, all read from
+ * one moment, so a test finished at midnight makes one streak day, not two (spec 27).
+ */
+export function finishTest(lib: Library, grades: Record<string, Grade>, xp: number, props: LibEvent["props"], now = new Date()): Library {
+  const graded = applyGrades(lib, grades, now);
+  const next = recordStreakDay({ ...graded, stats: addXP(graded.stats, xp, now) }, now);
+  return logEvent(next, "test_done", props, now);
 }
 
 /** Builder input, in page order when the screenshots carry page numbers (spec 10.5). */

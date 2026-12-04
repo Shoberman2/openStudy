@@ -273,7 +273,16 @@ try {
   }
   check("lesson plays to the end", done);
   check("the first drill asks for an exam date", await page.getByText(/^Got an exam for /).isVisible());
+  check(
+    "the end screen shows XP from memory and day 1 of the streak (spec 27)",
+    (await page.getByText("From memory").isVisible()) && /\d+ XP/.test(await textOf()) && (await page.getByText("Come back tomorrow for day 2.").isVisible()),
+  );
   await shot("complete");
+  if (process.env.E2E_SHOTS) {
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await shot("complete-dark");
+    await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+  }
   check("syntax questions asked about the code", syntaxPrompts > 0, `${syntaxPrompts} seen`);
   check("first session asks for typed code", typedCode);
   await click("Continue");
@@ -282,6 +291,7 @@ try {
   await page.goto(`${BASE}/app`);
   await page.getByRole("heading", { name: "Today" }).waitFor();
   check("Home checks off today's lesson", (await page.getByLabel("Done").count()) > 0);
+  check("Home shows the kind streak (spec 27)", await page.getByText("1-day streak.").isVisible());
   await shot("home");
   await page.goto(`${BASE}${projectHref}`);
   await page.locator('ul[aria-label="Topics"] button').first().waitFor();

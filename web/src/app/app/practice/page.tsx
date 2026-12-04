@@ -11,6 +11,7 @@ import { relativeTime } from "@/engine/util";
 import { applyGrades, finishPractice } from "@/lib/actions";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
+import { streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -22,11 +23,14 @@ function PracticePageSession() {
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
   const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
   const built = useRef(false);
+  // The library's reset id when the drill began: after a Reset in any tab, its finish saves nothing (spec 21).
+  const began = useRef<string | undefined>(undefined);
   const drill = useDrillLog(update);
 
   useEffect(() => {
     if (!ready || built.current) return;
     built.current = true;
+    began.current = lib.webStudy?.resetId;
     // "Practice both" from a connection on Home (spec 10.8).
     const q = new URLSearchParams(window.location.search);
     const a = q.get("a");
@@ -52,14 +56,11 @@ function PracticePageSession() {
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
-      let xp = 0;
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
-      update((l) => {
-        const r = finishPractice(l, s, count);
-        xp = r.xp;
-        return r.lib;
-      });
-      drill.finish();
+      // One clock read for the pilot log and the finish, so midnight cannot split them.
+      const now = new Date();
+      const xp = drill.finish(now);
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, count, xp, now)));
       setDone({ xp, s });
     },
     [update, exercises, drill],
@@ -72,6 +73,8 @@ function PracticePageSession() {
         title="Review done"
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
+        xp={done.xp}
+        streak={streakOf(lib)}
         onContinue={() => router.push("/app")}
       />
     );

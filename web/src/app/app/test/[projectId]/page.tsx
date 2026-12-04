@@ -4,19 +4,19 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Exercise } from "@/engine/exercises";
-import { logEvent } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
 import { buildFromCards, buildPracticeTest, scoreTest, type TestResult } from "@/engine/session";
 import type { Grade } from "@/engine/types";
-import { applyGrades, finishPractice } from "@/lib/actions";
+import { applyGrades, finishPractice, finishTest } from "@/lib/actions";
+import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
+import { streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { Ring } from "@/components/ui/basics";
-import { SessionPlayer, type SessionSummary } from "@/components/exercise/SessionPlayer";
+import { SessionPlayer, type AttemptInfo, type SessionSummary } from "@/components/exercise/SessionPlayer";
 import { TestPlayer, type TestAnswer } from "@/components/exercise/TestPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
-import { addXP } from "@/engine/xp";
 
 function TestPageSession() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -26,14 +26,17 @@ function TestPageSession() {
   const [result, setResult] = useState<TestResult | null>(null);
   const [review, setReview] = useState<Exercise[] | null>(null);
   const built = useRef(false);
+  // The library's reset id when the test began: after a Reset in any tab, its results save nothing (spec 21).
+  const began = useRef<string | undefined>(undefined);
   const project = lib.projects.find((p) => p.id === projectId);
 
   useEffect(() => {
     if (!ready || built.current || !project) return;
     built.current = true;
+    began.current = lib.webStudy?.resetId;
     const lessons = lib.lessons.filter((l) => l.projectId === project.id);
     setExercises(buildPracticeTest(lessons, lib.cards.filter((c) => c.projectId === project.id), Math.random, 20, { projectType: project.type }));
-  }, [ready, project, lib.lessons, lib.cards]);
+  }, [ready, project, lib.lessons, lib.cards, lib.webStudy?.resetId]);
 
   const onDone = useCallback(
     (answers: TestAnswer[]) => {
@@ -41,25 +44,32 @@ function TestPageSession() {
       const r = scoreTest(answers, cards);
       const grades: Record<string, Grade> = {};
       for (const a of answers) for (const id of a.ex.cardIds) grades[id] ??= a.grade;
-      update((l) => {
-        let next = applyGrades(l, grades);
-        next = { ...next, stats: addXP(next.stats, r.correct + 10) };
-        return logEvent(next, "test_done", { projectId, accuracy: Math.round(r.accuracy * 100) / 100, weakLessons: r.weakLessons.join(","), questions: r.total });
-      });
+      // XP from memory (spec 27): each first answer typed right, on a card not asked earlier in the test.
+      const seen = new Set<string>();
+      let xp = 0;
+      for (const a of answers) {
+        xp += memoryPoint({ ex: a.ex, verdict: a.verdict, first: true }, seen);
+        for (const id of a.ex.cardIds) seen.add(id);
+      }
+      const props = { projectId, accuracy: Math.round(r.accuracy * 100) / 100, weakLessons: r.weakLessons.join(","), questions: r.total };
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishTest(l, grades, xp, props)));
       setResult(r);
     },
     [lib.cards, projectId, update],
   );
 
   const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
+  // XP from memory in the review of misses (spec 27).
+  const missXP = useRef({ xp: 0, seen: new Set<string>() });
+  const onMissAttempt = useCallback((a: AttemptInfo) => {
+    const t = missXP.current;
+    t.xp += memoryPoint(a, t.seen);
+    for (const id of a.ex.cardIds) t.seen.add(id);
+  }, []);
   const onReviewDone = useCallback(
     (s: SessionSummary) => {
-      let xp = 0;
-      update((l) => {
-        const r = finishPractice(l, s, review?.length ?? 0);
-        xp = r.xp;
-        return r.lib;
-      });
+      const xp = missXP.current.xp;
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, review?.length ?? 0, xp)));
       setReviewDone({ xp, s });
     },
     [update, review],
@@ -82,11 +92,13 @@ function TestPageSession() {
         title="Misses reviewed"
         accuracy={reviewDone.s.accuracy}
         seconds={reviewDone.s.seconds}
+        xp={reviewDone.xp}
+        streak={streakOf(lib)}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       />
     );
   }
-  if (review) return <SessionPlayer exercises={review} onGraded={onGraded} onFinish={onReviewDone} onClose={() => router.push(`/app/p/${project.id}`)} />;
+  if (review) return <SessionPlayer exercises={review} onGraded={onGraded} onAttempt={onMissAttempt} onFinish={onReviewDone} onClose={() => router.push(`/app/p/${project.id}`)} />;
   if (result) {
     const titleOf = (id: string) => lib.lessons.find((l) => l.id === id)?.title ?? "Lesson";
     const orderOf = (id: string) => lib.lessons.find((l) => l.id === id)?.order ?? 0;

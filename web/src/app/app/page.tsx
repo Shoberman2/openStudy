@@ -1,6 +1,7 @@
 "use client";
 
 // Home (spec 17.2): today's queue on top, one action to start it, then the study sets as plain rows.
+import { Flame } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -9,7 +10,9 @@ import { LOOKED_UP_ID, lookedUpFacts } from "@/engine/lookup";
 import { buildPlan } from "@/engine/plan";
 import { buildPractice } from "@/engine/session";
 import { useLibrary } from "@/lib/store";
+import { useLocalDay } from "@/lib/use-local-day";
 import { sortablePages } from "@/engine/triage";
+import { streakOf, type Streak } from "@/engine/streak";
 import { AppHeader, Loading, Page } from "@/components/app/AppChrome";
 import { FeasibilityNotice, PlanRow, itemHref } from "@/components/app/PlanRows";
 
@@ -21,6 +24,7 @@ const shortDate = (day: string) => {
 export default function Home() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
+  const now = useLocalDay();
 
   useEffect(() => {
     if (ready && !lib.profile.onboarded) router.replace("/app/welcome");
@@ -28,7 +32,6 @@ export default function Home() {
 
   if (!ready || !lib.profile.onboarded) return <Loading />;
 
-  const now = new Date();
   const inbox = sortablePages(lib).length;
   const projects = lib.projects.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const plan = projects.length ? buildPlan(lib, now) : null;
@@ -41,6 +44,7 @@ export default function Home() {
   const testToday = items.some((it) => it.kind === "test" && !it.done);
   const planned = Math.round(today?.items.reduce((s, x) => s + x.minutes, 0) ?? 0);
   const over = Math.round(today?.overBy ?? 0);
+  const streak = streakOf(lib, now);
 
   return (
     <>
@@ -62,6 +66,7 @@ export default function Home() {
               About {planned} min of your {today.budget} min
               {over > 0 ? (testToday ? `. Over by ${over} min to stay on track for your exam.` : `. Over by ${over} min.`) : "."}
             </p>
+            <StreakLine streak={streak} />
             <ul className="mt-4 grid grid-cols-1 gap-1">
               {items.map((it, i) => (
                 <PlanRow key={i} item={it} lib={lib} />
@@ -102,6 +107,8 @@ export default function Home() {
           </div>
         ))}
 
+        {projects.length > 0 && !(today && items.length > 0) && <StreakLine streak={streak} />}
+
         {projects.length > 0 && (
           <section className="mt-12" aria-label="Study sets">
             <h2 className="text-[22px] font-black">Study sets</h2>
@@ -141,5 +148,21 @@ export default function Home() {
         )}
       </Page>
     </>
+  );
+}
+
+/**
+ * The kind streak on Home (spec 27): a quiet line, only while there is a streak to keep. Missing a day
+ * never shows a warning; a missed yesterday says it is repaired for free by studying today.
+ */
+function StreakLine({ streak }: { streak: Streak }) {
+  if (!streak.current) return null;
+  const days = `${streak.current}-day streak.`;
+  const text = streak.studiedToday ? days : streak.repairReady ? `${days} You missed yesterday. Study today and it is repaired for free.` : `${days} Study today to keep it going.`;
+  return (
+    <p className="mt-2 flex items-start gap-1.5 text-[16px] font-bold">
+      <Flame size={18} strokeWidth={2.75} className="mt-[3px] flex-none text-yellow" aria-hidden />
+      <span>{text}</span>
+    </p>
   );
 }
