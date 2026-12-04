@@ -59,8 +59,9 @@ export async function needsPlusNow(account: AccountState | null): Promise<boolea
 
 /**
  * Whether Plus is for sale, from the server config alone (null while it is asked); spec 24. Asked again
- * when the tab comes back into view and 5 minutes after each answer, so an open screen follows the
- * switch. A "for sale" answer lasts 5 minutes: then it is null (no offer, no lock) until answered again.
+ * when the tab comes back into view or online, and 5 minutes after each answer, so an open screen
+ * follows the switch. A "for sale" answer lasts 5 minutes, even in a tab that slept: then it is null
+ * (no offer, no lock) until answered again. Offline, nothing is for sale.
  */
 export function usePlusForSale(): boolean | null {
   const [forSale, setForSale] = useState<boolean | null>(null);
@@ -68,29 +69,41 @@ export function usePlusForSale(): boolean | null {
     let alive = true;
     let asked = 0;
     let next: ReturnType<typeof setTimeout> | undefined;
+    // The answer shown now, and when it came: a "for sale" older than 5 minutes is not shown.
+    let shown: { f: boolean; at: number } | null = null;
+    const show = (f: boolean | null) => {
+      shown = f === null ? null : { f, at: Date.now() };
+      setForSale(f);
+    };
     const ask = () => {
+      if (shown?.f && Date.now() - shown.at >= CONFIG_MAX_AGE) show(null);
       const mine = ++asked;
       void plusForSaleNow().then((f) => {
         if (!alive || mine !== asked) return;
-        setForSale(f);
+        show(f);
         clearTimeout(next);
-        next = setTimeout(() => {
-          if (f) setForSale(null);
-          ask();
-        }, CONFIG_MAX_AGE);
+        next = setTimeout(ask, CONFIG_MAX_AGE);
       });
     };
     const onShow = () => {
       if (document.visibilityState === "visible") ask();
     };
+    const onOffline = () => {
+      asked++;
+      show(false);
+    };
     ask();
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("focus", onShow);
+    window.addEventListener("online", ask);
+    window.addEventListener("offline", onOffline);
     return () => {
       alive = false;
       clearTimeout(next);
       document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("focus", onShow);
+      window.removeEventListener("online", ask);
+      window.removeEventListener("offline", onOffline);
     };
   }, []);
   return forSale;
