@@ -39,9 +39,9 @@ import {
   savedPages,
   fillDefinitions,
   nameGroupPages,
-  pagesUsed,
   sortablePages,
-  starterPageIds,
+  buildStarter,
+  pagesGained,
   triageGroups,
   type Triage,
 } from "@/engine/triage";
@@ -90,6 +90,16 @@ async function withDefinitions(pages: LibPage[], save: (fn: (l: Library) => Libr
   return out.map((p) => byId.get(p.id) ?? p);
 }
 
+/** Pages ready to build, each defined once however often a growing starter bite asks for it (spec 23). */
+function pagesReady(byId: Map<string, LibPage>, save: (fn: (l: Library) => Library) => Promise<Library | null>) {
+  const done = new Map<string, LibPage>();
+  return async (ids: string[]): Promise<LibPage[]> => {
+    const fresh = ids.filter((id) => !done.has(id)).map((id) => byId.get(id)).filter((p): p is LibPage => !!p);
+    for (const p of await withDefinitions(fresh, save)) done.set(p.id, p);
+    return ids.map((id) => done.get(id)).filter((p): p is LibPage => !!p);
+  };
+}
+
 type Filed = { sets: number; pages: number; waiting: number; at: number };
 const FILED_KEY = "openstudy.sort.filed";
 /** What was just filed (spec 23), kept in this tab for a few minutes so Inbox clear survives a reload. */
@@ -132,7 +142,7 @@ export default function SortPage() {
   const { currentBatch } = useImportQueue();
   const [groups, setGroups] = useState<Group[] | null>(null);
   // The set being created in the sheet, with its starter bite and the reset id when it began.
-  const [creating, setCreating] = useState<{ g: Group; starter: string[]; since: string | undefined } | null>(null);
+  const [creating, setCreating] = useState<{ g: Group; starred: Set<string>; since: string | undefined } | null>(null);
   const [movePage, setMovePage] = useState<{ pageId: string; from: string } | null>(null);
   const [bulk, setBulk] = useState<{ i: number; n: number; title: string } | null>(null);
   // Creating projects needs OpenStudy Plus (spec 11.5); importing and sorting stay free.
@@ -362,20 +372,18 @@ export default function SortPage() {
         if (!built.lessons.length && result.lessons.length) return l;
         const quotes = opts.quotes.filter((q) => (q.pageId ? free.bite.has(q.pageId) : free.whole));
         let next: Library;
-        let saved: BuildResult;
         if (target.match) {
           const m = l.projects.find((p) => p.id === target.match!.id)!;
           const hasQuotes = l.lessons.some((x) => x.projectId === m.id && x.kind === "quotes");
-          saved = { ...built, quotes: hasQuotes || m.focus === "ideas+quotes" ? built.quotes : [] };
-          next = logEvent(extendProject(l, m.id, free.ids, built, saved.quotes), "pages_added", { pages: free.ids.length, projectId: m.id });
+          next = logEvent(extendProject(l, m.id, free.ids, built, hasQuotes || m.focus === "ideas+quotes" ? built.quotes : []), "pages_added", { pages: free.ids.length, projectId: m.id });
         } else {
           const focus = opts.focus ?? (quotes.length ? "ideas+quotes" : "ideas");
-          saved = { ...built, quotes };
           next = addProject(l, { ...g, pageIds: free.ids }, { ...materialize(target.projectId, built, quotes), projectId: target.projectId }, { focus, quotesAsked: opts.quotesAsked });
         }
         // Part of the bite was filed or deleted meanwhile, and topics drawn from it went too: starter pages
-        // that gave nothing that was saved wait for Find more ideas with the rest.
-        const used = pagesUsed(saved);
+        // that gave nothing that was saved (after duplicates of existing cards were dropped) wait for Find
+        // more ideas with the rest.
+        const used = pagesGained(l, next);
         const rest = free.whole ? free.rest : [...free.rest, ...[...free.bite].filter((id) => !used.has(id))];
         next = markUnbuilt(next, target.projectId, rest);
         filed = { ids: free.ids, rest };
@@ -398,14 +406,10 @@ export default function SortPage() {
     setSaveError(false);
     for (const [i, g] of list.entries()) {
       progress({ i: i + 1, n: list.length, title: g.title.trim() });
-      const starter = starterPageIds(g.pageIds, starredIn(g));
-      const ready = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored(since));
       const match = matchingProject(projects, g.title.trim(), g.author);
-      const { result, smart } = await buildLessons(
-        { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
-        toBuildPages(ready),
-        lib.profile,
-      );
+      const ready = pagesReady(byId, saveStored(since));
+      const project = { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type };
+      const { ids: starter, result, smart } = await buildStarter(g.pageIds, starredIn(g), async (ids) => buildLessons(project, toBuildPages(await ready(ids)), lib.profile));
       out.smart ||= smart;
       const projectId = match?.id ?? newId();
       const quotes = !match && g.type === "book" && result.quotes.length >= 3 ? result.quotes : [];
@@ -440,9 +444,10 @@ export default function SortPage() {
 
   const addToExisting = async (g: Group, project: Project) => {
     const since = resetEpoch();
-    const starter = starterPageIds(g.pageIds, starredIn(g));
-    const pages = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored(since));
-    const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(pages), lib.profile);
+    const ready = pagesReady(byId, saveStored(since));
+    const { ids: starter, result } = await buildStarter(g.pageIds, starredIn(g), async (ids) =>
+      buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(await ready(ids)), lib.profile),
+    );
     setSaveError(false);
     const r = await fileInto(g, starter, result, { match: project, projectId: project.id }, since, { quotes: [], quotesAsked: true });
     if (r && r !== "stopped" && r !== "failed") router.push(`/app/p/${project.id}`);
@@ -470,13 +475,10 @@ export default function SortPage() {
     setSaveError(false);
     const since = resetEpoch();
     // A big set starts from a starter bite that holds the shortlisted ideas (spec 23); the rest wait.
-    const starter = starterPageIds(g.pageIds, new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]));
-    const pages = starter.map((id) => byId.get(id)!).filter(Boolean);
     const match = matchingProject(lib.projects, g.title.trim(), g.author);
-    const { result } = await buildLessons(
-      { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type },
-      toBuildPages(pages),
-      lib.profile,
+    const project = { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type };
+    const { ids: starter, result } = await buildStarter(g.pageIds, new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]), async (ids) =>
+      buildLessons(project, toBuildPages(ids.map((id) => byId.get(id)!).filter(Boolean)), lib.profile),
     );
     const projectId = match?.id ?? newId();
     const goal = list.ideas[0]?.title;
@@ -729,7 +731,7 @@ export default function SortPage() {
                           Add all to {match.title.length > 22 ? match.title.slice(0, 21) + "…" : match.title}
                         </button>
                       ) : (
-                        <button className={`btn btn-block ${shortlist && shortGroup ? "btn-secondary" : ""}`} onClick={() => plusFirst("create_project", () => setCreating({ g, starter: starterPageIds(g.pageIds, starredIn(g)), since: resetEpoch() }))} disabled={!g.title.trim()}>
+                        <button className={`btn btn-block ${shortlist && shortGroup ? "btn-secondary" : ""}`} onClick={() => plusFirst("create_project", () => setCreating({ g, starred: starredIn(g), since: resetEpoch() }))} disabled={!g.title.trim()}>
                           Create study set
                         </button>
                       )}
@@ -838,14 +840,15 @@ export default function SortPage() {
       {creating && (
         <CreateFlow
           group={creating.g}
-          pages={creating.starter.map((id) => byId.get(id)!).filter(Boolean)}
+          starred={creating.starred}
+          byId={byId}
           lib={lib}
           onClose={() => setCreating(null)}
           onUpdate={saveStored(creating.since)}
           onCreate={async (c) => {
-            const { g, starter, since } = creating;
+            const { g, since } = creating;
             setSaveError(false);
-            const r = await fileInto(g, starter, c.result, { projectId: c.projectId }, since, { quotes: c.quotes, focus: c.focus, quotesAsked: c.quotesAsked, after: c.after });
+            const r = await fileInto(g, c.starter, c.result, { projectId: c.projectId }, since, { quotes: c.quotes, focus: c.focus, quotesAsked: c.quotesAsked, after: c.after });
             setCreating(null);
             if (!r || r === "stopped" || r === "failed") return;
             // Straight into the first drill (spec 17.2); the set's screen comes after.
@@ -860,32 +863,36 @@ export default function SortPage() {
 
 function CreateFlow({
   group,
-  pages,
+  starred,
+  byId,
   lib,
   onClose,
   onCreate,
   onUpdate,
 }: {
   group: Group;
-  pages: LibPage[];
+  starred: Set<string>;
+  byId: Map<string, LibPage>;
   lib: Library;
   onClose: () => void;
-  /** The built set (from the starter bite): the page files it against what is stored. */
-  onCreate: (c: { projectId: string; result: BuildResult; quotes: QuoteDraft[]; focus: Project["focus"]; quotesAsked: boolean; after?: (l: Library) => Library }) => void;
+  /** The built set (from its starter bite): the page files it against what is stored. */
+  onCreate: (c: { projectId: string; starter: string[]; result: BuildResult; quotes: QuoteDraft[]; focus: Project["focus"]; quotesAsked: boolean; after?: (l: Library) => Library }) => void;
   /** A change made against what every tab has stored (spec 23). */
   onUpdate: (fn: (l: Library) => Library) => Promise<Library | null>;
 }) {
   const [step, setStep] = useState<"focus" | "building" | "quotes">(group.type === "book" ? "focus" : "building");
   const [focus, setFocus] = useState<Project["focus"] | null>(null);
-  const [build, setBuild] = useState<BuildResult | null>(null);
+  const [build, setBuild] = useState<(BuildResult & { starter: string[] }) | null>(null);
   const [wantQuotes, setWantQuotes] = useState<boolean | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const title = group.title.trim();
 
-  const finish = (b: BuildResult, quotes: QuoteDraft[], asked: boolean, yes: boolean, f: Project["focus"]) => {
+  const finish = (b: BuildResult & { starter: string[] }, quotes: QuoteDraft[], asked: boolean, yes: boolean, f: Project["focus"]) => {
+    const { starter, ...result } = b;
     onCreate({
       projectId: newId(),
-      result: b,
+      starter,
+      result,
       quotes: yes ? quotes : [],
       // "No, just the ideas" overrides "Ideas and exact quotes", so later bites add no Quotes lesson either.
       focus: asked && !yes ? "ideas" : f,
@@ -897,17 +904,20 @@ function CreateFlow({
   const choose = async (f: Project["focus"]) => {
     setFocus(f);
     setStep("building");
-    const ready = await withDefinitions(pages, onUpdate);
-    const { result } = await buildLessons({ title, author: group.author || undefined, type: group.type }, toBuildPages(ready), lib.profile);
-    setBuild(result);
+    const ready = pagesReady(byId, onUpdate);
+    const { ids: starter, result } = await buildStarter(group.pageIds, starred, async (ids) =>
+      buildLessons({ title, author: group.author || undefined, type: group.type }, toBuildPages(await ready(ids)), lib.profile),
+    );
+    const built = { ...result, starter };
+    setBuild(built);
     // The quotes question is only for books, or when there are verbatim excerpts (spec 8.4).
-    const askQuotes = group.type === "book" || pages.some((p) => p.verbatim);
+    const askQuotes = group.type === "book" || starter.some((id) => byId.get(id)?.verbatim);
     if (askQuotes && result.quotes.length > 0) {
       setWantQuotes(f === "ideas+quotes" ? true : null);
       setTicked(new Set(result.quotes.map((_, i) => i)));
       setStep("quotes");
     } else {
-      finish(result, [], false, false, f);
+      finish(built, [], false, false, f);
     }
   };
 

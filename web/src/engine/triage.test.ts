@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { applyDelta, diffLibrary } from "./delta";
 import { groupPages } from "./grouping";
 import type { BuildResult, FactDraft } from "./builder";
-import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary } from "./library";
+import { buildProject } from "./classbuilder";
+import { emptyLibrary, exportLibrary, extendProject, mergeLibrary, normalizeLibrary } from "./library";
 import { pickShortlist, STAR_BONUS, withoutSkipped, type RankedGroup, type StudyIdea } from "./salience";
 import {
+  buildStarter,
   decideIdea,
   fillDefinitions,
   freeToFile,
@@ -13,6 +15,7 @@ import {
   markUnbuilt,
   nameGroupPages,
   nextBite,
+  pagesGained,
   pagesUsed,
   restoreToInbox,
   restrictBuild,
@@ -117,6 +120,42 @@ describe("starter bite (spec 23)", () => {
     expect(starterPageIds(ids.slice(0, 5))).toEqual(ids.slice(0, 5));
     const bite = starterPageIds(ids, new Set(["p20", "p25"]), 4);
     expect(bite).toEqual(["p1", "p2", "p20", "p25"]);
+  });
+
+  const notes =
+    "Photosynthesis turns light energy into chemical energy stored in glucose. It takes place in the chloroplasts of plant cells. " +
+    "Chlorophyll absorbs red and blue light and reflects green light. The light reactions split water and release oxygen as a by-product. " +
+    "The Calvin cycle uses carbon dioxide, ATP and NADPH to build sugars. Plants grow faster when light, water and carbon dioxide are plentiful.";
+
+  it("grows a starter bite that gives no topic until one does, so a set never opens empty", async () => {
+    const pages = [
+      ...Array.from({ length: 12 }, (_, i) => page(`p${i + 1}`, { heading: `Unit ${i + 1}`, sourceName: "notes.md", sourceIndex: i }, `Read unit ${i + 1}.`)),
+      page("p13", { heading: "Unit 13", sourceName: "notes.md", sourceIndex: 12 }, notes),
+    ];
+    const byId = new Map(pages.map((p) => [p.id, p]));
+    const build = (ids: string[]) => buildProject({ title: "Biology" }, ids.map((id) => byId.get(id)!));
+    expect(build(pages.slice(0, 12).map((p) => p.id)).lessons).toHaveLength(0);
+    const asked: number[] = [];
+    const r = await buildStarter(pages.map((p) => p.id), new Set(), async (ids) => (asked.push(ids.length), { result: build(ids) }));
+    expect(asked).toEqual([12, 13]);
+    expect(r.ids).toHaveLength(13);
+    expect(r.result.lessons.length).toBeGreaterThan(0);
+    expect(pagesUsed(r.result).has("p13")).toBe(true);
+  });
+
+  it("doubles the bite, starred pages still first, and stops at the whole set", async () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `p${i + 1}`);
+    const draft = (pageId: string) => ({ title: "T", summary: "", cards: [{ pageId, statement: "s", cloze: "c", question: "q", answer: "a", distractors: [], falseStatement: "f" }] });
+    const bites: string[][] = [];
+    const late = await buildStarter(ids, new Set(["p40"]), async (b) => (bites.push(b), { result: { lessons: b.includes("p23") ? [draft("p23")] : [], quotes: [] } }));
+    expect(bites.map((b) => b.length)).toEqual([12, 24]);
+    expect(bites.every((b) => b.includes("p40"))).toBe(true);
+    expect(late.ids).toEqual(bites[1]);
+    bites.length = 0;
+    const none = await buildStarter(ids, new Set(), async (b) => (bites.push(b), { result: { lessons: [], quotes: [] } }));
+    expect(bites.map((b) => b.length)).toEqual([12, 24, 40]);
+    expect(none.ids).toEqual(ids);
+    expect((await buildStarter([], new Set(), async () => ({ result: { lessons: [], quotes: [] } }))).ids).toEqual([]);
   });
 });
 
@@ -356,6 +395,15 @@ describe("what a build came from (spec 23)", () => {
     };
     expect([...pagesUsed(r)].sort()).toEqual(["a", "b", "c"]);
   });
+
+  it("counts only pages that gained a card once duplicates of existing cards are dropped", () => {
+    const card = (pageId: string, statement: string): FactDraft => ({ pageId, statement, cloze: "c", question: "q", answer: "a", distractors: [], falseStatement: "f" });
+    const base = libWith(page("a", { projectId: "s" }), page("b", { projectId: "s" }));
+    const first = extendProject(base, "s", [], { lessons: [{ title: "T", summary: "", cards: [card("a", "Merge sort splits a list in half.")] }], quotes: [] }, []);
+    const again: BuildResult = { lessons: [{ title: "U", summary: "", cards: [card("b", "Merge sort splits a list in half."), card("a", "Quick sort picks a pivot.")] }], quotes: [] };
+    expect([...pagesUsed(again)].sort()).toEqual(["a", "b"]);
+    expect([...pagesGained(first, extendProject(first, "s", [], again, []))]).toEqual(["a"]);
+  });
 });
 
 describe("a backup keeps the pages a set is waiting to build (spec 23)", () => {
@@ -368,4 +416,3 @@ describe("a backup keeps the pages a set is waiting to build (spec 23)", () => {
     expect(unbuiltPageIds(restored, "s1")).toEqual(["p13"]);
   });
 });
-

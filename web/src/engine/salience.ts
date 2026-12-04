@@ -190,4 +190,3 @@ export function withoutSkipped(result: BuildResult, choices: Record<string, Idea
     .filter((l) => l.cards.length || l.pictures?.length);
   return { ...result, lessons };
 }
-

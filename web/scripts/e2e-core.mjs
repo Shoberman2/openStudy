@@ -734,6 +734,22 @@ async function triageJourney() {
     await more.waitFor({ state: "detached", timeout: 30_000 });
     const topicsAfter = await topicButtons.count();
     check("Find more ideas builds topics from the waiting pages", topicsAfter > topicsBefore, `${topicsBefore} -> ${topicsAfter}`);
+
+    // A set whose first 12 pages are too thin for a topic still opens with one: its starter bite grows.
+    const notes =
+      "Photosynthesis turns light energy into chemical energy stored in glucose. It takes place in the chloroplasts of plant cells. " +
+      "Chlorophyll absorbs red and blue light and reflects green light. The light reactions split water and release oxygen as a by-product. " +
+      "The Calvin cycle uses carbon dioxide, ATP and NADPH to build sugars. Plants grow faster when light, water and carbon dioxide are plentiful.";
+    const thin = [...Array.from({ length: 12 }, (_, i) => `# Unit ${i + 1}\n\nRead unit ${i + 1}.`), `# Unit 13\n\n${notes}`].join("\n\n");
+    await p.goto(`${BASE}/app/import`);
+    await p.locator('input[type="file"]').setInputFiles({ name: "plant-biology.md", mimeType: "text/markdown", buffer: Buffer.from(thin) });
+    await p.getByText(/Added 13 pages from 1 file/).first().waitFor({ timeout: 30_000 });
+    await p.goto(`${BASE}/app/sort`);
+    const plants = p.getByTestId("sort-group").filter({ hasText: /lant/ }).first();
+    await plants.waitFor({ timeout: 20_000 });
+    await plants.getByRole("button", { name: "Create study set", exact: true }).click();
+    await p.waitForURL(/\/app\/(learn|p)\//, { timeout: 30_000 });
+    check("a set whose first 12 pages are thin still opens with a topic", /\/app\/learn\//.test(p.url()), p.url().replace(BASE, ""));
   } finally {
     await tctx.close();
   }

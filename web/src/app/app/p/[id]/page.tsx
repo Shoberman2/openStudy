@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { withoutSkipped } from "@/engine/salience";
 import { appendPilotEvent } from "@/engine/pilot";
-import { markBuilt, nextBite, pagesUsed, readingOrder, restrictBuild, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
+import { markBuilt, nextBite, pagesGained, readingOrder, restrictBuild, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
 import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { buildLessons } from "@/lib/ai";
 import { buildProject } from "@/engine/classbuilder";
@@ -35,6 +35,7 @@ export default function ProjectPage() {
   const [focusOpen, setFocusOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [finding, setFinding] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   if (!ready) return <Loading />;
   const project = lib.projects.find((p) => p.id === id);
@@ -63,6 +64,7 @@ export default function ProjectPage() {
   const waiting = unbuiltPageIds(lib, project.id);
   const findMore = async () => {
     setFinding(true);
+    setSaveError(false);
     const since = resetEpoch();
     // The next 12 in reading order, so a set is built front to back.
     const ids = nextBite(lib, project.id);
@@ -81,16 +83,19 @@ export default function ProjectPage() {
         const hasQuotes = l.lessons.some((x) => x.projectId === set.id && x.kind === "quotes");
         const quotes = hasQuotes || set.focus === "ideas+quotes" ? kept.quotes : [];
         // Part of the bite was built elsewhere meanwhile, and the topics for the rest may have gone with
-        // it: only pages that gave something that is saved count as built; the others wait for the next bite.
-        const used = pagesUsed({ ...kept, quotes });
+        // it: only pages that gave something that is saved (after duplicates of existing cards were
+        // dropped) count as built; the others wait for the next bite.
+        const extended = extendProject(l, set.id, [], kept, quotes);
+        const used = pagesGained(l, extended);
         const done = whole ? [...ok] : [...ok].filter((id) => used.has(id));
         if (!done.length) return l;
-        const next = markBuilt(extendProject(l, set.id, [], kept, quotes), done);
+        const next = markBuilt(extended, done);
         const props = { pages: done.length, built: next.lessons.length - l.lessons.length };
         return appendPilotEvent(logEvent(next, "more_ideas_built", props), "more_ideas_built", props);
       }, since);
     } catch (e) {
-      if (!(e instanceof Error && e.message === CHANGE_STOPPED)) throw e;
+      // Stopped by a Reset: nothing to say. Anything else could not be saved; the pages still wait.
+      if (!(e instanceof Error && e.message === CHANGE_STOPPED)) setSaveError(true);
     } finally {
       setFinding(false);
     }
@@ -198,6 +203,11 @@ export default function ProjectPage() {
                   {waiting.length} page{waiting.length === 1 ? "" : "s"} not in a topic yet
                 </p>
                 <p className="mt-1 text-[15px] text-muted">Topics are built {STARTER_PAGES} pages at a time, so reviews stay small.</p>
+                {saveError && (
+                  <p role="alert" className="mt-2 text-[15px] font-bold text-red">
+                    Could not save. Storage may be full. Free some space and try again.
+                  </p>
+                )}
                 <button className="btn btn-secondary btn-block mt-3" onClick={() => void findMore()} disabled={finding} aria-busy={finding}>
                   {finding ? "Finding ideas" : "Find more ideas"}
                 </button>

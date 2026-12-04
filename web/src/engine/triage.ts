@@ -222,6 +222,30 @@ export function restrictBuild(result: BuildResult, keep: Set<string>, whole: boo
   };
 }
 
+/**
+ * Builds a set's starter bite (spec 23). A bite whose pages give no topic doubles, starred pages still
+ * first, until one does or it holds the whole set: a set never opens empty while its pages hold usable
+ * notes, and a thin start costs only a few more builds.
+ */
+export async function buildStarter<R extends { result: BuildResult }>(
+  pageIds: string[],
+  starredPages: Set<string>,
+  build: (ids: string[]) => Promise<R>,
+  limit = STARTER_PAGES,
+): Promise<R & { ids: string[] }> {
+  for (let n = limit; ; n *= 2) {
+    const ids = starterPageIds(pageIds, starredPages, n);
+    const r = await build(ids);
+    if (r.result.lessons.length || ids.length >= pageIds.length) return { ...r, ids };
+  }
+}
+
+/** Pages that gained a card in a change: what was saved, after duplicates of existing cards were dropped. */
+export function pagesGained(before: Library, after: Library): Set<string> {
+  const had = new Set(before.cards.map((c) => c.id));
+  return new Set(after.cards.filter((c) => !had.has(c.id) && c.pageId).map((c) => c.pageId!));
+}
+
 /** The pages a build has anything from: cards, pictures or quotes. */
 export function pagesUsed(result: BuildResult): Set<string> {
   const ids = new Set<string>();
