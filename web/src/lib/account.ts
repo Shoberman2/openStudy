@@ -60,9 +60,13 @@ export async function needsPlusNow(account: AccountState | null): Promise<boolea
 }
 
 const PLUS_RECHECK = "openstudy:plus-recheck";
-/** Every open Plus screen in this tab asks the server again now (spec 24), e.g. after a checkout was refused. */
-export function recheckPlus() {
-  window.dispatchEvent(new Event(PLUS_RECHECK));
+/**
+ * Every open Plus screen in this tab asks the server again now (spec 24). Given `false`, an answer the
+ * server just gave (Plus is not for sale, or checkout was refused as off), they show it at once instead,
+ * so a screen behind a paywall opens without waiting on another request.
+ */
+export function recheckPlus(answer?: false) {
+  window.dispatchEvent(new CustomEvent(PLUS_RECHECK, { detail: answer }));
 }
 
 /**
@@ -104,11 +108,19 @@ export function usePlusForSale(): boolean | null {
       show(false);
     };
     const onOnline = () => ask(true);
+    const onRecheck = (e: Event) => {
+      if ((e as CustomEvent).detail !== false) return ask(true);
+      // Free is believed at once (spec 24): any answer still on its way is dropped.
+      asked++;
+      show(false);
+      clearTimeout(next);
+      next = setTimeout(() => ask(), CONFIG_MAX_AGE);
+    };
     ask();
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("focus", onShow);
     window.addEventListener("online", onOnline);
-    window.addEventListener(PLUS_RECHECK, onOnline);
+    window.addEventListener(PLUS_RECHECK, onRecheck);
     window.addEventListener("offline", onOffline);
     return () => {
       alive = false;
@@ -116,7 +128,7 @@ export function usePlusForSale(): boolean | null {
       document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("focus", onShow);
       window.removeEventListener("online", onOnline);
-      window.removeEventListener(PLUS_RECHECK, onOnline);
+      window.removeEventListener(PLUS_RECHECK, onRecheck);
       window.removeEventListener("offline", onOffline);
     };
   }, []);

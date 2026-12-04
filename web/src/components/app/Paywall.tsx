@@ -26,7 +26,7 @@ const MESSAGES: Record<string, string> = {
 export function Paywall({ from, onClose, returnTo }: { from: string; onClose: () => void; returnTo: string }) {
   const { update } = useLibrary();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "trial" | "signin">("");
   const [msg, setMsg] = useState("");
   const logged = useRef(false);
   useEffect(() => {
@@ -41,13 +41,13 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
   };
 
   const start = async () => {
-    setBusy(true);
+    setBusy("trial");
     setMsg("");
     // Asked first (spec 24): if Plus went off sale while this paywall was open, nobody is sent to sign
-    // in or to checkout; the screens behind it ask again and open (Sort's held action goes on).
+    // in or to checkout; the screens behind it are told at once and open (Sort's held action goes on).
     if (!(await plusForSaleNow(true))) {
-      setBusy(false);
-      recheckPlus();
+      setBusy("");
+      recheckPlus(false);
       return;
     }
     const me = await fetchMe();
@@ -56,7 +56,7 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
       return;
     }
     if (me.kind === "me" && me.me.entitlement.active) {
-      setBusy(false);
+      setBusy("");
       router.replace(returnTo);
       return;
     }
@@ -65,11 +65,24 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
       window.location.href = r.url;
       return;
     }
-    setBusy(false);
+    setBusy("");
     // Refused because Plus is not for sale (any more): the screens behind this paywall ask again now (spec 24).
-    if (r.error === "off") recheckPlus();
+    if (r.error === "off") recheckPlus(false);
     if (r.error === "signed-out") router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}`)}`);
     else setMsg(MESSAGES[r.error] ?? MESSAGES.failed);
+  };
+
+  // A subscriber signs in to get Plus back, but only while it is for sale: off sale, the screen behind
+  // opens instead, keeping Sort's held action (spec 24).
+  const signIn = async () => {
+    setBusy("signin");
+    setMsg("");
+    if (!(await plusForSaleNow(true))) {
+      setBusy("");
+      recheckPlus(false);
+      return;
+    }
+    router.push(`/app/signin?next=${encodeURIComponent(returnTo)}`);
   };
 
   return (
@@ -91,12 +104,12 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
       </ul>
       <p className="mt-7 text-[17px] font-bold">{PAYWALL_PRICE}</p>
       {msg && <p className="mt-3 text-[15px] font-semibold text-red">{msg}</p>}
-      <button className="btn btn-green btn-block mt-5" disabled={busy} onClick={() => void start()}>
-        {busy ? "Opening checkout..." : "Start free trial"}
+      <button className="btn btn-green btn-block mt-5" disabled={!!busy} onClick={() => void start()}>
+        {busy === "trial" ? "Opening checkout..." : "Start free trial"}
       </button>
-      <Link className="btn btn-ghost btn-block mt-1" href={`/app/signin?next=${encodeURIComponent(returnTo)}`}>
+      <button className="btn btn-ghost btn-block mt-1" disabled={!!busy} onClick={() => void signIn()}>
         I already subscribe
-      </Link>
+      </button>
       <p className="mt-4 text-center text-[13px] text-muted">
         <Link className="underline" href="/terms">
           Terms
