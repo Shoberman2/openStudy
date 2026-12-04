@@ -261,6 +261,43 @@ public enum WebText {
         }.joined(separator: " ")
     }
 
+    /// Whole-word match: not preceded or followed by a letter or digit (web containsTerm).
+    public static func containsTerm(_ text: String, _ term: String, caseSensitive: Bool = false) -> Bool {
+        text.range(of: "(^|[^\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: term) + "(?![\\p{L}\\p{N}])",
+                   options: caseSensitive ? [.regularExpression] : [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Replaces the first whole-word occurrence of `term` (case-insensitive) and capitalizes the
+    /// replacement when the found word starts with a capital (web replaceTerm).
+    public static func replaceTerm(_ text: String, _ term: String, _ replacement: String) -> String {
+        let pattern = "(^|[^\\p{L}\\p{N}])(" + NSRegularExpression.escapedPattern(for: term) + ")(?![\\p{L}\\p{N}])"
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return text }
+        let found = ns.substring(with: m.range(at: 2))
+        var rep = replacement
+        if let f = found.first, String(f) == String(f).uppercased(), String(f) != String(f).lowercased() {
+            rep = rep.prefix(1).uppercased() + rep.dropFirst()
+        }
+        return ns.replacingCharacters(in: m.range(at: 2), with: rep)
+    }
+
+    /// Cuts at a word boundary past 60% of the length, in UTF-16 units like JavaScript (web truncate).
+    public static func truncate(_ s: String, _ n: Int) -> String {
+        let ns = s as NSString
+        guard ns.length > n else { return s }
+        let cut = ns.substring(to: n - 1) as NSString
+        let sp = cut.range(of: " ", options: .backwards).location
+        let kept = sp != NSNotFound && Double(sp) > Double(n) * 0.6 ? cut.substring(to: sp) : cut as String
+        return kept.replacingOccurrences(of: "[,;:\\s]+$", with: "", options: .regularExpression) + "\u{2026}"
+    }
+
+    static let collation = Locale(identifier: "en_US")
+    /// JavaScript's `a.localeCompare(b) < 0` in the en-US locale, for tie breaks that must match the web.
+    public static func localeLess(_ a: String, _ b: String) -> Bool {
+        a.compare(b, options: [], range: nil, locale: collation) == .orderedAscending
+    }
+
     static func normHeader(_ h: String?) -> String {
         let scalars = (h ?? "").lowercased().unicodeScalars.map { s -> Character in
             CharacterSet.decimalDigits.contains(s) || CharacterSet.punctuationCharacters.contains(s) || CharacterSet.symbols.contains(s) ? " " : Character(s)
@@ -385,8 +422,159 @@ public enum LessonBuilder {
         return String(sentence[r])
     }
 
-    static func containsTerm(_ text: String, _ term: String) -> Bool {
-        text.range(of: "(^|[^\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: term) + "(?![\\p{L}\\p{N}])", options: [.regularExpression, .caseInsensitive]) != nil
+    static func containsTerm(_ text: String, _ term: String, caseSensitive: Bool = false) -> Bool {
+        WebText.containsTerm(text, term, caseSensitive: caseSensitive)
+    }
+
+    /// Stem to its most common surface form (ties: the shorter one).
+    static func surfaceMap(_ sents: [Sent]) -> [String: String] {
+        var counts: [String: [(String, Int)]] = [:]
+        var stemOrder: [String] = []
+        for s in sents { for t in s.toks {
+            if counts[t.stem] == nil { stemOrder.append(t.stem); counts[t.stem] = [] }
+            if let i = counts[t.stem]!.firstIndex(where: { $0.0 == t.surface }) { counts[t.stem]![i].1 += 1 } else { counts[t.stem]!.append((t.surface, 1)) }
+        } }
+        var surfaces: [String: String] = [:]
+        for st in stemOrder {
+            var best = "", bc = -1
+            for (sf, c) in counts[st]! where c > bc || (c == bc && sf.count < best.count) { best = sf; bc = c }
+            surfaces[st] = best
+        }
+        return surfaces
+    }
+
+    /// Project-wide high-weight terms (surface forms), used as distractor fallback.
+    static func projectTerms(_ sents: [Sent], _ surfaces: [String: String]) -> [String] {
+        var weights = OVec()
+        for s in sents { for k in s.vec.keys { weights.add(k, s.vec.map[k]!) } }
+        return weights.keys.enumerated()
+            .sorted { weights.map[$0.element]! != weights.map[$1.element]! ? weights.map[$0.element]! > weights.map[$1.element]! : $0.offset < $1.offset }
+            .map { surfaces[$0.element] ?? $0.element }
+            .filter { ($0 as NSString).length >= 4 }
+    }
+
+    // Common explanatory predicates. A suffix such as -s alone cannot distinguish
+    // "runs" from useful plural nouns such as "arrays".
+    static let clozeVerbs: Set<String> = Set(("run runs establish establishes grow grows work works stop stops pick picks partition partitions " +
+        "return returns take takes use uses need needs require requires tell tells show shows find finds give gives make makes produce produces " +
+        "compute computes allow allows become becomes combine combines keep keeps mark marks store stores hold holds contain contains")
+        .split(separator: " ").map(String.init))
+    public static func isClozeVerb(_ w: String) -> Bool { clozeVerbs.contains(w.lowercased()) }
+
+    static let notationRe = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_.])(?:[O\x{0398}\x{03A9}]\([A-Za-z0-9_\s+*^./-]+\)|Big O)(?![\p{L}\p{N}_])"#)
+    static let propertyRe = try! NSRegularExpression(pattern: #"\b(?:is|are|be) ([a-z]{4,})(?=[.!?]?$)"#, options: [.caseInsensitive])
+    static let articleRe = try! NSRegularExpression(pattern: #"\b(a|an|the) +([a-z]+(?: +[a-z]+){0,2})"#, options: [.caseInsensitive])
+
+    /// The blank for a fact sentence (web clozeTerm): complexity notation whole, else the best ranked word or
+    /// noun phrase. Verbs rank lowest, then weak words, then content words; a property after is/are/be
+    /// and article phrases rank highest. Ties keep the higher TF-IDF weight, then first seen.
+    static func clozeTerm(_ s: Sent) -> String? {
+        let ns = s.text as NSString
+        let all = NSRange(location: 0, length: ns.length)
+        // Keep complexity notation intact, including its case and parentheses.
+        if let m = notationRe.firstMatch(in: s.text, range: all) { return ns.substring(with: m.range) }
+
+        var keys: [String] = []
+        var cands: [String: (rank: Int, weight: Double)] = [:]
+        func add(_ term: String, _ rank: Int, _ weight: Double) {
+            guard !CodeNotes.onlyInCode(s.text, term) else { return }
+            if let old = cands[term] {
+                if old.rank < rank { cands[term] = (rank, weight) }
+            } else { keys.append(term); cands[term] = (rank, weight) }
+        }
+        for (i, tk) in s.toks.enumerated() {
+            guard tk.surface.count >= 4, let term = exactSurface(s.text, tk.surface) else { continue }
+            let rank = isClozeVerb(term) || shapeClass(term) == "ly" ? 0 : isWeak(tk.surface) ? 1 : 2
+            let weight = (s.vec[tk.stem] ?? 0) * (i == 0 && s.text.hasPrefix(term) ? 0.6 : 1)
+            add(term, rank, weight)
+        }
+        if let m = propertyRe.firstMatch(in: s.text, range: all) {
+            let property = ns.substring(with: m.range(at: 1))
+            if ["ed", "adj"].contains(shapeClass(property)) { add(property, 6, 0) }
+        }
+        // An article followed by up to three content words is often a noun phrase.
+        // Stop at a predicate, connector or punctuation so the blank retains the idea.
+        for m in articleRe.matches(in: s.text, range: all) {
+            let parts = ns.substring(with: m.range(at: 2)).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            let boundary = parts.firstIndex { WebText.stopwords.contains($0.lowercased()) || isClozeVerb($0) } ?? -1
+            let phrase = parts.prefix(boundary < 0 ? parts.count : boundary).joined(separator: " ")
+            if (phrase as NSString).length < 4 || isWeak(phrase) { continue }
+            let weight = WebText.tokens(phrase).reduce(0.0) { $0 + (s.vec[$1.stem] ?? 0) }
+            let subject = m.range.location == 0 && boundary > 0 && isClozeVerb(parts[boundary])
+            add(phrase, subject ? 5 : ns.substring(with: m.range(at: 1)).lowercased() == "the" ? 3 : 4, weight)
+        }
+        return keys.enumerated().sorted { a, b in
+            let x = cands[a.element]!, y = cands[b.element]!
+            if x.rank != y.rank { return x.rank > y.rank }
+            if x.weight != y.weight { return x.weight > y.weight }
+            return a.offset < b.offset
+        }.first?.element
+    }
+
+    /// Highest TF-IDF-sum sentences, each with its best cloze term. Returned in reading order.
+    static func pickClozes(_ sents: [Sent], _ max: Int) -> [(s: Sent, cloze: String)] {
+        let ranked = sents.sorted { $0.vec.sum != $1.vec.sum ? $0.vec.sum > $1.vec.sum : $0.order < $1.order }
+        var picks: [(s: Sent, cloze: String)] = []
+        for s in ranked {
+            if picks.count >= max { break }
+            if let cloze = clozeTerm(s) { picks.append((s, cloze)) }
+        }
+        return picks.sorted { $0.s.order < $1.s.order }
+    }
+
+    // Running times in the order textbooks list them. A complexity blank only makes sense
+    // against other complexities ("O(log n)" vs "pivot" gives the answer away).
+    static let complexityLadder = ["O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n^2)", "O(2^n)", "O(n!)"]
+    static func squash(_ t: String) -> String { t.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression).lowercased() }
+    static func isNotation(_ t: String) -> Bool { t.range(of: #"^(?:[O\x{0398}\x{03A9}]\(.+\)|big o)$"#, options: [.regularExpression, .caseInsensitive]) != nil }
+
+    public static func complexityDistractors(_ statement: String, _ cloze: String) -> [String] {
+        let at = complexityLadder.firstIndex { squash($0) == squash(cloze) }
+        let sentence = squash(statement)
+        let rest = complexityLadder.filter { squash($0) != squash(cloze) && !sentence.contains(squash($0)) }
+        var ranked: [(c: String, d: Int, ladder: Int)] = []
+        for (i, c) in rest.enumerated() {
+            let ladder = complexityLadder.firstIndex(of: c)!
+            ranked.append((c, at.map { abs(ladder - $0) } ?? i, ladder))
+        }
+        ranked.sort { $0.d != $1.d ? $0.d < $1.d : $0.ladder < $1.ladder }
+        return ranked.prefix(3).map(\.c)
+    }
+
+    /// One fill-in-the-blank card (web clozeDraft). Wrong answers: other blanks of the same word shape and
+    /// similar length, never code or notation, then project terms; complexity blanks use the complexity ladder.
+    static func clozeDraft(_ s: Sent, _ cloze: String, _ allClozes: [String], _ topProjectTerms: [String]) -> BuiltCard {
+        if cloze.range(of: #"^[O\x{0398}\x{03A9}]\("#, options: .regularExpression) != nil {
+            let distractors = complexityDistractors(s.text, cloze)
+            return BuiltCard(pageId: s.pageId, statement: s.text, cloze: cloze, question: WebText.replaceTerm(s.text, cloze, "____"),
+                             answer: cloze, distractors: distractors,
+                             falseStatement: distractors.first.map { WebText.replaceTerm(s.text, cloze, $0) } ?? s.text)
+        }
+        let lower = cloze.lowercased()
+        let shape = shapeClass(lower)
+        var unique: [String] = []
+        for c in allClozes.map({ $0.lowercased() }) where !unique.contains(c) { unique.append(c) }
+        let fromCards = unique
+            .filter { $0 != lower && !CodeNotes.isCode($0) && !isNotation($0) && !containsTerm(s.text, $0) }
+            .sorted { a, b in
+                let sa = shapeClass(a) == shape, sb = shapeClass(b) == shape
+                if sa != sb { return sa }
+                let da = abs((a as NSString).length - (lower as NSString).length), db = abs((b as NSString).length - (lower as NSString).length)
+                if da != db { return da < db }
+                return WebText.localeLess(a, b)
+            }
+        var distractors = Array(fromCards.prefix(3))
+        for t in topProjectTerms {
+            if distractors.count >= 3 { break }
+            let tl = t.lowercased()
+            if tl != lower && !isNotation(tl) && !distractors.contains(tl) && !containsTerm(s.text, tl) { distractors.append(tl) }
+        }
+        let atStart = s.text.replacingOccurrences(of: "^[\"\u{201C}'(]+", with: "", options: .regularExpression).hasPrefix(cloze)
+        let innerCapital = String(cloze.dropFirst()).range(of: "\\p{Lu}", options: .regularExpression) != nil
+        let answer = atStart && !CodeNotes.isCode(cloze) && !innerCapital ? lower : cloze
+        return BuiltCard(pageId: s.pageId, statement: s.text, cloze: cloze, question: WebText.replaceTerm(s.text, cloze, "____"),
+                         answer: answer, distractors: distractors,
+                         falseStatement: distractors.first.map { WebText.replaceTerm(s.text, cloze, $0) } ?? s.text)
     }
 
     public static func build(pages: [Page], title projectTitle: String? = nil, author: String? = nil) -> BuildResult {
@@ -410,18 +598,7 @@ public enum LessonBuilder {
         // 2-3. TF-IDF.
         let vecs = WebText.tfidf(sents.map { $0.toks.map(\.stem) })
         for i in sents.indices { sents[i].vec = vecs[i] }
-        var counts: [String: [(String, Int)]] = [:]
-        var stemOrder: [String] = []
-        for s in sents { for t in s.toks {
-            if counts[t.stem] == nil { stemOrder.append(t.stem); counts[t.stem] = [] }
-            if let i = counts[t.stem]!.firstIndex(where: { $0.0 == t.surface }) { counts[t.stem]![i].1 += 1 } else { counts[t.stem]!.append((t.surface, 1)) }
-        } }
-        var surfaces: [String: String] = [:]
-        for st in stemOrder {
-            var best = "", bc = -1
-            for (sf, c) in counts[st]! where c > bc || (c == bc && sf.count < best.count) { best = sf; bc = c }
-            surfaces[st] = best
-        }
+        let surfaces = surfaceMap(sents)
 
         // 4. Themes. Headers equal to the book title are not chapters.
         let titleKey = WebText.normHeader(projectTitle)
@@ -456,13 +633,7 @@ public enum LessonBuilder {
         for i in groups.indices { groups[i].sents.sort { $0.order < $1.order } }
         groups.sort { $0.sents[0].order < $1.sents[0].order }
 
-        // Project-wide term weights for distractor fallback.
-        var projectWeights = OVec()
-        for s in sents { for k in s.vec.keys { projectWeights.add(k, s.vec.map[k]!) } }
-        let topProjectTerms = projectWeights.keys.enumerated()
-            .sorted { projectWeights.map[$0.element]! != projectWeights.map[$1.element]! ? projectWeights.map[$0.element]! > projectWeights.map[$1.element]! : $0.offset < $1.offset }
-            .map { surfaces[$0.element] ?? $0.element }
-            .filter { $0.count >= 4 }
+        let topProjectTerms = projectTerms(sents, surfaces)
 
         // 5-6. Titles, summaries, cards.
         var used = Set<String>()
@@ -476,46 +647,12 @@ public enum LessonBuilder {
             used.insert(t)
             var best = g.sents[0], bv = -1.0
             for s in g.sents { let v = s.vec.cosine(c); if v > bv { bv = v; best = s } }
-            let ranked = g.sents.sorted { $0.vec.sum != $1.vec.sum ? $0.vec.sum > $1.vec.sum : $0.order < $1.order }
-            var picks: [(s: Sent, cloze: String)] = []
-            for s in ranked {
-                if picks.count >= 14 { break }
-                let lowerText = s.text.lowercased()
-                let cands = s.toks.enumerated().filter { $0.element.surface.count >= 4 }
-                    .map { (tk: $0.element, w: (s.vec[$0.element.stem] ?? 0) * ($0.offset == 0 && lowerText.hasPrefix($0.element.surface) ? 0.6 : 1), i: $0.offset) }
-                    .sorted { $0.w != $1.w ? $0.w > $1.w : $0.i < $1.i }
-                var cloze: String?
-                for cnd in cands { if let e = exactSurface(s.text, cnd.tk.surface) { cloze = e; break } }
-                if let cloze { picks.append((s, cloze)) }
-            }
-            picks.sort { $0.s.order < $1.s.order }
-            pre.append((t, TextKit.truncate(best.text, 120), picks))
+            pre.append((t, WebText.truncate(best.text, 120), pickClozes(g.sents, 14)))
         }
 
-        var allClozes: [String] = []
-        for l in pre { for p in l.picks where !allClozes.contains(p.cloze.lowercased()) { allClozes.append(p.cloze.lowercased()) } }
+        let allClozes = pre.flatMap { $0.picks.map(\.cloze) }
         let lessons: [BuiltLesson] = pre.map { l in
-            BuiltLesson(title: l.title, summary: l.summary, cards: l.picks.map { pk in
-                let lower = pk.cloze.lowercased()
-                let shape = shapeClass(lower)
-                let fromCards = allClozes.filter { $0 != lower && !containsTerm(pk.s.text, $0) }.sorted { a, b in
-                    let sa = shapeClass(a) == shape, sb = shapeClass(b) == shape
-                    if sa != sb { return sa }
-                    let da = abs(a.count - lower.count), db = abs(b.count - lower.count)
-                    if da != db { return da < db }
-                    return a < b
-                }
-                var distractors = Array(fromCards.prefix(3))
-                for t in topProjectTerms where distractors.count < 3 {
-                    let tl = t.lowercased()
-                    if tl != lower && !distractors.contains(tl) && !containsTerm(pk.s.text, tl) { distractors.append(tl) }
-                }
-                let stripped = pk.s.text.drop(while: { "\"\u{201C}'(".contains($0) })
-                let answer = stripped.hasPrefix(pk.cloze) ? lower : pk.cloze
-                return BuiltCard(pageId: pk.s.pageId, statement: pk.s.text, cloze: pk.cloze,
-                                 question: replaceFirst(in: pk.s.text, pk.cloze, with: "____"), answer: answer, distractors: distractors,
-                                 falseStatement: distractors.first.map { replaceFirst(in: pk.s.text, pk.cloze, with: matchCase($0, like: pk.cloze)) } ?? pk.s.text)
-            })
+            BuiltLesson(title: l.title, summary: l.summary, cards: l.picks.map { clozeDraft($0.s, $0.cloze, allClozes, topProjectTerms) })
         }
         return BuildResult(lessons: lessons.filter { !$0.cards.isEmpty }, quotes: quotes)
     }
@@ -573,12 +710,6 @@ public enum LessonBuilder {
         }
         if let r = s.range(of: word, options: .caseInsensitive) { return s.replacingCharacters(in: r, with: rep) }
         return s
-    }
-
-    static func matchCase(_ w: String, like ref: String) -> String {
-        guard let f = ref.first else { return w }
-        if f.isUppercase { return w.prefix(1).uppercased() + w.dropFirst() }
-        return w.lowercased() == w ? w : (w.prefix(1).lowercased() + w.dropFirst())
     }
 
     // 7. Quote candidates.

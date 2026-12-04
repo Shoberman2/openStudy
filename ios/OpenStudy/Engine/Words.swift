@@ -118,14 +118,14 @@ public enum WordList {
         for p in pages {
             for w in p.words ?? [] where seen.insert(w.term.lowercased()).inserted {
                 if let d = w.definition, !d.trimmingCharacters(in: .whitespaces).isEmpty {
-                    defs.append((Definition(term: w.term, definition: d, source: ""), p.id))
+                    defs.append((Definition(term: w.term, definition: d), p.id))
                 }
             }
         }
         let all = defs.map(\.0)
         return stride(from: 0, to: defs.count, by: 12).map { start in
             let chunk = Array(defs[start..<min(defs.count, start + 12)])
-            let cards = chunk.map { ClassBuilder.definitionCard($0.0, pageId: $0.1, all: all) }
+            let cards = chunk.map { ClassBuilder.definitionCard($0.0, pageId: $0.1, allTerms: all.map(\.term)) }
             return BuiltLesson(title: lessonTitle(chunk.map(\.0.term)), summary: summary(cards.count), cards: cards)
         }
     }
@@ -182,9 +182,9 @@ public extension Library {
         let wordLessons = lessons(of: projectId).filter { l in
             !l.isQuotes && cards(of: l.id).contains { $0.term != nil && ($0.pageId.map(wordPageIds.contains) ?? false) }
         }
-        let all = cards(ofProject: projectId).filter(\.isDefinition).map { Definition(term: $0.term!, definition: $0.definition!, source: "") }
-        let def = Definition(term: ws[wi].term, definition: d, source: "")
-        let built = ClassBuilder.definitionCard(def, pageId: pageId, all: all + [def])
+        let all = cards(ofProject: projectId).filter(\.isDefinition).map { Definition(term: $0.term!, definition: $0.definition!) }
+        let def = Definition(term: ws[wi].term, definition: d)
+        let built = ClassBuilder.definitionCard(def, pageId: pageId, allTerms: (all + [def]).map(\.term))
         var lesson = wordLessons.last
         if lesson == nil || cards(of: lesson!.id).count >= 12 {
             let order = (lessons(of: projectId).map(\.order).max() ?? -1) + 1
