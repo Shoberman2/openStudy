@@ -193,3 +193,20 @@ it("a retry after one of the file's saved pages was deleted counts the pages as 
   expect(status).toMatchObject({ status: "done", pages: 26 });
 });
 
+
+it("an R Markdown file's front matter title names its pages (spec 25)", async () => {
+  let saved: Page[] = [];
+  const imp = new Importer({
+    onStatus: () => undefined,
+    commit: async (pages) => {
+      saved = pages;
+      return { added: pages, duplicates: 0, already: false };
+    },
+  });
+  const rmd = ["---", 'title: "Design Study"', "---", "", "# Introduction", "", "A study design names its outcome before the data are collected."].join("\n");
+  imp.add([new File([rmd], "design.Rmd", { type: "text/plain" })]);
+  await idle(imp);
+  expect(saved.length).toBeGreaterThan(0);
+  expect(saved.every((p) => p.sourceTitle === "Design Study")).toBe(true);
+  await imp.dispose();
+});

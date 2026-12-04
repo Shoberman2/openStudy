@@ -110,10 +110,11 @@ const fixture = (projectId, makeReady = false) => page.evaluate(async ({ project
   }
 }, { projectId, makeReady });
 
-// E2E_ONLY=triage (or proof) runs just that journey, for its screenshots at each width and theme.
-if (process.env.E2E_ONLY === "triage" || process.env.E2E_ONLY === "proof") {
+// E2E_ONLY=triage, kindle or proof runs just that journey, for its screenshots at each width and theme.
+if (process.env.E2E_ONLY === "triage" || process.env.E2E_ONLY === "kindle" || process.env.E2E_ONLY === "proof") {
   try {
     if (process.env.E2E_ONLY === "triage") await triageJourney();
+    else if (process.env.E2E_ONLY === "kindle") await kindleJourney();
     else await proofJourney();
   } catch (e) {
     check(`${process.env.E2E_ONLY} journey finished without an exception`, false, String(e).split("\n")[0]);
@@ -438,7 +439,10 @@ try {
   // later, File suggested sets with a starter bite, Inbox clear, Restore, and Find more ideas.
   await triageJourney();
 
-  // 8h. Proof of recall (spec 26), in its own browser profile with a controlled clock: a lesson, then
+  // 8h. Kindle highlights and R files (spec 25), in its own browser profile.
+  await kindleJourney();
+
+  // 8i. Proof of recall (spec 26), in its own browser profile with a controlled clock: a lesson, then
   // reviews when due across more than a week, typed from memory, until the evidence says Remembered.
   await proofJourney();
 
@@ -767,6 +771,93 @@ async function triageJourney() {
     check("a set whose first 12 pages are thin still opens with a topic", /\/app\/learn\//.test(p.url()), p.url().replace(BASE, ""));
   } finally {
     await tctx.close();
+  }
+}
+
+async function kindleJourney() {
+  const kctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await kctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const k = await kctx.newPage();
+  k.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  k.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const clip = (head, meta, body) => `${head}\r\n${meta}\r\n\r\n${body}\r\n==========\r\n`;
+  const CLIPS =
+    "\uFEFF" +
+    clip("Atomic Habits (Clear, James)", "- Your Highlight on page 27 | Location 345-48 | Added on Monday, 3 June 2024 08:15:02", "You do not rise to the level of your goals.") +
+    clip("Atomic Habits (Clear, James)", "- Your Highlight on page 27 | Location 345-52 | Added on Monday, 3 June 2024 08:15:40", "You do not rise to the level of your goals. You fall to the level of your systems.") +
+    clip("Atomic Habits (Clear, James)", "- Your Note on page 27 | Location 350 | Added on Monday, 3 June 2024 08:16:00", "Systems over goals: build the routine first.") +
+    clip("Atomic Habits (Clear, James)", "- Your Bookmark on page 30 | Location 400 | Added on Monday, 3 June 2024 08:17:00", "") +
+    clip("Dune (Frank Herbert)", "- Your Highlight on page 8 | Location 90-90 | Added on Tuesday, 4 June 2024 21:00:00", "Fear is the mind-killer.");
+  // Again, with the Dune highlight extended and one new highlight.
+  const MORE =
+    CLIPS +
+    clip("Dune (Frank Herbert)", "- Your Highlight on page 8 | Location 90-92 | Added on Tuesday, 4 June 2024 21:04:00", "Fear is the mind-killer. Fear is the little-death that brings total obliteration.") +
+    clip("Dune (Frank Herbert)", "- Your Highlight on page 9 | Location 95-95 | Added on Tuesday, 4 June 2024 21:05:00", "I will face my fear.");
+  const RMD = ["---", 'title: "Design Study"', "output: html_document", "---", "", "# Introduction", "", "A study design names its outcome before any data are collected.", "", "```{r}", "# sample size", "n <- 120", "```"].join("\n");
+  const R_SCRIPT = ["# Load the survey ----", "# Keep complete rows only.", "df <- na.omit(read.csv('survey.csv'))", "", "# Fit the model ----", "# Income explained by age.", "fit <- lm(income ~ age, data = df)", "summary(fit)"].join("\n");
+  try {
+    await k.goto(`${BASE}/app`);
+    await k.waitForURL(/\/app\/welcome/);
+    await k.getByRole("button", { name: /^Classes/ }).click();
+    await k.getByRole("button", { name: "Continue", exact: true }).click();
+    await k.getByRole("button", { name: /^10 minutes a day/ }).click();
+    await k.getByRole("button", { name: "Continue", exact: true }).click();
+    await k.getByRole("button", { name: /^Upload files/ }).click();
+    await k.waitForURL(/\/app\/import/);
+    await k.getByText("Drop your notes, slides, PDFs, docs or photos.").waitFor();
+    check("the drop zone says where Kindle highlights are", (await k.locator("body").innerText()).includes("My Clippings.txt"));
+    await k.locator('input[type="file"]').setInputFiles([
+      { name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(CLIPS) },
+      { name: "survey-model.R", mimeType: "text/plain", buffer: Buffer.from(R_SCRIPT) },
+      { name: "design.Rmd", mimeType: "text/plain", buffer: Buffer.from(RMD) },
+    ]);
+    await k.getByText(/Added \d+ pages? from 3 files/).first().waitFor({ timeout: 20_000 });
+    // Everything stored (the library and any journal entries not folded yet), as text.
+    const stored = await k.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open("openstudy");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        const names = [...db.objectStoreNames];
+        const tx = db.transaction(names, "readonly");
+        const all = await Promise.all(names.map((n) => new Promise((resolve) => {
+          const req = tx.objectStore(n).getAll();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve([]);
+        })));
+        return JSON.stringify(all);
+      } finally {
+        db.close();
+      }
+    });
+    check(
+      "Kindle highlights become one page each, bookmarks and shorter versions left out",
+      stored.includes('"text":"You do not rise to the level of your goals. You fall to the level of your systems."') &&
+        stored.includes('"text":"Systems over goals: build the routine first."') &&
+        stored.includes('"suggestedAuthor":"James Clear"') &&
+        !stored.includes('"text":"You do not rise to the level of your goals."'),
+    );
+    check("an R script's comments are read as text, not headings", stored.includes('"heading":"Load the survey"') && stored.includes("Keep complete rows only.") && !stored.includes("# Keep complete rows"));
+    await k.locator('input[type="file"]').setInputFiles({ name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(MORE) });
+    await k.getByText(/Added 2 pages from 1 file/).first().waitFor({ timeout: 20_000 });
+    check("importing the clippings again adds only the extended and the new highlight", true);
+    await k.goto(`${BASE}/app/sort`);
+    await k.getByRole("button", { name: /^Create (study set|all)/ }).first().waitFor({ timeout: 15_000 });
+    const titles = await k.locator("input").evaluateAll((els) => els.map((e) => e.value));
+    check("Sort groups Kindle highlights by their book", titles.includes("Atomic Habits") && titles.includes("Dune"), titles.filter(Boolean).join(", "));
+    const sizes = await k.locator('[data-testid="sort-group"]').evaluateAll((els) => Object.fromEntries(els.map((s) => [s.querySelector("input")?.value ?? "", s.querySelectorAll("li").length])));
+    const extendedText = await k.evaluate(() => document.body.innerText.includes("Fear is the mind-killer. Fear is the little"));
+    check("an extended Kindle highlight makes the inbox page longer in place", sizes.Dune === 2 && extendedText, JSON.stringify(sizes));
+    check("an R Markdown file is named by its front matter title", titles.includes("Design Study") && !titles.includes("Introduction"), titles.filter(Boolean).join(", "));
+  } catch (e) {
+    check("Kindle and R journey finished", false, String(e).split("\n")[0]);
+  } finally {
+    await kctx.close();
   }
 }
 

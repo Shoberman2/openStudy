@@ -29,7 +29,7 @@ export type FileStatus = {
 export const FINAL_STATUSES: FileStatus["status"][] = ["done", "empty", "skipped", "duplicate", "error"];
 export const isFinal = (s: FileStatus) => FINAL_STATUSES.includes(s.status);
 
-export type SaveResult = { added: Page[]; duplicates: number; already: boolean; resumed?: number; recorded?: number };
+export type SaveResult = { added: Page[]; extended?: number; duplicates: number; already: boolean; resumed?: number; recorded?: number };
 
 type Callbacks = {
   onStatus: (s: FileStatus) => void;
@@ -227,7 +227,8 @@ export class Importer {
         }
         case "text": {
           const r = readTextFile(job.file.name, await job.file.text());
-          await this.save(job, r.pages);
+          // An R Markdown or Quarto file's front matter title names it (spec 25).
+          await this.save(job, r.pages, r.sourceTitle);
           break;
         }
         default:
@@ -266,6 +267,8 @@ export class Importer {
         suggestedAuthor: d.suggestedAuthor,
         words: d.words,
         pageNumber: d.pageNumber,
+        kindleLocation: d.kindleLocation,
+        sourceBook: d.sourceBook,
         imageHash: d.imageHash,
         image: d.image ? `img:${id}` : undefined,
         createdAt: d.kind === "photo" ? photoTime : now,
@@ -301,7 +304,8 @@ export class Importer {
     const kept = new Set(r.added.map((p) => p.id));
     void dropImages(pages.filter((p) => !kept.has(p.id)));
     // A retry counts the file's pages as they now stand (some may have been deleted meanwhile).
-    job.saved = job.retry && job.hash && r.recorded !== undefined ? r.recorded : job.saved + r.added.length;
+    // A highlight made longer in place counts as saved: its longer version is in the library now.
+    job.saved = job.retry && job.hash && r.recorded !== undefined ? r.recorded : job.saved + r.added.length + (r.extended ?? 0);
     // Positions an unfinished earlier import saved: already counted on a retry, otherwise not new.
     job.duplicates += r.duplicates + (job.retry ? 0 : (r.resumed ?? 0));
     this.update(job.status, { pages: job.saved, duplicates: job.duplicates });
