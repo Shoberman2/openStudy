@@ -8,6 +8,7 @@ import type { LibEvent } from "@/engine/types";
 const INSTALL_KEY = "openstudy.installId";
 const CURSOR_KEY = "openstudy.eventsCursor";
 const SHARE_KEY = "openstudy.shareUsage";
+const ANON_KEY = "openstudy.eventsAnonThrough";
 
 function read(key: string): string | null {
   try {
@@ -42,38 +43,56 @@ export function setSharingUsage(on: boolean) {
   if (on) write(CURSOR_KEY, new Date().toISOString());
 }
 
+/**
+ * Signing out (spec 29): the events logged until now that are not sent yet go without an account from
+ * here on, so they never count for the next account signed in on this device.
+ */
+export function signedOutAt(events: LibEvent[]) {
+  const last = events[events.length - 1]?.t;
+  if (last) write(ANON_KEY, last);
+}
+
 let inflight: Promise<void> | null = null;
 
 /**
- * Sends the events after the cursor, one send at a time. A call during a send waits for it, then sends
- * what is still after the cursor, so it resolves only once its events went (or could not): signing out
- * waits for it, and nothing logged before then goes under the next account.
+ * Sends the events after the cursor, batch after batch until none is left or one fails, one send at a
+ * time. A call during a send waits for it, then sends what is still after the cursor, so it resolves
+ * only once its events went (or could not): signing out waits for it.
  */
 export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
   if (inflight) return inflight.then(() => sendEvents(events, keepalive));
-  if (!sharingUsage()) return Promise.resolve();
-  const batch = pendingEvents(events, read(CURSOR_KEY));
-  if (!batch.length) return Promise.resolve();
-  const run = send(batch, keepalive).finally(() => {
+  if (!sharingUsage() || !pendingEvents(events, read(CURSOR_KEY)).length) return Promise.resolve();
+  const run = send(events, keepalive).finally(() => {
     inflight = null;
   });
   inflight = run;
   return run;
 }
 
-async function send(batch: LibEvent[], keepalive: boolean): Promise<void> {
+async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
   try {
     const { accessToken, accountsUp } = await import("./auth");
     // Accounts off or down: nothing would store them; keep the cursor so they go once it is back.
     if (!(await accountsUp())) return;
-    const token = await accessToken().catch(() => null);
-    const r = await fetch("/api/events", {
-      method: "POST",
-      keepalive,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
-    });
-    if (r.ok) write(CURSOR_KEY, batch[batch.length - 1].t);
+    let cursor = read(CURSOR_KEY);
+    for (;;) {
+      let batch = pendingEvents(events, cursor);
+      if (!batch.length) return;
+      // Events from before a sign-out go on their own and without a token.
+      const anonThrough = read(ANON_KEY);
+      const before = anonThrough ? batch.filter((e) => e.t <= anonThrough) : [];
+      if (before.length) batch = before;
+      const token = before.length ? null : await accessToken().catch(() => null);
+      const r = await fetch("/api/events", {
+        method: "POST",
+        keepalive,
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
+      });
+      if (!r.ok) return;
+      cursor = batch[batch.length - 1].t;
+      write(CURSOR_KEY, cursor);
+    }
   } catch {
     /* offline: the cursor stays, so these go next time */
   }

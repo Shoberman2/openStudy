@@ -197,7 +197,10 @@ export function AccountBackup() {
       const r = await saveCopy(store, () => readStored(since), readState(userId).last ?? null, c);
       if (r.kind === "saved") {
         cached.current = { userId, version: r.save.version, copy: r.copy };
-        writeState(userId, { last: r.save, savedAt: new Date().toISOString(), status: "saved" });
+        // Another tab may have recorded a newer save while this answer was on its way: keep the newest.
+        const prev = readState(userId).last;
+        const newest = !prev || r.save.version > prev.version;
+        writeState(userId, { ...(newest ? { last: r.save } : {}), savedAt: new Date().toISOString(), status: "saved" });
         if (alive && !readState(userId).logged) {
           writeState(userId, { logged: true });
           update((l) => logEvent(l, "library_saved", { kind: "first" }));

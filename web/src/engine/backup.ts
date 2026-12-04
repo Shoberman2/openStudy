@@ -130,9 +130,12 @@ export async function saveCopy(
       }
     }
     const lib = await read();
+    const mine = mineOf(lib);
+    // An edit undone while the copy was read leaves what this device last saved: nothing to send.
+    if (last && mine === last.mine) return { kind: "same" };
     const copy = accountCopy(lib, base);
     if (new TextEncoder().encode(JSON.stringify(copy)).length > ACCOUNT_COPY_LIMIT) return { kind: "too_large" };
-    if (await store.write(copy, at)) return { kind: "saved", save: { version: (at ?? 0) + 1, mine: mineOf(lib) }, copy };
+    if (await store.write(copy, at)) return { kind: "saved", save: { version: (at ?? 0) + 1, mine }, copy };
   }
   return { kind: "busy" };
 }

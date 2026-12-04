@@ -201,6 +201,20 @@ describe("saveCopy (spec 29)", () => {
     expect(m.row.library.pages[0].text).toBe("edited on the laptop");
   });
 
+  it("sends nothing when an edit was undone while the copy was read", async () => {
+    const { m, store } = memoryStore();
+    const saved = lib({ pages: [page("a", "old words")] });
+    const first = await saveCopy(store, saved, null);
+    if (first.kind !== "saved") throw new Error(first.kind);
+    m.row = { library: lib({ pages: [page("a", "edited on the laptop")] }), version: 2 };
+    // An edit here starts the save; it is undone before the library is read for the copy.
+    let reads = 0;
+    const library = async () => (++reads === 1 ? lib({ pages: [page("a", "a passing edit")] }) : saved);
+    expect(await saveCopy(store, library, first.save, { version: 1, copy: first.copy })).toEqual({ kind: "same" });
+    expect(m.writes).toBe(1);
+    expect(m.row.library.pages[0].text).toBe("edited on the laptop");
+  });
+
   it("gives up after three saves that each lost to another device", async () => {
     const { m, store } = memoryStore({ library: emptyLibrary(), version: 1 });
     m.beforeWrite = () => {

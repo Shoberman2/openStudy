@@ -227,6 +227,8 @@ export class LibrarySync {
         return null;
       });
       const stored: Library = view!;
+      // Reset in this tab, or one it heard of, while the read was under way: stop too.
+      if (gen !== this.generation || since !== this.epoch) throw new Error(CHANGE_STOPPED);
       if (epochOf(stored) !== since) {
         // Another tab Reset: this tab takes it in, and the caller stops.
         void this.refresh();
