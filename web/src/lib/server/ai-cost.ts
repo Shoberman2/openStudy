@@ -25,13 +25,31 @@ export function costCents(u: TokenUsage | null | undefined): number {
   return ((input * INPUT_PER_M + (u.output_tokens ?? 0) * OUTPUT_PER_M) / 1_000_000) * 100;
 }
 
-/** Adds up the calls one action makes (a large build makes several). */
-export type Meter = { add(u: TokenUsage | null | undefined): void; cents(): number };
+/** Tokens counted for one image: about twice the most Claude uses for the largest image it reads (about 4,800). */
+export const IMAGE_TOKENS = 10_000;
+
+/**
+ * The most one model call can cost, in cents, held while it runs (spec 30): all of `maxTokens` as output,
+ * and its input at one token per 2 bytes of UTF-8 (more tokens than real text has), plus any images.
+ */
+export function worstCents(input: string, maxTokens: number, images = 0): number {
+  const tokens = Math.ceil(new TextEncoder().encode(input).length / 2) + images * IMAGE_TOKENS;
+  return ((tokens * INPUT_PER_M + maxTokens * OUTPUT_PER_M) / 1_000_000) * 100;
+}
+
+/**
+ * Adds up the calls one action makes (a large build makes several). `lost()` marks a call that failed
+ * without reporting its tokens, so its cost is unknown.
+ */
+export type Meter = { add(u: TokenUsage | null | undefined): void; lost(): void; cents(): number; complete(): boolean };
 export function meter(): Meter {
   let total = 0;
+  let lost = false;
   return {
     add: (u) => void (total += costCents(u)),
+    lost: () => void (lost = true),
     cents: () => Math.round(total * 10_000) / 10_000,
+    complete: () => !lost,
   };
 }
 

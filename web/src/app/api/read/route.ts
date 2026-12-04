@@ -1,5 +1,6 @@
 import { aiClient, aiEnabled, aiFailed, modelParams, noAi, RefusalError } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
+import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ const schema = {
 const SYSTEM = `You transcribe study material from images: book pages, slides, handwritten notes, whiteboards.
 Copy the words exactly as written, fixing only obvious OCR-style breaks. Keep list structure as separate lines.
 Leave out phone status bars, page numbers and UI chrome. Never use em dashes.`;
+const ASK = "Transcribe this image.";
 
 
 export async function POST(req: Request) {
@@ -34,7 +36,7 @@ export async function POST(req: Request) {
   }
   const mediaType = (MEDIA.includes(body.mediaType as Media) ? body.mediaType : "image/jpeg") as Media;
   if (!body.image || body.image.length > 8_000_000) return Response.json({ error: "bad_request" }, { status: 400 });
-  const ai = await beginAi(req);
+  const ai = await beginAi(req, worstCents(SYSTEM + ASK, 16000, 1));
   if (ai instanceof Response) return ai;
   try {
     const msg = await aiClient()
@@ -48,12 +50,16 @@ export async function POST(req: Request) {
             role: "user",
             content: [
               { type: "image", source: { type: "base64", media_type: mediaType, data: body.image } },
-              { type: "text", text: "Transcribe this image." },
+              { type: "text", text: ASK },
             ],
           },
         ],
       })
-      .finalMessage();
+      .finalMessage()
+      .catch((e: unknown) => {
+        ai.meter.lost();
+        throw e;
+      });
     ai.meter.add(msg.usage);
     if (msg.stop_reason === "refusal") throw new RefusalError("refused");
     const out = JSON.parse(msg.content.map((b) => (b.type === "text" ? b.text : "")).join("")) as ReadOut;

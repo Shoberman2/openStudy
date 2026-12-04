@@ -36,6 +36,9 @@ export function aiClient(): Anthropic {
 
 export class RefusalError extends Error {}
 
+/** The output limit of a call that sets none. */
+export const DEFAULT_MAX_TOKENS = 32000;
+
 /**
  * One structured-output call. Effort low, server-side fallbacks on refusal.
  * Returns the parsed JSON object matching `schema`.
@@ -43,12 +46,15 @@ export class RefusalError extends Error {}
 export async function structuredCall<T>(opts: { system: string; user: string; schema: Record<string, unknown>; maxTokens?: number; meter?: Meter }): Promise<T> {
   const stream = aiClient().beta.messages.stream({
     ...modelParams(),
-    max_tokens: opts.maxTokens ?? 32000,
+    max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
     output_config: { effort: "low", format: { type: "json_schema", schema: opts.schema } },
     system: opts.system,
     messages: [{ role: "user", content: opts.user }],
   });
-  const msg = await stream.finalMessage();
+  const msg = await stream.finalMessage().catch((e: unknown) => {
+    opts.meter?.lost();
+    throw e;
+  });
   opts.meter?.add(msg.usage);
   if (msg.stop_reason === "refusal") throw new RefusalError("refused");
   const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");

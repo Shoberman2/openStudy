@@ -1,7 +1,8 @@
 import { isVerbatim } from "@/engine/ask";
 import { normalizeAnswer } from "@/engine/text";
-import { aiEnabled, aiFailed, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, DEFAULT_MAX_TOKENS, noAi, structuredCall } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
+import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -89,21 +90,13 @@ export async function POST(req: Request) {
   const pages = (body.pages ?? []).map((p) => ({ id: String(p.id), text: String(p.text ?? "") }));
   if (!pages.length) return Response.json({ lessons: [], quotes: [] });
   const project = { title: String(body.project?.title ?? "Untitled"), author: body.project?.author };
-  const ai = await beginAi(req);
+  const sys = system(!!body.wantQuotes, body.profile?.goals ?? [], body.project?.type);
+  const users: string[] = [];
+  for (let i = 0; i < pages.length; i += CHUNK) users.push(JSON.stringify({ project, pages: pages.slice(i, i + CHUNK) }));
+  const ai = await beginAi(req, users.reduce((sum, user) => sum + worstCents(sys + user, DEFAULT_MAX_TOKENS), 0));
   if (ai instanceof Response) return ai;
   try {
-    const chunks: (typeof pages)[] = [];
-    for (let i = 0; i < pages.length; i += CHUNK) chunks.push(pages.slice(i, i + CHUNK));
-    const results = await Promise.all(
-      chunks.map((chunk) =>
-        structuredCall<BuildOut>({
-          meter: ai.meter,
-          system: system(!!body.wantQuotes, body.profile?.goals ?? [], body.project?.type),
-          user: JSON.stringify({ project, pages: chunk }),
-          schema,
-        }),
-      ),
-    );
+    const results = await Promise.all(users.map((user) => structuredCall<BuildOut>({ meter: ai.meter, system: sys, user, schema })));
     // Merge lessons by title across chunks.
     const byTitle = new Map<string, LessonOut>();
     for (const r of results)
