@@ -79,7 +79,7 @@ describe("bringIn (spec 29)", () => {
 describe("accountCopy (spec 29)", () => {
   it("is the backup form when the account has no copy yet", () => {
     const here = lib({ pages: [page("a", "x", { image: "img-1" })] });
-    expect(accountCopy(here, null)).toEqual(exportLibrary(here));
+    expect(accountCopy(here, null)).toEqual({ ...exportLibrary(here), events: [] });
     expect(accountCopy(here, null).pages[0].image).toBeUndefined();
   });
 
@@ -91,7 +91,13 @@ describe("accountCopy (spec 29)", () => {
       ["a", "new words"],
       ["b", "from my laptop"],
     ]);
-    expect(out.events.map((e) => e.name)).toEqual(["sign_in", "app_open"]);
+  });
+
+  it("never holds the usage history, this device's or the copy's", () => {
+    const here = logEvent(lib({ pages: [page("a")] }), "app_open");
+    const copy = logEvent(lib({ pages: [page("b")] }), "sign_in");
+    expect(accountCopy(here, null).events).toEqual([]);
+    expect(accountCopy(here, copy).events).toEqual([]);
   });
 
   it("keeps a page this device deleted (deleting from the account's copy is not in this step)", () => {
@@ -144,6 +150,23 @@ describe("saveCopy (spec 29)", () => {
     expect(r.kind).toBe("saved");
     expect(m.writes).toBe(2);
     expect(m.row?.library.pages.map((p) => p.id).sort()).toEqual(["a", "laptop", "phone"]);
+  });
+
+  it("a save that lost to another tab's newer edit sends the library as it is now, not as it was", async () => {
+    const { m, store } = memoryStore({ library: lib({ pages: [page("a", "first words")] }), version: 1 });
+    // This tab began with the old words; another tab edits the page and saves before this tab writes.
+    let now = lib({ pages: [page("a", "first words")] });
+    let once = true;
+    m.beforeWrite = () => {
+      if (!once) return;
+      once = false;
+      now = lib({ pages: [page("a", "edited in another tab")] });
+      m.row = { library: now, version: 2 };
+    };
+    const r = await saveCopy(store, async () => now, null);
+    expect(r.kind).toBe("saved");
+    expect(m.row?.library.pages[0].text).toBe("edited in another tab");
+    expect(m.row?.version).toBe(3);
   });
 
   it("gives up after three saves that each lost to another device", async () => {

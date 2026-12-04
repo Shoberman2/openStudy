@@ -196,7 +196,9 @@ export function AccountBackup() {
       }
       if (!alive) return;
       const c = cached.current?.userId === userId ? cached.current : null;
-      const r = await saveCopy(store, latest.current, readState(userId).last ?? null, c);
+      // The library as stored, with every tab's changes, read again on each try (spec 29).
+      const current = () => commitChange((stored) => stored, resetEpoch()).catch(() => latest.current);
+      const r = await saveCopy(store, current, readState(userId).last ?? null, c);
       if (r.kind === "saved") {
         cached.current = { userId, version: r.save.version, copy: r.copy };
         writeState(userId, { last: r.save, savedAt: new Date().toISOString(), status: "saved" });

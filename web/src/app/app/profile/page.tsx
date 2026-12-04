@@ -10,6 +10,7 @@ import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscription
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { bringInFromAccount, useBackupStatus } from "@/lib/cloud-backup";
+import { sendEvents } from "@/lib/events";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -48,6 +49,8 @@ export default function ProfilePage() {
     else setMsg("We could not open billing right now. Try again in a moment.");
   };
   const doSignOut = async () => {
+    // Usage events not sent yet go first, with the account that made them (at most 3 seconds).
+    await Promise.race([sendEvents(lib.events), new Promise((r) => setTimeout(r, 3000))]);
     await signOut();
     setMsg("");
     reload();

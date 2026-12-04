@@ -52,15 +52,12 @@ export function bringInto(stored: Library, copy: Library, kind: "first" | "again
 /**
  * The copy to save to the account: this library's backup form, plus what only the account's copy has
  * (another device's sets and pages), so a save never drops them. This device's version wins where both
- * have the same record.
+ * have the same record. The usage history is never in it: usage data leaves the device only as Settings
+ * allows (spec 12.3).
  */
 export function accountCopy(lib: Library, copy: Library | null): Library {
-  const mine = exportLibrary(lib);
-  if (!copy) return mine;
-  // The copy's events stay in the copy too: they are its history, not this device's.
-  const merged = bringIn(mine, copy).lib;
-  const seen = new Set(merged.events.map((e) => e.t + e.name));
-  return { ...merged, events: [...merged.events, ...copy.events.filter((e) => !seen.has(e.t + e.name))].sort((a, b) => a.t.localeCompare(b.t)) };
+  const mine = { ...exportLibrary(lib), events: [] };
+  return copy ? bringIn(mine, copy).lib : mine;
 }
 
 /** What a manual "Bring in from your account" says (spec 29). */
@@ -108,13 +105,15 @@ export type SaveResult = { kind: "saved"; save: LastSave; copy: Library } | { ki
  */
 export async function saveCopy(
   store: AccountStore,
-  lib: Library,
+  library: Library | (() => Promise<Library>),
   last: LastSave | null,
   cached: { version: number; copy: Library } | null = null,
   tries = 3,
 ): Promise<SaveResult> {
-  const mine = fingerprint(JSON.stringify(exportLibrary(lib)));
   for (let i = 0; i < tries; i++) {
+    // Read again on every try: a try that lost to another tab's save must not send this tab's older copy.
+    const lib = typeof library === "function" ? await library() : library;
+    const mine = fingerprint(JSON.stringify(accountCopy(lib, null)));
     let at = await store.version();
     if (last && at === last.version && mine === last.mine) return { kind: "same" };
     let base: Library | null = null;
