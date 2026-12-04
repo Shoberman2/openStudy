@@ -55,6 +55,9 @@ final class Store: ObservableObject {
     @Published var writingFor: String?
     @AppStorage("smartServer") var smartServer: String = ""
     @Published var smartOn = false
+    /// The server's AI needs an account and none is signed in (spec 30).
+    @Published var smartSignIn = false
+    private var smartChecks = 0
 
     let fileURL: URL
     let imagesURL: URL
@@ -534,9 +537,15 @@ final class Store: ObservableObject {
 
     var smartClient: SmartOrganizeClient? { SmartOrganizeClient(base: smartServer) }
 
+    /// Asked at launch, when the server address is saved, when the account signs in or out and when the
+    /// app comes back (spec 30). Only the newest check's answer is used.
     func refreshSmartStatus() async {
-        guard let c = smartClient else { smartOn = false; return }
-        smartOn = await c.health()
+        smartChecks += 1
+        let mine = smartChecks
+        let status = await smartClient?.status() ?? .off
+        guard mine == smartChecks else { return }
+        smartOn = status == .on
+        smartSignIn = status == .signIn
     }
 }
 

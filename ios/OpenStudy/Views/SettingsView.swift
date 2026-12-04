@@ -78,7 +78,7 @@ struct SettingsView: View {
                     section("Smart organize") {
                         HStack(spacing: 8) {
                             Circle().fill(store.smartOn ? Palette.green : Palette.lineStrong).frame(width: 10, height: 10)
-                            Text(store.smartOn ? "Smart organize: on" : "Smart organize: off").font(Typo.bodyBold).foregroundStyle(Palette.ink)
+                            Text(store.smartOn ? "Smart organize: on" : store.smartSignIn ? "Smart organize: sign in to use it" : "Smart organize: off").font(Typo.bodyBold).foregroundStyle(Palette.ink)
                             if checking { ProgressView().controlSize(.small) }
                         }
                         Text("Paste the address of your OpenStudy web app to sort and build lessons with Claude. Leave it empty to stay fully offline.")
