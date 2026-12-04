@@ -18,6 +18,14 @@ function gatewayToken(): string | undefined {
   return process.env.AI_GATEWAY_API_KEY || getContext().headers?.["x-vercel-oidc-token"] || process.env.VERCEL_OIDC_TOKEN;
 }
 
+/**
+ * A Vercel deployment, or a call Vercel made (it carries the OIDC context) even where the deployment's
+ * system variables are not exposed. Such a server never runs AI without the account limits (spec 30, 40).
+ */
+export function onVercel(): boolean {
+  return !!process.env.VERCEL_ENV || process.env.VERCEL === "1" || !!getContext().headers?.["x-vercel-oidc-token"];
+}
+
 export function aiEnabled(): boolean {
   return !!process.env.ANTHROPIC_API_KEY || !!gatewayToken();
 }

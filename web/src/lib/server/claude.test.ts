@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 let headers: Record<string, string> | undefined;
 vi.mock("@vercel/oidc", () => ({ getContext: () => ({ headers }) }));
 
-const { aiClient, aiEnabled, modelParams } = await import("./claude");
-const KEYS = ["ANTHROPIC_API_KEY", "OPENSTUDY_AI_GATEWAY", "AI_GATEWAY_API_KEY", "VERCEL", "VERCEL_OIDC_TOKEN"] as const;
+const { aiClient, aiEnabled, modelParams, onVercel } = await import("./claude");
+const KEYS = ["ANTHROPIC_API_KEY", "OPENSTUDY_AI_GATEWAY", "AI_GATEWAY_API_KEY", "VERCEL", "VERCEL_ENV", "VERCEL_OIDC_TOKEN"] as const;
 const saved: Record<string, string | undefined> = {};
 
 describe("model client (spec 40)", () => {
@@ -72,5 +72,16 @@ describe("model client (spec 40)", () => {
     expect(aiEnabled()).toBe(true);
     expect(modelParams()).toMatchObject({ model: "claude-opus-5-5", fallbacks: "default" });
     expect(aiClient().apiKey).toBe("direct-key");
+  });
+
+  it("knows a call Vercel made even without the deployment's system variables", () => {
+    expect(onVercel()).toBe(false);
+    process.env.VERCEL_OIDC_TOKEN = "pulled";
+    expect(onVercel()).toBe(false);
+    headers = { "x-vercel-oidc-token": "oidc-1" };
+    expect(onVercel()).toBe(true);
+    headers = undefined;
+    process.env.VERCEL_ENV = "production";
+    expect(onVercel()).toBe(true);
   });
 });
