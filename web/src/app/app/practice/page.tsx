@@ -11,7 +11,7 @@ import { relativeTime } from "@/engine/util";
 import { applyGrades, finishPractice } from "@/lib/actions";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
-import { streakOf, type Streak } from "@/engine/streak";
+import { streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -21,7 +21,7 @@ function PracticePageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
   const built = useRef(false);
   // The library's reset id when the drill began: after a Reset in any tab, its finish saves nothing (spec 21).
   const began = useRef<string | undefined>(undefined);
@@ -58,16 +58,10 @@ function PracticePageSession() {
     (s: SessionSummary) => {
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
       const xp = drill.finish();
-      let streak = streakOf(lib);
-      update((l) => {
-        if (l.webStudy?.resetId !== began.current) return l;
-        const next = finishPractice(l, s, count, xp);
-        streak = streakOf(next);
-        return next;
-      });
-      setDone({ xp, s, streak });
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, count, xp)));
+      setDone({ xp, s });
     },
-    [update, exercises, drill, lib],
+    [update, exercises, drill],
   );
 
   if (!ready || !exercises) return <Loading />;
@@ -78,7 +72,7 @@ function PracticePageSession() {
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
         xp={done.xp}
-        streak={done.streak}
+        streak={streakOf(lib)}
         onContinue={() => router.push("/app")}
       />
     );

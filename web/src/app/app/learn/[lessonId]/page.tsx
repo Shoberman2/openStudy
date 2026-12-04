@@ -13,7 +13,7 @@ import { applyWrittenConcepts, needsWrittenConcepts, writerInput, writerPages } 
 import { applyGrades, finishLesson } from "@/lib/actions";
 import { writeConcepts } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
-import { streakOf, type Streak } from "@/engine/streak";
+import { streakOf } from "@/engine/streak";
 import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
@@ -25,7 +25,7 @@ function LearnPageSession() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [done, setDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
+  const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
   // Spec 17.2: a class study set without an exam date asks for one after a drill, not in onboarding.
   const [askExam, setAskExam] = useState(false);
   const built = useRef(false);
@@ -72,14 +72,8 @@ function LearnPageSession() {
   const onFinish = useCallback(
     (s: SessionSummary) => {
       const xp = drill.finish();
-      let streak = streakOf(lib);
-      update((l) => {
-        if (l.webStudy?.resetId !== began.current) return l;
-        const next = finishLesson(l, lessonId, s, xp);
-        streak = streakOf(next);
-        return next;
-      });
-      setDone({ xp, s, streak });
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishLesson(l, lessonId, s, xp)));
+      setDone({ xp, s });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);
     },
@@ -104,7 +98,7 @@ function LearnPageSession() {
         seconds={done.s.seconds}
         level={lesson.level}
         xp={done.xp}
-        streak={done.streak}
+        streak={streakOf(lib)}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       >
         {askExam && (

@@ -28,7 +28,7 @@ export function SessionComplete({
   level?: number;
   /** XP from memory earned in this drill (spec 27). */
   xp?: number;
-  /** The streak with this drill counted. */
+  /** The streak as the library has it now, this drill counted (and a change from another tab, as it arrives). */
   streak?: Streak;
   /** One follow-up question shown under the result, such as the exam date after a first drill. */
   children?: ReactNode;

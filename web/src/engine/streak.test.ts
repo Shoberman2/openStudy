@@ -6,7 +6,7 @@ import type { Exercise } from "./exercises";
 import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary, weekStats } from "./library";
 import { untilNextCheck } from "../lib/use-local-day";
 import { profileStats } from "./profile";
-import { recordStreakDay, shiftDay, streakDays, streakOf } from "./streak";
+import { keepLongest, recordStreakDay, shiftDay, streakDays, streakOf } from "./streak";
 import type { Library } from "./types";
 
 // Local noon on a day of October 2026, so time zones never move the date.
@@ -64,6 +64,20 @@ describe("kind streak (spec 27)", () => {
   it("moves across a month end", () => {
     expect(shiftDay("2026-03-01", -1)).toBe("2026-02-28");
     expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01");
+  });
+
+  it("the longest streak counts a day recorded ahead of the local date, so a time zone never lowers it", () => {
+    // Days on the 2nd and 4th (the 3rd repaired) from before the longest was kept, with a stored longest of 1.
+    const base = emptyLibrary();
+    const lib: Library = { ...base, stats: { ...base.stats, xp: 10, dayXP: { [iso(2)]: 5, [iso(4)]: 5 }, longestStreak: 1 } };
+    expect(streakOf(lib, at(4))).toMatchObject({ current: 3, longest: 3 });
+    // Read where it is still the 3rd: the 4th is not today yet, but it was studied.
+    expect(streakOf(lib, at(3))).toMatchObject({ current: 1, longest: 3, studiedToday: false });
+    expect(profileStats(lib, at(3)).longestStreak).toBe(3);
+    expect(keepLongest(lib, at(3)).stats.longestStreak).toBe(3);
+    // The current streak and its repair still go by the local date.
+    expect(streakDays(lib, at(3))).toEqual([iso(2)]);
+    expect(streakOf(lib, at(3)).nextRepair).toBeUndefined();
   });
 
   it("the legacy freeze counter never raises the longest streak", () => {

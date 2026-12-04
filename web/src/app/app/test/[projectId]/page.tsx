@@ -11,7 +11,7 @@ import type { Grade } from "@/engine/types";
 import { applyGrades, finishPractice } from "@/lib/actions";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
-import { recordStreakDay, streakOf, type Streak } from "@/engine/streak";
+import { recordStreakDay, streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { Ring } from "@/components/ui/basics";
@@ -64,7 +64,7 @@ function TestPageSession() {
     [lib.cards, projectId, update],
   );
 
-  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; streak: Streak } | null>(null);
+  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
   // XP from memory in the review of misses (spec 27).
   const missXP = useRef({ xp: 0, seen: new Set<string>() });
   const onMissAttempt = useCallback((a: AttemptInfo) => {
@@ -75,16 +75,10 @@ function TestPageSession() {
   const onReviewDone = useCallback(
     (s: SessionSummary) => {
       const xp = missXP.current.xp;
-      let streak = streakOf(lib);
-      update((l) => {
-        if (l.webStudy?.resetId !== began.current) return l;
-        const next = finishPractice(l, s, review?.length ?? 0, xp);
-        streak = streakOf(next);
-        return next;
-      });
-      setReviewDone({ xp, s, streak });
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, review?.length ?? 0, xp)));
+      setReviewDone({ xp, s });
     },
-    [update, review, lib],
+    [update, review],
   );
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
 
@@ -105,7 +99,7 @@ function TestPageSession() {
         accuracy={reviewDone.s.accuracy}
         seconds={reviewDone.s.seconds}
         xp={reviewDone.xp}
-        streak={reviewDone.streak}
+        streak={streakOf(lib)}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       />
     );
