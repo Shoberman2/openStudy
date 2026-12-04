@@ -81,9 +81,10 @@ struct ProfileView: View {
                             if state.billingOn {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(!state.plusForSale
-                                         ? (state.signedIn ? (state.email.map { "Signed in as \($0)" } ?? "Signed in") : "Everything is free. Sign in to bring in the library you saved on the web.")
+                                         ? (state.signedIn ? (state.email.map { "Signed in as \($0)" } ?? "Signed in") : "Everything is free. Sign in to save your library to your account.")
                                          : (state.signedIn ? ProfileInfo.subscriptionLine(state.entitlement) : "Sign in to start your free trial or use your subscription."))
                                         .font(Typo.bodyBold).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                                    if state.signedIn { SavedToAccountLine(saver: store.accountSaver) }
                                     if let message { Text(message).font(Typo.small).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
                                     subscriptionButtons(state)
                                 }
@@ -127,9 +128,9 @@ struct ProfileView: View {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
         } message: {
             Text(state.entitlement.renewsWithApple
-                 ? "This deletes your account and the library saved to it. Your library stays on this iPhone. Cancel your subscription in Settings > Apple ID > Subscriptions too."
-                 : state.plusForSale ? "This deletes your account and the library saved to it, and cancels a web subscription. Your library stays on this iPhone."
-                 : "This deletes your account and the library saved to it. Your library stays on this iPhone.")
+                 ? "This deletes your account and the copy of your library saved to it. Your library stays on this iPhone. Cancel your subscription in Settings > Apple ID > Subscriptions too."
+                 : state.plusForSale ? "This deletes your account and the copy of your library saved to it, and cancels a web subscription. Your library stays on this iPhone."
+                 : "This deletes your account and the copy of your library saved to it. Your library stays on this iPhone.")
         }
     }
 
@@ -215,5 +216,17 @@ struct ProfileView: View {
         f.locale = Locale(identifier: "en_US")
         f.dateFormat = "MMMM d, yyyy"
         return f.string(from: d)
+    }
+}
+
+/// This iPhone's last save of the library to the account (spec 35), read again every minute.
+struct SavedToAccountLine: View {
+    @ObservedObject var saver: AccountSaver
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            Text(AccountSave.savedLine(saver.status, savedAt: saver.savedAt, now: ctx.date))
+                .font(Typo.body).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

@@ -297,6 +297,75 @@ final class AccountController: ObservableObject {
         return .copy(userId: s.userId, copy)
     }
 
+    // MARK: Saving the library to the account (spec 35)
+
+    /// The account's saved copy as it is stored, for a save: its JSON and version (spec 29), read with the
+    /// account's own token. `versionOnly` reads just the version, so an unchanged copy is not read again.
+    enum StoredCopy { case copy(userId: String, json: [String: Any]?, version: Int), none(userId: String), signedOut, failed }
+
+    func readStoredCopy(versionOnly: Bool) async -> StoredCopy {
+        let era = epoch
+        guard let (s, req) = await backupsRequest(era, query: [URLQueryItem(name: "select", value: versionOnly ? "version" : "library,version")]) else {
+            return era == epoch && Keychain.session != nil ? .failed : .signedOut
+        }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return era == epoch ? .failed : .signedOut }
+        guard era == epoch, isSignedIn(as: s.userId) else { return .signedOut }
+        guard let row = rows.first else { return .none(userId: s.userId) }
+        guard let version = (row["version"] as? NSNumber)?.intValue, version >= 1 else { return .failed }
+        if versionOnly { return .copy(userId: s.userId, json: nil, version: version) }
+        guard let json = row["library"] as? [String: Any] else { return .failed }
+        return .copy(userId: s.userId, json: json, version: version)
+    }
+
+    enum CopyWrite: Equatable { case saved, conflict, signedOut, failed }
+
+    /// Saves `library` (JSON) as the account's next version if its copy is still at `prev` (nil: none yet);
+    /// `conflict` when another device saved first. Only for `userId`, still signed in.
+    func writeStoredCopy(_ library: Data, pages: Int, prev: Int?, userId: String) async -> CopyWrite {
+        let era = epoch
+        guard isSignedIn(as: userId) else { return .signedOut }
+        guard let libraryJSON = try? JSONSerialization.jsonObject(with: library) else { return .failed }
+        let row: [String: Any] = ["library": libraryJSON, "pages": pages, "saved_at": ISO.now(), "version": (prev ?? 0) + 1]
+        let query = prev.map { [URLQueryItem(name: "user_id", value: "eq.\(userId)"), URLQueryItem(name: "version", value: "eq.\($0)"), URLQueryItem(name: "select", value: "version")] } ?? []
+        guard var (s, req) = await backupsRequest(era, query: query) else { return Keychain.session == nil || era != epoch ? .signedOut : .failed }
+        guard s.userId == userId else { return .signedOut }
+        var body = row
+        if prev == nil { body["user_id"] = userId }
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return .failed }
+        req.httpMethod = prev == nil ? "POST" : "PATCH"
+        req.httpBody = data
+        req.timeoutInterval = 60
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(prev == nil ? "return=minimal" : "return=representation", forHTTPHeaderField: "Prefer")
+        guard let (out, resp) = try? await URLSession.shared.data(for: req), let code = (resp as? HTTPURLResponse)?.statusCode else { return .failed }
+        guard era == epoch else { return .signedOut }
+        if prev == nil {
+            // Another device saved the first copy a moment earlier.
+            if code == 409 { return .conflict }
+            return (200..<300).contains(code) ? .saved : .failed
+        }
+        guard code == 200, let rows = try? JSONSerialization.jsonObject(with: out) as? [[String: Any]] else { return .failed }
+        return rows.isEmpty ? .conflict : .saved
+    }
+
+    /// A request to the account's row in `library_backups`, with the account's own token.
+    private func backupsRequest(_ era: Int, query: [URLQueryItem]) async -> (AuthSession, URLRequest)? {
+        if remote == nil, let server { await refreshConfig(server) }
+        guard era == epoch, let r = remote, let base = r.supabaseUrl.flatMap(URL.init(string:)), let key = r.supabaseKey else { return nil }
+        guard let s = await validSession(era) else { return nil }
+        var c = URLComponents(url: base.appendingPathComponent("rest/v1/library_backups"), resolvingAgainstBaseURL: false)
+        let items = query.contains { $0.name == "user_id" } || query.isEmpty ? query : query + [URLQueryItem(name: "user_id", value: "eq.\(s.userId)")]
+        c?.queryItems = items.isEmpty ? nil : items
+        guard let url = c?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        req.setValue(key, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        return (s, req)
+    }
+
     func signOut() async {
         // Signed out here first, so nothing still on its way (a refresh, a reload) can sign this back in.
         let s = Keychain.session

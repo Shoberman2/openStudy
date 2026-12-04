@@ -12,7 +12,7 @@ export default function PrivacyPage() {
       <h2>Stays on your device</h2>
       <ul>
         <li>
-          Your library: projects, pages, lessons, cards, progress and streaks. On iPhone it is stored in the app; on the web, in your browser. If you sign in on the web, a copy is also saved
+          Your library: projects, pages, lessons, cards, progress and streaks. On iPhone it is stored in the app; on the web, in your browser. If you sign in, on the web or on iPhone, a copy is also saved
           to your account (see below).
         </li>
         <li>Your screenshots and photos. Text is read from them on the device.</li>
@@ -31,8 +31,8 @@ export default function PrivacyPage() {
           in. It never includes the text of your notes, titles, file names, images or answers. We use it to see what people study and what to improve.
         </li>
         <li>
-          <strong>Your library, when you sign in on the web:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
-          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Another browser or device can then bring it in. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it.
+          <strong>Your library, when you sign in:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
+          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Another browser, iPhone or device can then bring it in. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it.
         </li>
         <li>
           <strong>Your subscription status:</strong> whether you are subscribed or in a trial and when it renews. App Store purchases are confirmed with Apple; web payments are processed by
@@ -49,7 +49,7 @@ export default function PrivacyPage() {
       <ul>
         <li>We do not sell your data or use it for advertising.</li>
         <li>We do not track you across other apps or websites.</li>
-        <li>We do not upload your library unless you sign in on the web, and then only to save it to your account. Export and import files are yours to move.</li>
+        <li>We do not upload your library unless you sign in, and then only to save it to your account. Export and import files are yours to move.</li>
       </ul>
 
       <h2>Services we use</h2>

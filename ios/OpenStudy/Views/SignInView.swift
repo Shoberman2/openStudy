@@ -28,8 +28,8 @@ struct SignInView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(mode == .create ? "Create your account" : "Sign in").font(Typo.title).foregroundStyle(Palette.ink)
                     Text(AccountController.shared.state.plusForSale
-                         ? "Your account holds your subscription. Your notes and lessons stay on this iPhone."
-                         : "Everything is free. Your notes and lessons stay on this iPhone.")
+                         ? "Your account holds your subscription, and your library is saved to it."
+                         : "Everything is free. Your library is saved to your account and stays on this iPhone.")
                         .font(Typo.body).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     field("Email") {
                         TextField("you@example.com", text: $email)

@@ -49,7 +49,7 @@ public struct Profile: Codable, Equatable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case onboarded, bringing, goals, practice, dailyGoalXP, reminder, name }
+    enum CodingKeys: String, CodingKey, CaseIterable { case onboarded, bringing, goals, practice, dailyGoalXP, reminder, name }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
@@ -77,7 +77,7 @@ public struct Stats: Codable, Equatable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case xp, streak, longestStreak, lastActiveDay, freezes, dayXP }
+    enum CodingKeys: String, CodingKey, CaseIterable { case xp, streak, longestStreak, lastActiveDay, freezes, dayXP }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         xp = try c.decodeIfPresent(Int.self, forKey: .xp) ?? 0
@@ -119,7 +119,7 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         self.focusLessons = focusLessons; self.focusAsked = focusAsked
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, author, color, createdAt, focus, quotesAsked, sample, type, goalDate, minutesPerDay, category, focusLessons, focusAsked }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, title, author, color, createdAt, focus, quotesAsked, sample, type, goalDate, minutesPerDay, category, focusLessons, focusAsked }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -169,7 +169,7 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
         self.words = words; self.imageHash = imageHash; self.pageNumber = pageNumber
     }
 
-    enum CodingKeys: String, CodingKey { case id, projectId, kind, text, header, suggestedTitle, suggestedAuthor, image, assetId, createdAt, sourceName, sourceIndex, heading, verbatim, folder, noteId, words, imageHash, pageNumber }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, kind, text, header, suggestedTitle, suggestedAuthor, image, assetId, createdAt, sourceName, sourceIndex, heading, verbatim, folder, noteId, words, imageHash, pageNumber }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -223,6 +223,7 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
 public struct WordEntry: Codable, Equatable, Hashable {
     public var term: String
     public var definition: String?
+    enum CodingKeys: String, CodingKey, CaseIterable { case term, definition }
     public init(term: String, definition: String? = nil) { self.term = term; self.definition = definition }
 }
 
@@ -237,6 +238,8 @@ public struct Lesson: Codable, Identifiable, Equatable, Hashable {
     public var sessions: Int
     /// v7: a writer already had its one try at concept questions for this lesson (spec 13.6).
     public var conceptsWritten: Bool?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, title, summary, kind, order, level, sessions, conceptsWritten }
 
     public var isQuotes: Bool { kind == "quotes" }
 
@@ -253,6 +256,8 @@ public struct Srs: Codable, Equatable, Hashable {
     public var due: String
     public var reps: Int
     public var lapses: Int
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case state, ease, interval, due, reps, lapses }
 
     public static func fresh(now: Date = Date()) -> Srs {
         Srs(state: "new", ease: 2.5, interval: 0, due: ISO.string(now), reps: 0, lapses: 0)
@@ -295,7 +300,7 @@ public struct Card: Codable, Identifiable, Equatable, Hashable {
         self.concept = concept
     }
 
-    enum CodingKeys: String, CodingKey { case id, lessonId, projectId, pageId, kind, statement, cloze, question, answer, distractors, falseStatement, attribution, term, definition, concept, srs }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, lessonId, projectId, pageId, kind, statement, cloze, question, answer, distractors, falseStatement, attribution, term, definition, concept, srs }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -341,7 +346,7 @@ public struct Library: Codable, Equatable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case version, profile, stats, projects, pages, lessons, cards, events }
+    enum CodingKeys: String, CodingKey, CaseIterable { case version, profile, stats, projects, pages, lessons, cards, events }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
@@ -395,6 +400,15 @@ public struct Library: Codable, Equatable {
         mergeList(&pages, other.pages)
         mergeList(&lessons, other.lessons)
         mergeList(&cards, other.cards)
+        mergeProfileAndStats(other)
+        let seen = Set(events.map { $0.t + $0.name })
+        events.append(contentsOf: other.events.filter { !seen.contains($0.t + $0.name) })
+        events.sort { $0.t < $1.t }
+    }
+
+    /// The profile and stats part of a merge: the profile when this side has not set one up, and the better
+    /// stats values (XP, the days studied and the longest streak, spec 27). Records and events are untouched.
+    public mutating func mergeProfileAndStats(_ other: Library) {
         if other.profile.onboarded && !profile.onboarded { profile = other.profile }
         // The longest streak each side's own days make, before they combine: a day from the other side
         // can move a free repair and shorten a run, but never the longest (spec 27).
@@ -410,9 +424,6 @@ public struct Library: Codable, Equatable {
         // The longest streak is kept: the longest either side made, or the merged days make (spec 27).
         stats.longestStreak = max(stats.longestStreak, longestBefore)
         StreakEngine.keepLongest(&self)
-        let seen = Set(events.map { $0.t + $0.name })
-        events.append(contentsOf: other.events.filter { !seen.contains($0.t + $0.name) })
-        events.sort { $0.t < $1.t }
     }
 
     public func nextColor() -> ProjectColor {

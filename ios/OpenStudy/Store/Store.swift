@@ -48,7 +48,9 @@ struct SessionSummary: Equatable {
 @MainActor
 final class Store: ObservableObject {
     static let pendingExamKey = "pendingExamDate"
-    @Published var library: Library { didSet { scheduleSave() } }
+    @Published var library: Library { didSet { scheduleSave(); accountSaver.libraryChanged() } }
+    /// Saves the library to the signed-in account (spec 35).
+    let accountSaver = AccountSaver()
     @Published var path: [Route] = []
     @Published var session: SessionLaunch?
     @Published var showImport = false
@@ -66,6 +68,8 @@ final class Store: ObservableObject {
     let imagesURL: URL
     private var saveTask: Task<Void, Never>?
     private let persist: Bool
+    /// The library is kept on disk (a demo library in a debug build is kept only in memory).
+    var persists: Bool { persist }
 
     lazy var sample: Library = {
         guard let url = Bundle.main.url(forResource: "sample-library", withExtension: "json"),
@@ -561,28 +565,60 @@ final class Store: ObservableObject {
     // MARK: The library from the web (spec 31)
 
     /// Bumped by Reset: a bring-in that began before it writes nothing, so the cleared library stays cleared.
-    private var resets = 0
+    private(set) var resets = 0
     private static func broughtInKey(_ userId: String) -> String { "accountBroughtIn.\(userId)" }
 
     /// The first time an account signs in on this iPhone, what it saved from the web comes in once.
     func bringInOnFirstSignIn(userId: String) async {
+        accountSaver.store = self
+        accountSaver.show(userId)
         // Until the account has a copy (one saved on the web later still comes in), this asks at each launch.
-        guard !UserDefaults.standard.bool(forKey: Self.broughtInKey(userId)) else { return }
-        // Said only when something came in. Not reached (offline): it tries again at the next launch.
-        if let line = await bringInFromAccount(first: true), line.hasPrefix("Brought in") { toast = line }
+        guard !UserDefaults.standard.bool(forKey: Self.broughtInKey(userId)) else { accountSaver.accountReady(userId); return }
+        guard !bringingIn.contains(userId) else { return }
+        bringingIn.insert(userId)
+        defer { bringingIn.remove(userId) }
+        // The account's copy is this iPhone's own last save (or one it sent and got no answer for): nothing
+        // in it to bring in, and bringing it in would undo a Reset or a deletion made since (spec 35). A copy
+        // saved elsewhere since still comes in. Brought in only on a clear answer: no answer, or a sign-out
+        // or sign-in meanwhile, and it is checked again when the app comes back.
+        let before = resets
+        let saved = AccountSaver.state(userId)
+        let mine = (saved.version.map { [$0] } ?? []) + (saved.unanswered ?? [])
+        if !mine.isEmpty {
+            switch await AccountController.shared.readStoredCopy(versionOnly: true) {
+            case .copy(let id, _, let version) where id == userId:
+                if mine.contains(version) {
+                    if AccountController.shared.isSignedIn(as: userId) { accountSaver.accountReady(userId) }
+                    return
+                }
+            case .none(let id) where id == userId:
+                break
+            default:
+                return
+            }
+        }
+        // A Reset, or another sign-in, during that check: nothing comes in now.
+        guard resets == before, AccountController.shared.isSignedIn(as: userId) else { return }
+        // Said only when something came in. Not reached (offline): it tries again when the app comes back.
+        let line = await bringInFromAccount(first: true, for: userId)
+        if let line, line.hasPrefix("Brought in") { toast = line }
     }
+
+    /// Accounts whose first bring-in is being read now.
+    private var bringingIn: Set<String> = []
 
     /// Brings in what the account saved from the web (spec 29): only what this iPhone doesn't have,
     /// never replacing its own. Returns what to say, or nil when nothing should be said (signed out
     /// meanwhile, or Reset meanwhile).
-    func bringInFromAccount(first: Bool) async -> String? {
+    func bringInFromAccount(first: Bool, for expected: String? = nil) async -> String? {
         let before = resets
         let read = await AccountController.shared.readAccountCopy()
         guard before == resets else { return nil }
         switch read {
         case .copy(let userId, let copy):
-            // Signed out meanwhile (here, or by the server): nothing comes in.
-            guard AccountController.shared.isSignedIn(as: userId) else { return nil }
+            // Signed out meanwhile (here, or by the server), or in as another account than the one asked for:
+            // nothing comes in.
+            guard AccountController.shared.isSignedIn(as: userId), expected == nil || expected == userId else { return nil }
             var lib = library
             let added = lib.bringIn(copy)
             lib.log("library_brought_in", ["kind": .string(first ? "first" : "again"), "pages": .number(Double(added.pages)),
@@ -593,8 +629,13 @@ final class Store: ObservableObject {
             // only when the copy held something: one saved empty on the web is read again until it has pages.
             let held = !copy.projects.isEmpty || !copy.pages.isEmpty
             if held, saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
+            // Checked (whatever the account had, at sign-in or from Profile): from now on this iPhone saves
+            // its library to the account (spec 35).
+            accountSaver.accountReady(userId)
             return added.line
-        case .none:
+        case .none(let userId):
+            guard expected == nil || expected == userId else { return nil }
+            if AccountController.shared.isSignedIn(as: userId) { accountSaver.accountReady(userId) }
             return BroughtIn().line
         case .signedOut:
             return nil
