@@ -60,18 +60,20 @@ struct SmartOrganizeClient {
     enum Status: Equatable { case on, signIn, off }
 
     /// Whether AI works here now: off when the server has no model (or can't be reached), sign in when it
-    /// needs an account and none is signed in. Records whether the server needs an account.
-    func status() async -> Status {
+    /// needs an account and none is signed in. With it, whether the server needs an account (nil when it
+    /// did not answer), which the caller records once it knows this is the newest check. A server older
+    /// than accounts (no `account` field) needs none.
+    func status() async -> (status: Status, needsAccount: Bool?) {
         struct H: Decodable { var ai: Bool; var account: Bool? }
         guard let r = try? request("api/health", timeout: 8),
               let (data, resp) = try? await SameOriginRedirects.session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let h = try? JSONDecoder().decode(H.self, from: data) else { return .off }
-        AIGate.shared.setNeedsAccount(base, h.account ?? false)
-        guard h.ai else { return .off }
+              let h = try? JSONDecoder().decode(H.self, from: data) else { return (.off, nil) }
+        let needs = h.account ?? false
+        guard h.ai else { return (.off, needs) }
         let token = isAccountServer ? AIGate.shared.usable(await AccountController.shared.accessToken()) : nil
-        switch AIRules.send(accountServer: isAccountServer, local: AIRules.isLocal(base), serverNeedsAccount: h.account ?? false, token: token) {
-        case .skip: return isAccountServer ? .signIn : .off
-        default: return .on
+        switch AIRules.send(accountServer: isAccountServer, local: AIRules.isLocal(base), serverNeedsAccount: needs, token: token) {
+        case .skip: return (isAccountServer ? .signIn : .off, needs)
+        default: return (.on, needs)
         }
     }
 

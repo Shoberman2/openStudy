@@ -91,11 +91,12 @@ final class Store: ObservableObject {
         guard persist else { return }
         saveTask?.cancel()
         let lib = library
-        let url = fileURL
+        let writer = self.writer
+        let gen = writer.next()
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled else { return }
-            if let data = try? lib.encoded() { try? data.write(to: url, options: .atomic) }
+            guard !Task.isCancelled, let data = try? lib.encoded() else { return }
+            writer.write(data, gen: gen)
         }
     }
 
@@ -104,8 +105,10 @@ final class Store: ObservableObject {
     @discardableResult
     func saveNow() -> Bool {
         guard persist, let data = try? library.encoded() else { return false }
-        do { try data.write(to: fileURL, options: .atomic); return true } catch { return false }
+        return writer.write(data, gen: writer.next())
     }
+
+    private lazy var writer = LibraryWriter(url: fileURL)
 
     // MARK: Images
 
@@ -545,6 +548,7 @@ final class Store: ObservableObject {
 
     /// The first time an account signs in on this iPhone, what it saved from the web comes in once.
     func bringInOnFirstSignIn(userId: String) async {
+        // Until the account has a copy (one saved on the web later still comes in), this asks at each launch.
         guard !UserDefaults.standard.bool(forKey: Self.broughtInKey(userId)) else { return }
         // Said only when something came in. Not reached (offline): it tries again at the next launch.
         if let line = await bringInFromAccount(first: true), line.hasPrefix("Brought in") { toast = line }
@@ -570,8 +574,7 @@ final class Store: ObservableObject {
             // Marked done only once written, so a write the disk refused is tried again at the next launch.
             if saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
             return added.line
-        case .none(let userId):
-            UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId))
+        case .none:
             return BroughtIn().line
         case .signedOut:
             return nil
@@ -589,8 +592,12 @@ final class Store: ObservableObject {
     func refreshSmartStatus() async {
         smartChecks += 1
         let mine = smartChecks
-        let status = await smartClient?.status() ?? .off
+        let client = smartClient
+        let check = await client?.status()
+        // Only the newest check counts, for what the server needs as for what Settings says.
         guard mine == smartChecks else { return }
+        if let client, let needs = check?.needsAccount { AIGate.shared.setNeedsAccount(client.base, needs) }
+        let status = check?.status ?? .off
         smartOn = status == .on
         smartSignIn = status == .signIn
     }
@@ -604,5 +611,28 @@ extension UIImage {
         let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}
+
+/// Writes the library file one write at a time, and never an older snapshot over a newer one: a delayed
+/// autosave that finishes after `saveNow` cannot bring back what was there before.
+final class LibraryWriter: @unchecked Sendable {
+    private let url: URL
+    private let lock = NSLock()
+    private var issued = 0
+    private var written = 0
+
+    init(url: URL) { self.url = url }
+
+    /// The number of a snapshot taken now.
+    func next() -> Int { lock.withLock { issued += 1; return issued } }
+
+    /// Writes snapshot `gen` unless a newer one is already on disk. True when the file holds it or newer.
+    @discardableResult
+    func write(_ data: Data, gen: Int) -> Bool {
+        lock.withLock {
+            guard gen > written else { return true }
+            do { try data.write(to: url, options: .atomic); written = gen; return true } catch { return false }
+        }
     }
 }

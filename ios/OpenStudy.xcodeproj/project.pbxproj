@@ -33,6 +33,7 @@
 		2F6DD1ED83ACD802E48C8874 /* apple-notes.json in Resources */ = {isa = PBXBuildFile; fileRef = 78E3ECE7EF6F76A24ADFDE65 /* apple-notes.json */; };
 		2FEE38DF7926BB14DBA16EDD /* Zip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E915EEC85DAD901FFDB33A4 /* Zip.swift */; };
 		3436CDD6A6D994D4FC1E31AD /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AF4C66AB89A12450E99E2E4 /* Components.swift */; };
+		35264BCCE6C5C206FEE86930 /* LibraryWriterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C2DFE739951FE9B3030792 /* LibraryWriterTests.swift */; };
 		356767E183324E96AB6FD1AC /* AccountCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2108815A91D352FDC6BDBF /* AccountCopyTests.swift */; };
 		38B64308572319D43145E018 /* book_p12_copy.png in Resources */ = {isa = PBXBuildFile; fileRef = 6454DBC7AD4DD1F65FBB701E /* book_p12_copy.png */; };
 		3A010FD820A0BF7A53DBA06B /* whiteboard.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A2A76371425C559F596C3B19 /* whiteboard.jpg */; };
@@ -241,6 +242,7 @@
 		EAEBF7C8B451BD8236E0C288 /* Parsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parsing.swift; sourceTree = "<group>"; };
 		EF58F96AC7C3B5FEA222152D /* DebugLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLaunch.swift; sourceTree = "<group>"; };
 		F18C08816D01FDDC31DA98BD /* ImportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportViews.swift; sourceTree = "<group>"; };
+		F1C2DFE739951FE9B3030792 /* LibraryWriterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryWriterTests.swift; sourceTree = "<group>"; };
 		F1CD1233C6E508631959EC00 /* StoreKitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitTests.swift; sourceTree = "<group>"; };
 		FAB2320EA3D39CFE909FC093 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		FFAAB1B34C4C6127808F4B74 /* AIRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIRules.swift; sourceTree = "<group>"; };
@@ -435,6 +437,7 @@
 			isa = PBXGroup;
 			children = (
 				335F39539E0D8077C0CCCD1D /* ImageImportTests.swift */,
+				F1C2DFE739951FE9B3030792 /* LibraryWriterTests.swift */,
 				DE3CA3418488F304A3D04C76 /* SweepDetectTests.swift */,
 				2839DF476C5D4EBE65C1396A /* Media */,
 			);
@@ -700,6 +703,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				55437C5A2F9BE6595B28A394 /* ImageImportTests.swift in Sources */,
+				35264BCCE6C5C206FEE86930 /* LibraryWriterTests.swift in Sources */,
 				8C1877CD63E442CCAB95FFDC /* SweepDetectTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
