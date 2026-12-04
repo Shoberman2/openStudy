@@ -9,6 +9,8 @@ import UIKit
 ///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
 ///   -autoanswer correct|wrong   answer the first exercise and show the feedback panel
 ///   -seedScreenshots      render Apple Books style pages and run them through Vision OCR + the import pipeline
+///   DEBUG_SIGN_IN_EMAIL, DEBUG_SIGN_IN_PASSWORD (environment): sign in at launch (UI tests; typing in the
+///                         form brings up iOS's Save Password sheet, which a test cannot dismiss)
 enum DebugLaunch {
     static var args: [String] { ProcessInfo.processInfo.arguments }
     static func value(_ flag: String) -> String? {
@@ -67,6 +69,10 @@ enum DebugLaunch {
     }
 
     @MainActor static func apply(store: Store, importer: Importer) {
+        let env = ProcessInfo.processInfo.environment
+        if let email = env["DEBUG_SIGN_IN_EMAIL"], let password = env["DEBUG_SIGN_IN_PASSWORD"] {
+            Task { _ = await AccountController.shared.submit(.signIn, email: email, password: password) }
+        }
         if args.contains("-seedScreenshots") {
             Task { await seedScreenshots(store: store, importer: importer) }
             return
