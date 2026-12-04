@@ -94,25 +94,12 @@ const exact = spaced;
  * before a name, a bracket or "=" ("!is.na(x)", "!="), never at the end of a sentence.
  */
 const SYMBOLS = /[<>=&|+*/%^~$@[\](){}\\`]|![=\p{L}\p{N}(!]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
-/** Strings in code: straight quotes and backticks (an apostrophe inside a word, as in "don't", opens none). */
-const STRINGS = /"(?:[^"\\\n]|\\.)*"|(?<![\p{L}\p{N}])'(?:[^'\\\n]|\\.)*'|`[^`\n]*`/gu;
-/** Punctuation that ends a word or a sentence (". ", "! ", "!”", ", ") and curly quotes: prose, not meaning. */
-const prose = (s: string) =>
-  s
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[.,;:!?]+(?=[)\]"']*(?:\s|$))/g, "");
 /**
- * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); line ends,
- * trailing spaces, curly quotes and the punctuation that ends a word or sentence aside, except inside a
- * string, where every character counts (`paste("Hello! world")` and `paste("Hello. world")` are two pages).
+ * Character for character, spacing inside lines kept (`" "` and `"  "` in code are two strings); only line
+ * ends and trailing spaces aside. Any other edit to such a page, punctuation included, makes a new page:
+ * an extra page can be seen and deleted, a lost edit cannot ("df[1,]" and "df[1]" are two pages).
  */
-const verbatim = (s: string) => {
-  const t = s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
-  const strings: string[] = [];
-  const masked = t.replace(STRINGS, (m) => `\u0001${strings.push(m) - 1}\u0002`);
-  return prose(masked).replace(/\u0001(\d+)\u0002/g, (_, i: string) => strings[Number(i)]);
-};
+const verbatim = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
 /** Pages from an R script, R Markdown or Quarto file are code: "Demand-Supply" and "demand-supply" are two. */
 const CODE_FILE = /\.(?:r|rmd|qmd)$/i;
 /** Code exactly as written, trailing spaces too (they can sit inside a string); only line endings and blank lines at either end aside. */
@@ -135,8 +122,8 @@ const longKey = (p: DupPage) =>
     : symbolic(p.text)
       ? `\u0003${verbatim(p.text)}`
       : normalizeLookup(p.text);
-/** Symbols that carry meaning, once the punctuation of the prose around them is set aside ("station!" has none). */
-const symbolic = (text: string) => SYMBOLS.test(verbatim(text));
+/** Symbols that carry meaning ("station!" has none). */
+const symbolic = (text: string) => SYMBOLS.test(text);
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {

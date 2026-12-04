@@ -334,9 +334,9 @@ export function readRMarkdown(content: string): FileResult {
     if (lines.length) paras.push({ text: lines.join("\n"), heading: false });
   };
   for (const raw of text.split("\n")) {
-    // A fence may be indented, as under a numbered step in a list; "    ```" inside a chunk opened at the
-    // margin is code, not its end.
-    const f = raw.match(/^( *)(`{3,}|~{3,})/);
+    // A fence may be indented, or follow a list marker ("1. ```{r}"), as under a numbered step; "    ```"
+    // inside a chunk opened at the margin is code, not its end.
+    const f = chunk ? raw.match(/^( *)(`{3,}|~{3,})/) : raw.match(/^( *(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}|~{3,})/);
     const fence = f?.[2];
     if (chunk) {
       const close = raw.trim();
@@ -352,7 +352,7 @@ export function readRMarkdown(content: string): FileResult {
       opened = fence;
       indent = f![1].length;
       // "```{r}", "```{r setup, echo=FALSE}" or "```r" is R; anything else is kept as written.
-      isR = /^\{?\s*r(?![\w.])/i.test(raw.trim().slice(fence.length).trim());
+      isR = /^\{?\s*r(?![\w.])/i.test(raw.slice(f![1].length + fence.length).trim());
       continue;
     }
     const line = raw.trim();

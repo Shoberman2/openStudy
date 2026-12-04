@@ -789,12 +789,14 @@ describe("Kindle and R import: review round 16 (spec 25)", () => {
     expect(clippingsToPages(parseKindleClippings(file)).map((p) => p.text)).toEqual(["<When the pressure limit is reached, close the valve>"]);
   });
 
-  it("changing only sentence punctuation in a note with symbols, or with an exclamation mark, adds nothing", () => {
+  it("changing only sentence punctuation in a prose note adds nothing; in a note with code symbols, any edit is kept", () => {
     const md = (text: string) => [{ text, sourceName: "sampling.md", sourceIndex: 0 }];
     const saved = dropDuplicates([], md("Always record the observed temperature and humidity before leaving the station!")).fresh;
     expect(dropDuplicates(saved, md("Always record the observed temperature and humidity before leaving the station.")).fresh).toHaveLength(0);
     const code = dropDuplicates([], md("Keep the rows where x > 0, then count them with nrow(df) before you plot.")).fresh;
-    expect(dropDuplicates(code, md("Keep the rows where x > 0; then count them with nrow(df) before you plot!")).fresh).toHaveLength(0);
+    // Round 18: an edit is never lost; an extra page can be seen and deleted.
+    expect(dropDuplicates(code, md("Keep the rows where x > 0; then count them with nrow(df) before you plot!")).fresh).toHaveLength(1);
+    expect(dropDuplicates(code, md("Keep the rows where x > 0, then count them with nrow(df) before you plot.")).fresh).toHaveLength(0);
     // What the symbols say still counts.
     expect(dropDuplicates(code, md("Keep the rows where x < 0, then count them with nrow(df) before you plot.")).fresh).toHaveLength(1);
   });
@@ -821,5 +823,20 @@ describe("Kindle and R import: review round 17 (spec 25)", () => {
     const pages = readRMarkdown(qmd).pages;
     expect(pages.map((p) => p.heading)).toEqual(["Cleaning"]);
     expect(pages[0].text).toBe("Drop incomplete rows.\n# Keep complete rows\nvalues = [1, 2]\nPlot the rest.");
+  });
+});
+
+describe("Kindle and R import: review round 18 (spec 25)", () => {
+  const md = (text: string) => [{ text, sourceName: "notes.md", sourceIndex: 0 }];
+  it("a row selection and a column selection are two pages", () => {
+    const saved = dropDuplicates([], md("Use df[1,] to inspect the result before writing the summary for class.")).fresh;
+    expect(dropDuplicates(saved, md("Use df[1] to inspect the result before writing the summary for class.")).fresh).toHaveLength(1);
+  });
+
+  it("a fence right after a list marker opens a chunk, and the list goes on after it", () => {
+    const qmd = ["# Steps", "", "1. ```{r}", "   # Prepare the example", "   x <- 1", "   ```", "2. Verify the value printed in the console."].join("\n");
+    const pages = readRMarkdown(qmd).pages;
+    expect(pages.map((p) => p.heading)).toEqual(["Steps"]);
+    expect(pages[0].text).toBe("Prepare the example\nx <- 1\nVerify the value printed in the console.");
   });
 });
