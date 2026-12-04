@@ -27,6 +27,7 @@ struct LessonPath: View {
                     if i < lessons.count - 1 { rail(begun: lesson.level > 0) }
                 }
                 .accessibilityLabel("\(lesson.title), level \(lesson.level) of 5")
+                .accessibilityValue(lesson.id == next?.id ? "Next up" : "")
             }
         }
         .padding(.horizontal, 8)
@@ -59,7 +60,7 @@ struct PathRow: View {
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 if isNext {
-                    Text("Next up").font(Typo.rounded(16, .bold)).foregroundStyle(Palette.blue)
+                    Text("Next up").font(Typo.rounded(16, .bold)).foregroundStyle(Palette.blueText)
                 } else if lesson.level > 0 {
                     Text(lesson.level >= 5 ? "Mastered" : "Level \(lesson.level) of 5")
                         .font(Typo.rounded(16, .bold)).monospacedDigit().foregroundStyle(Palette.muted)
