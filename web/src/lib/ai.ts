@@ -22,8 +22,11 @@ function getHealth() {
   return health;
 }
 
-/** AI needs a signed-in account here (spec 30): the server says so, or this app has accounts. */
-const needsAccount = async () => authConfigured() || (await getHealth()).account;
+/** Served from this computer (a developer's own server), the only place AI may run without an account. */
+const onThisComputer = () => typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+
+/** AI needs a signed-in account here (spec 30): anywhere but this computer, or when the server or this app has accounts. */
+const needsAccount = async () => authConfigured() || !onThisComputer() || (await getHealth()).account;
 
 export function smartOrganizeOn(): Promise<boolean> {
   return getHealth().then((h) => h.ai);
@@ -83,9 +86,10 @@ async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { s
     if (token) headers.authorization = `Bearer ${token}`;
     const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
     if (!r.ok) {
-      const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
-      if (why === "ai_limit") quietFor(nextUtcDay());
-      else if (why === "ai_paused") quietFor(Date.now() + 10 * 60_000);
+      const no = (await r.json().catch(() => null)) as { error?: string; resetAt?: string } | null;
+      // Until the end of the day the server counted on, which may already have passed.
+      if (no?.error === "ai_limit") quietFor(Date.parse(no.resetAt ?? "") || nextUtcDay());
+      else if (no?.error === "ai_paused") quietFor(Date.now() + 10 * 60_000);
       return { sent: true, data: null };
     }
     return { sent: true, data: (await r.json()) as T };

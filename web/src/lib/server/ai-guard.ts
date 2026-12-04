@@ -10,6 +10,10 @@ export type AiAction = { meter: Meter; end: () => Promise<void> };
 
 const refuse = (error: string, status: number) => Response.json({ error }, { status });
 
+// Supabase Auth's codes for a learner token or session it rejected. Anything else (the server's own
+// key failing, throttling, no answer) means the account server cannot say.
+const TOKEN_REJECTED = new Set(["bad_jwt", "no_authorization", "session_expired", "session_not_found", "user_banned", "user_not_found"]);
+
 /** The signed-in user, null without a valid token, or "down" when the account server cannot say. */
 async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
@@ -17,8 +21,7 @@ async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
   try {
     const { data, error } = await adminClient().auth.getUser(m[1]);
     if (!error) return data.user;
-    // 4xx: the token is wrong or expired. Throttled (429), no answer or 5xx: the account server cannot say.
-    return error.status && error.status >= 400 && error.status < 500 && error.status !== 429 ? null : "down";
+    return error.code && TOKEN_REJECTED.has(error.code) ? null : "down";
   } catch {
     return "down";
   }
@@ -55,7 +58,8 @@ export async function beginAi(req: Request, worst: number): Promise<AiAction | R
     p_reserve: reserve,
   });
   if (error) return refuse("ai_paused", 503);
-  if (data === "account") return refuse("ai_limit", 429);
+  // The account's limits reset at the end of the UTC day this action was counted on.
+  if (data === "account") return Response.json({ error: "ai_limit", resetAt: new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString() }, { status: 429 });
   if (data !== "ok") return refuse("ai_paused", 503);
   return {
     meter: m,
