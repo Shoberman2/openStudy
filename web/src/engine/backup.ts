@@ -1,5 +1,5 @@
 // The library's copy in the account (spec 29). Pure.
-import { exportLibrary, mergeLibrary } from "./library";
+import { exportLibrary, logEvent, mergeLibrary } from "./library";
 import type { Library } from "./types";
 
 export type BroughtIn = { projects: number; pages: number; lessons: number; cards: number };
@@ -37,6 +37,16 @@ export function bringIn(lib: Library, other: Library): { lib: Library; added: Br
     lib: mergeLibrary(lib, only),
     added: { projects: only.projects.length, pages: only.pages.length, lessons: only.lessons.length, cards: only.cards.length },
   };
+}
+
+/**
+ * The change that brings the account's copy into the stored library (spec 29), logged as
+ * `library_brought_in`. Run it on the stored library (`commitChange`), never on a tab's own copy, so a
+ * newer edit made in another tab is never replaced.
+ */
+export function bringInto(stored: Library, copy: Library, kind: "first" | "again"): { lib: Library; added: BroughtIn } {
+  const { lib, added } = bringIn(stored, copy);
+  return { lib: logEvent(lib, "library_brought_in", { kind, pages: added.pages, projects: added.projects, lessons: added.lessons, count: added.cards }), added };
 }
 
 /**

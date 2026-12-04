@@ -15,7 +15,7 @@ import { useLocalDay } from "@/lib/use-local-day";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 
 export default function ProfilePage() {
-  const { lib, ready, update } = useLibrary();
+  const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
   const { account, reload } = useAccount();
   // Trial and subscription controls show only on a fresh answer that Plus is for sale (spec 24).
   const forSale = usePlusForSale();
@@ -55,7 +55,7 @@ export default function ProfilePage() {
   const doBringIn = async () => {
     if (!account.userId) return;
     setBringing(true);
-    setMsg(await bringInFromAccount(account.userId, update));
+    setMsg(await bringInFromAccount(account.userId, commitChange, resetEpoch()));
     setBringing(false);
   };
   const doDelete = async () => {

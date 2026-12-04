@@ -4,10 +4,11 @@
 // minute while it keeps changing) and when the tab is hidden; brought in once on each device the account
 // signs in on, and on request from Profile.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { bringIn, broughtInLine, saveCopy, type AccountStore, type BroughtIn, type LastSave } from "@/engine/backup";
+import { bringInto, broughtInLine, saveCopy, type AccountStore, type BroughtIn, type LastSave } from "@/engine/backup";
 import { logEvent, normalizeLibrary } from "@/engine/library";
 import type { Library } from "@/engine/types";
 import { authConfigured, supabase } from "./auth";
+import { CHANGE_STOPPED } from "./library-sync";
 import { useLibrary } from "./store";
 
 const SAVE_AFTER_MS = 20_000;
@@ -27,6 +28,9 @@ type DeviceState = {
 };
 
 const stateKey = (userId: string) => `openstudy.backup.${userId}`;
+/** The account signed in now, as the auth listener last heard (undefined until it has). */
+let signedInAs: string | null | undefined;
+const ACCOUNT_CHANGED = "account_changed";
 const CHANGED = "openstudy-backup";
 
 function readState(userId: string): DeviceState {
@@ -82,22 +86,34 @@ function accountStore(userId: string): AccountStore {
   };
 }
 
-const broughtInEvent = (lib: Library, added: BroughtIn, kind: "first" | "again"): Library =>
-  logEvent(lib, "library_brought_in", { kind, pages: added.pages, projects: added.projects, lessons: added.lessons, count: added.cards });
+type CommitChange = (fn: (stored: Library) => Library, since: string | undefined) => Promise<Library>;
+
+/**
+ * Brings the account's copy into the stored library in one storage transaction (spec 29): only while
+ * the same account is still signed in (ACCOUNT_CHANGED), and only if nothing was Reset since `since`,
+ * the reset id read before the copy was (CHANGE_STOPPED). Resolves once it is written.
+ */
+async function bringInStored(userId: string, copy: Library, kind: "first" | "again", commitChange: CommitChange, since: string | undefined): Promise<BroughtIn> {
+  let added: BroughtIn = { projects: 0, pages: 0, lessons: 0, cards: 0 };
+  await commitChange((stored) => {
+    if (signedInAs !== userId) throw new Error(ACCOUNT_CHANGED);
+    const b = bringInto(stored, copy, kind);
+    added = b.added;
+    return b.lib;
+  }, since);
+  return added;
+}
 
 /** Profile's "Bring in from your account": adds what the account's copy has that this device does not. */
-export async function bringInFromAccount(userId: string, update: (fn: (lib: Library) => Library) => void): Promise<string> {
+export async function bringInFromAccount(userId: string, commitChange: CommitChange, since: string | undefined): Promise<string> {
   try {
     const read = await accountStore(userId).read();
     if (!read) return "Nothing is saved to your account yet.";
-    let added: BroughtIn = { projects: 0, pages: 0, lessons: 0, cards: 0 };
-    update((l) => {
-      const b = bringIn(l, read.library);
-      added = b.added;
-      return broughtInEvent(b.lib, b.added, "again");
-    });
-    return broughtInLine(added);
-  } catch {
+    return broughtInLine(await bringInStored(userId, read.library, "again", commitChange, since));
+  } catch (e) {
+    const why = e instanceof Error ? e.message : "";
+    if (why === CHANGE_STOPPED) return "Your library was reset, so nothing was brought in.";
+    if (why === ACCOUNT_CHANGED) return "You signed in to another account, so nothing was brought in.";
     return "We could not reach your account. Try again in a moment.";
   }
 }
@@ -108,19 +124,28 @@ function useUserId(): string | null {
   useEffect(() => {
     if (!authConfigured()) return;
     let alive = true;
+    let heard = false;
     let unsubscribe = () => {};
     void supabase().then(async (sb) => {
       if (!sb || !alive) return;
       const sub = sb.auth.onAuthStateChange((_event, session) => {
-        if (alive) setUserId(session?.user.id ?? null);
+        if (!alive) return;
+        heard = true;
+        signedInAs = session?.user.id ?? null;
+        setUserId(signedInAs);
       });
       unsubscribe = () => sub.data.subscription.unsubscribe();
       const { data } = await sb.auth.getSession();
-      if (alive) setUserId(data.session?.user.id ?? null);
-      else unsubscribe();
+      if (!alive) return unsubscribe();
+      // An auth event heard while the session was read is newer than it.
+      if (heard) return;
+      signedInAs = data.session?.user.id ?? null;
+      setUserId(signedInAs);
     });
     return () => {
       alive = false;
+      // Unknown again: a bring-in still on its way writes nothing.
+      signedInAs = undefined;
       unsubscribe();
     };
   }, []);
@@ -129,7 +154,7 @@ function useUserId(): string | null {
 
 /** Saves the library to the account while signed in (spec 29). Mounted once in the app layout. */
 export function AccountBackup() {
-  const { lib, ready, update } = useLibrary();
+  const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
   const userId = useUserId();
   const latest = useRef(lib);
   // The copy this tab saved or read last: a save reads the account's copy again only when another
@@ -152,18 +177,24 @@ export function AccountBackup() {
     const once = async () => {
       // The first sign-in on this device brings in what the account's copy has.
       if (!readState(userId).linked) {
+        const since = resetEpoch();
         const read = await store.read();
         if (read) cached.current = { userId, version: read.version, copy: read.library };
         if (!alive) return;
         if (!readState(userId).linked) {
+          if (read) {
+            try {
+              await bringInStored(userId, read.library, "first", commitChange, since);
+            } catch (e) {
+              // Reset while the copy was read: the cleared library stays cleared (Profile can still bring it in).
+              if (!(e instanceof Error && e.message === CHANGE_STOPPED)) throw e;
+            }
+          }
+          // Only once it is written: a failed write brings it in again next time.
           writeState(userId, { linked: true });
-          if (read)
-            update((l) => {
-              const b = bringIn(l, read.library);
-              return broughtInEvent(b.lib, b.added, "first");
-            });
         }
       }
+      if (!alive) return;
       const c = cached.current?.userId === userId ? cached.current : null;
       const r = await saveCopy(store, latest.current, readState(userId).last ?? null, c);
       if (r.kind === "saved") {
@@ -208,7 +239,7 @@ export function AccountBackup() {
       kick.current = () => {};
       document.removeEventListener("visibilitychange", onHide);
     };
-  }, [ready, userId, update]);
+  }, [ready, userId, update, commitChange, resetEpoch]);
 
   // About 20 seconds after a change, and at least once a minute while changes keep coming.
   useEffect(() => {
