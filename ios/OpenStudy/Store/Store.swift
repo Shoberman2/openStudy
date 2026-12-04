@@ -596,9 +596,10 @@ final class Store: ObservableObject {
         var lib = library
         let xp = state.xp
         // "Got an exam for <set>?" (spec 17.2, 42): after the first drill of a class or "other" set with no
-        // exam date, judged before this drill counts. Book sets and the sample never ask.
+        // exam date (a blank one, as an imported library may have, counts as none, as on the web), judged
+        // before this drill counts. Book sets and the sample never ask.
         let examSet = launch.lessonId == nil ? nil : launch.projectId.flatMap { library.project($0) }
-        let askExam = examSet.map { p in p.sample != true && p.kind != "book" && p.goalDate == nil
+        let askExam = examSet.map { p in p.sample != true && p.kind != "book" && (p.goalDate ?? "").isEmpty
             && !library.lessons.contains { $0.projectId == p.id && $0.sessions > 0 } } ?? false
         // Keep the longest before XP adds today's day, which can move a free repair (spec 27).
         StreakEngine.keepLongest(&lib, now: now)

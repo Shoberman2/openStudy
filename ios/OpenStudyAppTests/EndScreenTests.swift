@@ -57,7 +57,7 @@ final class EndScreenTests: XCTestCase {
         XCTAssertNil(drill(store, second).askExamFor)
     }
 
-    func testBookSetsTheSampleAndSetsWithADateNeverAsk() {
+    func testOnlyClassAndOtherSetsWithoutADateAreAsked() {
         let (untyped, untypedLesson, _) = makeStore(type: nil)
         XCTAssertNil(drill(untyped, untypedLesson).askExamFor, "a set with no type is a book")
         let (book, bookLesson, _) = makeStore(type: "book")
@@ -66,6 +66,9 @@ final class EndScreenTests: XCTestCase {
         XCTAssertNil(drill(sample, sampleLesson).askExamFor)
         let (dated, datedLesson, _) = makeStore(goalDate: "2027-05-01")
         XCTAssertNil(drill(dated, datedLesson).askExamFor)
+        // A blank date, as an imported library may have, is no date (as on the web).
+        let (blank, blankLesson, _) = makeStore(goalDate: "")
+        XCTAssertEqual(drill(blank, blankLesson).askExamFor, blankLesson.projectId)
         let (other, otherLesson, _) = makeStore(type: "other")
         XCTAssertEqual(drill(other, otherLesson).askExamFor, otherLesson.projectId)
     }

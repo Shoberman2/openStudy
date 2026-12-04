@@ -97,7 +97,7 @@ struct ExamQuestion: View {
             Text("Add the date and your plan works back from it.").font(Typo.rounded(16, .regular)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Group {
-                if let goal = project?.goalDate {
+                if let goal = project?.goalDate, !goal.isEmpty {
                     DatePicker("Exam date", selection: Binding(get: { DayKey.date(goal) ?? Date() }, set: { set(DayKey.of($0)) }),
                                in: tomorrow..., displayedComponents: .date)
                         .font(Typo.rounded(16, .bold)).foregroundStyle(Palette.ink)
