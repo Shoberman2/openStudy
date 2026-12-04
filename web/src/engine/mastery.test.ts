@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { applyDelta, diffLibrary } from "./delta";
 import { emptyLibrary, normalizeLibrary } from "./library";
 import { conceptStatus, daysBetween, markExposed, PROOF_KEEP_DAYS, proofKey, recordStudyAttempt, topicEvidence } from "./mastery";
 import { newSrs } from "./srs";
-import type { Card, Library, ProofAttempt } from "./types";
+import type { Card, Exposure, Library, ProofAttempt } from "./types";
 import { localDay } from "./util";
 
 // Fixed clocks in a zone with daylight saving time (spring forward on 2026-03-08), set before any date below.
@@ -26,7 +27,9 @@ const recall = (when: string, extra: Partial<ProofAttempt> = {}): ProofAttempt =
   verdict: "correct",
   ...extra,
 });
-const exposed = at("2026-03-01T09:00:00");
+/** A first exposure at `local` time, with its local date then. */
+const ex = (local: string): Exposure => ({ at: at(local), day: localDay(new Date(local)) });
+const exposed = ex("2026-03-01T09:00:00");
 
 describe("Remembered (spec 26)", () => {
   it("needs two correct, unaided recalls on different dates, one at least 7 dates after first exposure", () => {
@@ -44,7 +47,7 @@ describe("Remembered (spec 26)", () => {
     expect(daysBetween("2026-03-01", "2026-03-08")).toBe(7);
     expect(conceptStatus([recall("2026-03-03T09:00:00"), recall("2026-03-08T08:30:00")], exposed).rememberedOn).toBe("2026-03-08");
     expect(conceptStatus([recall("2026-03-03T09:00:00"), recall("2026-03-07T23:59:00")], exposed).stage).toBeNull();
-    expect(conceptStatus([recall("2026-11-01T09:00:00"), recall("2026-11-08T00:01:00")], at("2026-11-01T08:00:00")).rememberedOn).toBe("2026-11-08");
+    expect(conceptStatus([recall("2026-11-02T09:00:00"), recall("2026-11-08T00:01:00")], ex("2026-11-01T08:00:00")).rememberedOn).toBe("2026-11-08");
   });
 
   it("two recalls on one date count once", () => {
@@ -70,9 +73,24 @@ describe("Remembered (spec 26)", () => {
     expect(conceptStatus([], exposed)).toMatchObject({ stage: null, recallDays: [] });
   });
 
-  it("keeps the evidence when the card is due again, and says a review is owed", () => {
+  it("keeps the evidence when the card is due again, and says a review is owed, before Remembered too", () => {
     const s = conceptStatus([recall("2026-03-03T09:00:00"), recall("2026-03-10T09:00:00")], exposed, true);
     expect(s).toMatchObject({ stage: "remembered", reviewDue: true });
+    expect(conceptStatus([recall("2026-03-03T09:00:00")], exposed, true)).toMatchObject({ stage: null, reviewDue: true });
+  });
+
+  it("an answer on the date of first exposure is first sight, even for a card that was already due", () => {
+    // A card studied before proof of recall began: its first drill since is its first exposure.
+    const firstDrill = recall("2026-03-01T10:00:00");
+    expect(conceptStatus([firstDrill, recall("2026-03-08T09:00:00")], exposed).stage).toBeNull();
+    expect(conceptStatus([firstDrill, recall("2026-03-02T09:00:00"), recall("2026-03-08T09:00:00")], exposed).rememberedOn).toBe("2026-03-08");
+  });
+
+  it("uses the local dates written when it happened, so moving to another time zone changes nothing", () => {
+    // First studied at 01:00 UTC on March 1 (still February 28 in New York): its stored date stays March 1.
+    const utc: Exposure = { at: "2026-03-01T01:00:00.000Z", day: "2026-03-01" };
+    const answers = [recall("2026-03-02T09:00:00", { day: "2026-03-02" }), recall("2026-03-07T09:00:00", { day: "2026-03-07" })];
+    expect(conceptStatus(answers, utc).stage).toBeNull();
   });
 });
 
@@ -115,6 +133,13 @@ describe("recording attempts (spec 26)", () => {
     expect(again.webStudy!.proofs![proofKey(a)].verdict).toBe("correct");
   });
 
+  it(`attempts older than ${PROOF_KEEP_DAYS} days decide nothing, before any pruning write`, () => {
+    const card: Card = { id: "c1", lessonId: "L", projectId: "P", kind: "fact", statement: "Fact", srs: { ...newSrs(new Date("2026-03-01T09:00:00")), state: "review", due: at("2026-03-20T00:00:00") } };
+    const proven = [recall("2026-03-03T09:00:00"), recall("2026-03-10T09:00:00")].reduce((l, a) => recordStudyAttempt(l, a, new Date("2026-03-10T10:00:00")), markExposed({ ...lib, cards: [card] }, ["c1"], new Date(exposed.at)));
+    expect(topicEvidence(proven, "L", new Date("2026-04-01T09:00:00")).stage).toBe("remembered");
+    expect(topicEvidence(proven, "L", new Date("2027-05-01T09:00:00")).stage).toBeNull();
+  });
+
   it(`drops attempts older than ${PROOF_KEEP_DAYS} days`, () => {
     const old = recall("2025-01-01T09:00:00", { session: "old" });
     const kept = recordStudyAttempt(recordStudyAttempt(lib, old, new Date("2025-01-01T10:00:00")), recall("2026-03-10T09:00:00", { session: "new" }), new Date("2026-03-10T10:00:00"));
@@ -124,25 +149,39 @@ describe("recording attempts (spec 26)", () => {
   it("an id like __proto__ or constructor is just an id", () => {
     const odd = recordStudyAttempt(lib, recall("2026-03-10T09:00:00", { session: "__proto__", card: "constructor" }));
     expect(Object.keys(odd.webStudy!.proofs!)).toEqual(["__proto__|constructor|recall|"]);
-    const seen = markExposed(lib, ["__proto__", "constructor"], new Date(exposed));
+    const seen = markExposed(lib, ["__proto__", "constructor"], new Date(exposed.at));
     expect(Object.keys(seen.webStudy!.exposures!).sort()).toEqual(["__proto__", "constructor"]);
   });
 
   it("proofs and first exposures survive being stored and read back; malformed ones are dropped", () => {
     const a = recall("2026-03-10T09:00:00", { session: "S", dueAt: at("2026-03-09T09:00:00") });
-    const saved = markExposed(recordStudyAttempt(lib, a), ["a"], new Date(exposed));
+    const saved = markExposed(recordStudyAttempt(lib, a), ["a"], new Date(exposed.at));
     const raw = JSON.parse(JSON.stringify(saved));
     raw.webStudy.proofs.bad = { ...a, verdict: "maybe" };
     raw.webStudy.exposures.bad = "yesterday";
+    raw.webStudy.proofs.impossible = { ...a, session: "T", day: "2026-04-31" };
+    raw.webStudy.exposures.worse = { at: exposed.at, day: "2026-02-30" };
     const back = normalizeLibrary(raw);
     expect(back.webStudy!.proofs).toEqual({ [proofKey(a)]: a });
     expect(back.webStudy!.exposures).toEqual({ a: exposed });
+    // An id like __proto__ survives being stored and read back.
+    const odd = normalizeLibrary(JSON.parse(JSON.stringify(markExposed(lib, ["__proto__"], new Date(exposed.at)))));
+    expect(Object.keys(odd.webStudy!.exposures!)).toEqual(["__proto__"]);
+  });
+
+  it("two tabs that both first show a card keep the earlier exposure, in either fold order", () => {
+    const late = markExposed(lib, ["a"], new Date("2026-03-02T00:00:30"));
+    const early = markExposed(lib, ["a"], new Date("2026-03-01T23:59:30"));
+    const dLate = diffLibrary(lib, late)!;
+    const dEarly = diffLibrary(lib, early)!;
+    expect(applyDelta(applyDelta(lib, dEarly), dLate).webStudy!.exposures!.a.day).toBe("2026-03-01");
+    expect(applyDelta(applyDelta(lib, dLate), dEarly).webStudy!.exposures!.a.day).toBe("2026-03-01");
   });
 
   it("first exposure is the first time a card was studied; later drills keep it", () => {
-    const first = markExposed(lib, ["a", "b"], new Date(exposed));
+    const first = markExposed(lib, ["a", "b"], new Date(exposed.at));
     const later = markExposed(first, ["b", "c"], new Date("2026-03-05T09:00:00"));
-    expect(later.webStudy!.exposures).toEqual({ a: exposed, b: exposed, c: at("2026-03-05T09:00:00") });
+    expect(later.webStudy!.exposures).toEqual({ a: exposed, b: exposed, c: ex("2026-03-05T09:00:00") });
     expect(markExposed(later, ["a"])).toBe(later);
   });
 });
@@ -154,7 +193,7 @@ describe("a topic's evidence (spec 26)", () => {
     [recall("2026-03-03T09:00:00", { card: id }), recall("2026-03-10T09:00:00", { card: id })].reduce((l, a) => recordStudyAttempt(l, a, new Date("2026-03-10T10:00:00")), lib);
 
   it("is the lowest stage among the topic's studied cards; cards never studied do not count", () => {
-    let lib = markExposed(withCards(card("a"), card("b"), card("c"), card("x", "other")), ["a", "b", "x"], new Date(exposed));
+    let lib = markExposed(withCards(card("a"), card("b"), card("c"), card("x", "other")), ["a", "b", "x"], new Date(exposed.at));
     const now = new Date("2026-03-10T12:00:00");
     expect(topicEvidence(lib, "L", now)).toMatchObject({ stage: null, studied: 2 });
     lib = proven(lib, "a");

@@ -1,7 +1,7 @@
 // Record-level library changes (spec 21). The web app writes what changed on top of what is
 // stored, so a second tab (or an import finishing in the background) never overwrites another
 // writer's pages, sets, lessons or cards with a stale copy.
-import { WEB_MAPS, type Card, type LibEvent, type Lesson, type Library, type Page, type Project, type WebImport, type WebMapKey } from "./types";
+import { WEB_MAPS, type Card, type Exposure, type LibEvent, type Lesson, type Library, type Page, type Project, type WebImport, type WebMapKey } from "./types";
 
 type Rec = { id: string };
 /**
@@ -193,6 +193,17 @@ function restrictMap<V>(d: { upsert?: Record<string, V>; remove?: string[] }, ke
 
 const webKey = (field: string, key: string) => `${field}\u0000${key}`;
 
+/** The incoming first exposures, minus any card that already has an earlier (or equal) one stored. */
+function earlierExposures(stored: Record<string, Exposure> | undefined, incoming: Record<string, Exposure> | undefined): Record<string, Exposure> | undefined {
+  if (!incoming || !stored) return incoming;
+  const out: Record<string, Exposure> = {};
+  for (const [id, e] of Object.entries(incoming)) {
+    const had = own(stored, id);
+    if (!had || Date.parse(e.at) < Date.parse(had.at)) put(out, id, e);
+  }
+  return out;
+}
+
 /** What changed from `prev` to `next`, by record. Unchanged records keep their object identity. */
 export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
   if (prev === next) return null;
@@ -227,7 +238,11 @@ export function applyDelta(lib: Library, d: LibraryDelta): Library {
   if (d.imports) out.webStudy = { schema: 1, ...(out.webStudy ?? {}), imports: applyMap(lib.webStudy?.imports, d.imports) };
   for (const k of WEB_MAPS) {
     const m = d.web?.[k];
-    if (m) out.webStudy = { schema: 1, ...(out.webStudy ?? {}), [k]: applyMap(lib.webStudy?.[k] as Record<string, unknown> | undefined, m) };
+    if (!m) continue;
+    const stored = lib.webStudy?.[k] as Record<string, unknown> | undefined;
+    // A first exposure is kept once stored: another tab's later "first" one does not replace it (spec 26).
+    const change = k === "exposures" ? { ...m, upsert: earlierExposures(stored as Record<string, Exposure> | undefined, m.upsert as Record<string, Exposure> | undefined) } : m;
+    out.webStudy = { schema: 1, ...(out.webStudy ?? {}), [k]: applyMap(stored, change) };
   }
   return out;
 }

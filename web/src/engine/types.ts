@@ -201,9 +201,12 @@ export type WebStudy = {
   pilot?: Record<string, PilotEvent>;
   /** Proof attempts (spec 26), keyed `<session>|<card>|<mode>|<variant>`: the first answer in a session counts. */
   proofs?: Record<string, ProofAttempt>;
-  /** When each card was first studied in the proof lane (ISO time), by card id. */
-  exposures?: Record<string, string>;
+  /** When each card was first studied in the proof lane, by card id. Two tabs keep the earlier one. */
+  exposures?: Record<string, Exposure>;
 };
+
+/** A card's first exposure (spec 26): the time, and the local date then (so a time zone change never moves it). */
+export type Exposure = { at: string; day: string };
 
 /** WebStudy fields that are maps of independent entries, so two tabs can each add entries without losing the other's. */
 export const WEB_MAPS = ["choices", "later", "unbuilt", "activity", "pilotRuns", "pilot", "proofs", "exposures"] as const;

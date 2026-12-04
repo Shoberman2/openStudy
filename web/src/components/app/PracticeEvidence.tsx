@@ -32,7 +32,7 @@ function statusText(s: ConceptStatus): string {
 export function PracticeEvidence({ lib, projectId, open, onClose }: { lib: Library; projectId: string; open: boolean; onClose: () => void }) {
   if (!open) return null;
   const now = new Date();
-  const grouped = attemptsByCard(lib);
+  const grouped = attemptsByCard(lib, now);
   const studied = studiedCards(lib, projectId);
   const topics = projectLessons(lib, projectId)
     .map((l) => ({ l, ev: topicEvidence(lib, l.id, now), cards: studied.filter((c) => c.lessonId === l.id) }))
@@ -41,7 +41,7 @@ export function PracticeEvidence({ lib, projectId, open, onClose }: { lib: Libra
     <Sheet open onClose={onClose} label="Practice evidence">
       <h3 className="pr-8 text-[24px] font-black leading-tight">Practice evidence</h3>
       <p className="mt-2 text-[16px] text-muted">
-        An idea is Remembered once you answer it from memory, without help, on two different days when it is due, one of them a week or more after you first studied it.
+        An idea is Remembered once you answer it correctly from memory, without help, on two later days when it is due, one of them a week or more after you first studied it.
       </p>
       {topics.map(({ l, ev, cards }) => (
         <section key={l.id} className="mt-6" aria-label={l.title} data-testid="evidence-topic">

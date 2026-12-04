@@ -20,6 +20,7 @@ import {
   type PilotRun,
   type ProjectColor,
   type ProofAttempt,
+  type Exposure,
   type Unbuilt,
   type WebImport,
 } from "./types";
@@ -97,7 +98,7 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) => (isIsoTime(v.startedAt) ? { startedAt: v.startedAt } : null));
   const pilot = keep<PilotEvent>(r.pilot, cleanEvent);
   const proofs = keep<ProofAttempt>(r.proofs, cleanProof);
-  const exposures = keep<string>(r.exposures, () => null, (v): v is string => isIsoTime(v));
+  const exposures = keep<Exposure>(r.exposures, (v) => (isIsoTime(v.at) && isLocalDay(v.day) ? { at: v.at, day: v.day } : null));
   return {
     webStudy: {
       schema: 1,
@@ -115,10 +116,15 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
   };
 }
 
+/** A real calendar date written YYYY-MM-DD ("2026-04-31" is not one). */
+function isLocalDay(d: unknown): d is string {
+  return typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+}
+
 /** A stored proof attempt (spec 26), or null when malformed. */
 function cleanProof(v: Record<string, unknown>): ProofAttempt | null {
   const str = (x: unknown): x is string => typeof x === "string" && x.length > 0;
-  if (!str(v.card) || !str(v.session) || !isIsoTime(v.at) || typeof v.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
+  if (!str(v.card) || !str(v.session) || !isIsoTime(v.at) || !isLocalDay(v.day)) return null;
   if (v.mode !== "recall" && v.mode !== "apply" && v.mode !== "connect") return null;
   if (v.verdict !== "correct" && v.verdict !== "close" && v.verdict !== "wrong") return null;
   if (typeof v.assisted !== "boolean") return null;
@@ -146,12 +152,13 @@ function keep<T>(
   if (!src || typeof src !== "object" || Array.isArray(src)) return undefined;
   const out: Record<string, T> = {};
   for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+    // Defined, not assigned, so an id such as "__proto__" is kept like any other.
     if (isPlain) {
-      if (isPlain(v)) out[k] = v;
+      if (isPlain(v)) Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
       continue;
     }
     const r = v && typeof v === "object" ? read(v as Record<string, unknown>) : null;
-    if (r !== null) out[k] = r;
+    if (r !== null) Object.defineProperty(out, k, { value: r, enumerable: true, writable: true, configurable: true });
   }
   return Object.keys(out).length ? out : undefined;
 }

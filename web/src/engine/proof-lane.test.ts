@@ -43,6 +43,18 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "type", prompt: "A queue is first in, first ____ (a queue).", accepted: ["out"], answer: "queue" })).toBe(true);
     expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "type", prompt: "A ____ serves items first in, first out.", accepted: ["queue"], answer: "queue" })).toBe(false);
     expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "term-type", definition: "Returns the first six rows of head(df)", accepted: ["head(df)"], answer: "head(df)" })).toBe(true);
-    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "q-recall", target: "To be or not to be", starts: "To be" })).toBe(false);
+    // As the grader reads it: code spacing does not hide it, nor do case and punctuation.
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "term-type", definition: "Like head ( df ), shows the first rows", accepted: ["head(df)"], answer: "head(df)" })).toBe(true);
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "type", prompt: "The ____ (a QUEUE!) serves first in, first out.", accepted: ["queue"], answer: "Queue" })).toBe(true);
+    // A quote's opening words are shown, so typing the quote is helped.
+    expect(answerShown({ id: "x", cardIds: ["c"], projectId: "p", type: "q-recall", target: "The proof takes practice.", starts: "The proof takes" })).toBe(true);
+  });
+
+  it("a class fact with a key word is typed in the lane even when it has no wrong choices", () => {
+    // "halves" is a key word (on two cards); the class card has no wrong choices of its own.
+    const lone = fact("c1", "Binary search halves the range of a sorted list each step.", { cloze: "halves", projectId: "cls" });
+    const pool = [lone, ...cards.filter((c) => c.id !== "f1").map((c) => ({ ...c, srs: { ...c.srs, due: new Date(2026, 3, 1).toISOString() } }))];
+    const ex = buildPractice(pool, now, () => 0.3, 12, { recall: new Set(["c1"]), projectTypes: new Map([["cls", "class"]]) });
+    expect(ex.find((e) => e.cardIds[0] === "c1")).toMatchObject({ type: "type", answer: "halves" });
   });
 });

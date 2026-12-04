@@ -5,10 +5,11 @@
 // first try at a typed-from-memory answer on a card that was new or due when the drill began.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Exercise } from "@/engine/exercises";
-import { daysBetween, markExposed, proofDay, recordStudyAttempt } from "@/engine/mastery";
+import { isCode, typedCodeTokens } from "@/engine/code";
+import { daysBetween, markExposed, proofDay, provable, recordStudyAttempt } from "@/engine/mastery";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
 import { isDue } from "@/engine/srs";
-import { containsTerm } from "@/engine/text";
+import { containsTerm, normalizeAnswer } from "@/engine/text";
 import type { Card, Library } from "@/engine/types";
 import { newId } from "@/engine/util";
 import type { AttemptInfo } from "@/components/exercise/SessionPlayer";
@@ -36,6 +37,8 @@ type Track = {
   /** Cards already answered in this drill: a later typed answer for one of them was helped. */
   seen: Set<string>;
   sampleCards: Set<string>;
+  /** Your own facts and definitions in this drill: the cards that can earn proof (spec 26). */
+  proofCards: Set<string>;
   /** The Reset epoch the drill began under; nothing is written once another Reset happened. */
   resetId: string | undefined;
   /** The pilot run the drill began in ("" when none): its events never go into a later run. */
@@ -81,12 +84,14 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       const eligible = new Map<string, Eligibility>();
       const dueAt = new Map<string, string>();
       const sampleCards = new Set<string>();
+      const proofCards = new Set<string>();
       for (const e of exercises)
         for (const id of e.cardIds) {
           const card = byId.get(id);
           eligible.set(id, eligibilityOf(card, now));
           if (card && card.srs.state !== "new") dueAt.set(id, card.srs.due);
           if (!card || sampleProjects.has(card.projectId)) sampleCards.add(id);
+          else if (provable(card)) proofCards.add(id);
         }
       const t: Track = {
         id: newId(),
@@ -96,6 +101,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
         dueAt,
         seen: new Set(),
         sampleCards,
+        proofCards,
         resetId: lib.webStudy?.resetId,
         // Set from the stored library when the start is recorded below (the passed copy can be older).
         run: "",
@@ -106,8 +112,9 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       track.current = t;
       const n = { new: 0, due: 0, early: 0 };
       for (const v of eligible.values()) n[v]++;
-      // First exposure (spec 26): every card of your own material shown in this drill, even if it is left.
-      const own = [...eligible.keys()].filter((id) => !sampleCards.has(id));
+      // First exposure (spec 26): every card of your own material that can earn proof (a fact or a
+      // definition) shown in this drill, even if it is left.
+      const own = [...t.proofCards];
       update((l) => {
         t.run = openRun(l)?.id ?? "";
         return appendPilotEvent(
@@ -195,7 +202,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
  * a drill, kept whether or not a pilot run is open; a pilot run also logs it, without the answer.
  */
 function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((l: Library) => Library) | null {
-  const cards = a.ex.cardIds.filter((id) => !t.sampleCards.has(id));
+  const cards = a.ex.cardIds.filter((id) => t.proofCards.has(id));
   if (!cards.length) return null;
   return (l) => {
     if (l.webStudy?.resetId !== t.resetId) return l;
@@ -216,7 +223,7 @@ function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((
           due: t.eligible.get(card),
           assisted,
           verdict: a.verdict,
-          exposed_days: exposed ? daysBetween(proofDay(new Date(exposed)), proofDay(now)) : undefined,
+          exposed_days: exposed ? daysBetween(exposed.day, proofDay(now)) : undefined,
         },
         now,
         `${t.id}:proof:${card}`,
@@ -227,9 +234,27 @@ function proofChange(t: Track, a: AttemptInfo, assisted: boolean, now: Date): ((
   };
 }
 
-/** The answer is printed in the question itself, so typing it is not recall (spec 26). */
+/**
+ * The answer, or part of it, is on screen before it is typed, so typing it is not recall (spec 26): it
+ * is printed in the question as the grader reads it (code token by token, spacing ignored; text
+ * normalized), or a quote's opening words are shown.
+ */
 export function answerShown(ex: Exercise): boolean {
-  if (ex.type === "type") return containsTerm(ex.prompt, ex.answer);
-  if (ex.type === "term-type") return containsTerm(ex.definition, ex.answer);
+  if (ex.type === "q-recall") return true;
+  if (ex.type === "type") return printedIn(ex.prompt, ex.answer);
+  if (ex.type === "term-type") return printedIn(ex.definition, ex.answer);
   return false;
+}
+
+function printedIn(text: string, answer: string): boolean {
+  if (containsTerm(text, answer)) return true;
+  if (isCode(answer)) {
+    const want = typedCodeTokens(answer);
+    const have = typedCodeTokens(text);
+    if (!want.length) return false;
+    for (let i = 0; i + want.length <= have.length; i++) if (want.every((tok, j) => have[i + j] === tok)) return true;
+    return false;
+  }
+  const a = normalizeAnswer(answer);
+  return !!a && containsTerm(normalizeAnswer(text), a);
 }

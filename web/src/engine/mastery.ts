@@ -6,7 +6,7 @@
 //   first exposure (calendar dates, so a clock change never moves it).
 // Applied: then a correct, unaided first try at a checked problem in a new context, on a later date.
 // Connected: then a correct, unaided first try at a checked contrast or combined problem, on a later date.
-import type { Card, Library, ProofAttempt, WebStudy } from "./types";
+import type { Card, Exposure, Library, ProofAttempt, WebStudy } from "./types";
 import { localDay } from "./util";
 
 export type Stage = "remembered" | "applied" | "connected";
@@ -48,7 +48,7 @@ export function markExposed(lib: Library, cardIds: string[], now: Date = new Dat
   const fresh = [...new Set(cardIds)].filter((id) => !own(current, id));
   if (!fresh.length) return lib;
   const exposures = { ...current };
-  for (const id of fresh) put(exposures, id, now.toISOString());
+  for (const id of fresh) put(exposures, id, { at: now.toISOString(), day: localDay(now) });
   return { ...lib, webStudy: { ...web(lib), schema: 1, exposures } };
 }
 
@@ -60,7 +60,7 @@ export type ConceptStatus = {
   connectedOn?: string;
   /** Dates with a correct, unaided answer from memory given when due (toward Remembered). */
   recallDays: string[];
-  firstExposure?: string;
+  firstExposure?: Exposure;
   /** Has evidence and is due for review now: the evidence stays, the review is still owed. */
   reviewDue: boolean;
 };
@@ -68,28 +68,26 @@ export type ConceptStatus = {
 const unaidedRight = (a: ProofAttempt) => a.verdict === "correct" && !a.assisted;
 
 /**
- * The stage a card has earned from its attempts (any order). `exposure` is its first exposure (ISO).
- * `due`: whether the card is due for review now.
+ * The stage a card has earned from its attempts (any order). `exposure` is its first exposure.
+ * `due`: whether the card is due for review now (owed whatever its stage, once it has been studied).
  */
-export function conceptStatus(attempts: ProofAttempt[], exposure: string | undefined, due = false): ConceptStatus {
+export function conceptStatus(attempts: ProofAttempt[], exposure: Exposure | undefined, due = false): ConceptStatus {
   const out: ConceptStatus = { stage: null, recallDays: [], firstExposure: exposure, reviewDue: false };
   if (!exposure) return out;
-  const first = Date.parse(exposure);
-  const firstDay = localDay(new Date(first));
+  out.reviewDue = due;
   const sorted = attempts.slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   // Remembered: walk the qualifying recalls in time order until both conditions hold.
   let late = false;
   for (const a of sorted) {
     if (a.mode !== "recall" || !unaidedRight(a) || !a.dueAt) continue;
-    const at = Date.parse(a.at);
-    // Answered early (before it was due) or before it was first seen: no credit.
-    if (at < Date.parse(a.dueAt) || at < first) continue;
+    // Answered early (before it was due), or on the date it was first studied (first sight): no credit.
+    if (Date.parse(a.at) < Date.parse(a.dueAt) || a.day <= exposure.day) continue;
     if (!out.recallDays.includes(a.day)) out.recallDays.push(a.day);
-    if (daysBetween(firstDay, a.day) >= REMEMBER_AFTER_DAYS) late = true;
+    if (daysBetween(exposure.day, a.day) >= REMEMBER_AFTER_DAYS) late = true;
     if (!out.rememberedOn && out.recallDays.length >= 2 && late) out.rememberedOn = a.day;
   }
-  if (!out.rememberedOn) return { ...out, reviewDue: false };
+  if (!out.rememberedOn) return out;
 
   // A checked variant counts only on its first try ever: once seen, it is never unseen again.
   const seen = new Set<string>();
@@ -103,14 +101,15 @@ export function conceptStatus(attempts: ProofAttempt[], exposure: string | undef
   out.appliedOn = firstTries.find((a) => a.mode === "apply" && unaidedRight(a) && a.day > out.rememberedOn!)?.day;
   if (out.appliedOn) out.connectedOn = firstTries.find((a) => a.mode === "connect" && unaidedRight(a) && a.day > out.appliedOn!)?.day;
   out.stage = out.connectedOn ? "connected" : out.appliedOn ? "applied" : "remembered";
-  out.reviewDue = due;
   return out;
 }
 
-/** Every card's attempts, grouped once. */
-export function attemptsByCard(lib: Library): Map<string, ProofAttempt[]> {
+/** Every card's attempts, grouped once. Attempts older than PROOF_KEEP_DAYS decide nothing, pruned or not. */
+export function attemptsByCard(lib: Library, now: Date = new Date()): Map<string, ProofAttempt[]> {
   const by = new Map<string, ProofAttempt[]>();
+  const cutoff = now.getTime() - PROOF_KEEP_DAYS * DAY_MS;
   for (const a of Object.values(web(lib).proofs ?? {})) {
+    if (Date.parse(a.at) < cutoff) continue;
     const list = by.get(a.card);
     if (list) list.push(a);
     else by.set(a.card, [a]);
@@ -119,7 +118,7 @@ export function attemptsByCard(lib: Library): Map<string, ProofAttempt[]> {
 }
 
 /** A card's status in the library now. */
-export function cardStatus(lib: Library, card: Card, now: Date = new Date(), grouped = attemptsByCard(lib)): ConceptStatus {
+export function cardStatus(lib: Library, card: Card, now: Date = new Date(), grouped = attemptsByCard(lib, now)): ConceptStatus {
   const exposures = web(lib).exposures ?? {};
   const due = card.srs.state !== "new" && Date.parse(card.srs.due) <= now.getTime();
   return conceptStatus(grouped.get(card.id) ?? [], own(exposures, card.id) ? exposures[card.id] : undefined, due);
@@ -135,7 +134,7 @@ export type TopicEvidence = {
 
 /** A topic's evidence: only cards that have been studied in the proof lane count (spec 26). */
 export function topicEvidence(lib: Library, lessonId: string, now: Date = new Date()): TopicEvidence {
-  const grouped = attemptsByCard(lib);
+  const grouped = attemptsByCard(lib, now);
   const exposures = web(lib).exposures ?? {};
   const counts: Record<Stage, number> = { remembered: 0, applied: 0, connected: 0 };
   let studied = 0;
@@ -156,6 +155,12 @@ export function topicEvidence(lib: Library, lessonId: string, now: Date = new Da
   }
   return { stage: studied && lowest !== null && lowest !== Infinity ? STAGES[lowest] : null, studied, counts, reviewDue };
 }
+
+/**
+ * Cards that can earn proof (spec 26): your own facts and definitions. A quote's question shows its
+ * opening words and a picture is never typed, so neither is part of proof of recall yet.
+ */
+export const provable = (c: Pick<Card, "kind">) => c.kind === "fact";
 
 /** Today's local date, for attempts recorded now. */
 export const proofDay = (now: Date = new Date()) => localDay(now);
