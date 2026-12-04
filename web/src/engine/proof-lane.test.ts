@@ -88,6 +88,11 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("The city has 1.5m people. How many live there?", "1,500,000 people")).toBe(true);
     expect(q("The city has 20k people. How many live there?", "20,000 people")).toBe(true);
     expect(q("The change was minus 25 percent. What was it?", "-25%")).toBe(true);
+    // A number the grader would accept, within 2%, is the answer shown; an ordinal is never a quantity (review round 10).
+    expect(q("The census counted 1.49m residents. About how many people live in the city?", "1,500,000 people")).toBe(true);
+    expect(q("The census counted 1,490,000 residents. About how many people live in the city?", "1,500,000 people")).toBe(true);
+    expect(q("The census counted 1.2m residents ten years ago. How many live there now?", "1,500,000 people")).toBe(false);
+    expect(q("Which tax rate applies in the 2nd bracket?", "2%")).toBe(false);
     expect(q("The change was minus 25 percent. What was it last year?", "-30%")).toBe(false);
     expect(q("The 3rd lap took 3 minutes. Which lap had 3 meters of rain?", "3 meters")).toBe(true);
     expect(q("Who finished 3rd? How many meters behind?", "3 meters")).toBe(false);

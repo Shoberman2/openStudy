@@ -9,7 +9,7 @@ import { isCode, typedCodeTokens } from "@/engine/code";
 import { daysBetween, markExposed, proofDay, provable, recordStudyAttempt } from "@/engine/mastery";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
 import { isDue } from "@/engine/srs";
-import { checkTyped, quantity } from "@/engine/check";
+import { QUANTITY_RIGHT, checkTyped, quantity, quantityOff } from "@/engine/check";
 import { containsTerm, normalizeAnswer } from "@/engine/text";
 import type { Card, Library } from "@/engine/types";
 import { newId } from "@/engine/util";
@@ -340,8 +340,8 @@ function abbreviates(short: string, long: string): boolean {
 function unitFits(word: string, unit: string): boolean {
   const w = word.toLowerCase();
   const u = unit.toLowerCase().replace(/[^\p{L}]/gu, "");
-  if (!w || !u) return true;
   if (/^(?:st|nd|rd|th)$/.test(w)) return false;
+  if (!w || !u) return true;
   return abbreviates(w, u) || abbreviates(u, w);
 }
 
@@ -395,7 +395,8 @@ function printedIn(text: string, answer: string): boolean {
   if (q) {
     const want = answer.split(/\s+/).filter(Boolean).length + 2;
     // A word on the number names what it counts: "3D" or "3rd" does not show "3 meters"; "3m", "3-meter" or "25km" do.
-    return numberReadings(text, want).some((r) => (r.value === q.n && unitFits(r.word, q.unit)) || r.spans.some((s) => checkTyped(s, answer) === "correct"));
+    // A number the grader would accept (within 2%, sign kept) shows it: "1.49m" shows "1,500,000 people".
+    return numberReadings(text, want).some((r) => (quantityOff(r.value, q.n) <= QUANTITY_RIGHT && unitFits(r.word, q.unit)) || r.spans.some((s) => checkTyped(s, answer) === "correct"));
   }
   // Code is read as the grader reads it, case included: "true" in the question does not show "TRUE".
   if (isCode(answer)) {
