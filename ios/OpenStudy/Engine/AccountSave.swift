@@ -24,6 +24,7 @@ public enum AccountSave {
         "pages": Set(Page.CodingKeys.allCases.map(\.rawValue)),
         "lessons": Set(Lesson.CodingKeys.allCases.map(\.rawValue)),
         "cards": Set(Card.CodingKeys.allCases.map(\.rawValue)),
+        "srs": Set(Srs.CodingKeys.allCases.map(\.rawValue)),
     ]
     static let collections = ["projects", "pages", "lessons", "cards"]
 
@@ -54,7 +55,7 @@ public enum AccountSave {
             // Profile and stats merge as an import does (XP and the days studied, spec 27); records are
             // added below, as the copy has them.
             theirs.projects = []; theirs.pages = []; theirs.lessons = []; theirs.cards = []; theirs.events = []
-            mine.merge(theirs)
+            mine.mergeProfileAndStats(theirs)
         }
         guard let data = try? mine.encoded(), var out = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw Failure.unreadable
@@ -70,23 +71,26 @@ public enum AccountSave {
         for part in collections {
             let mineList = out[part] as? [[String: Any]] ?? []
             let theirList = (base[part] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
-            var theirById: [String: [String: Any]] = [:]
-            for r in theirList { if let id = r["id"] as? String, theirById[id] == nil { theirById[id] = r } }
+            // Every record the copy has under an id, in its order: a copy can hold the same id twice.
+            var theirById: [String: [[String: Any]]] = [:]
+            for r in theirList { if let id = r["id"] as? String { theirById[id, default: []].append(r) } }
             var ids = Set<String>()
             var merged: [[String: Any]] = mineList.map { r in
                 var r = r
-                if let id = r["id"] as? String {
-                    ids.insert(id)
-                    if let theirs = theirById[id] { keepUnread(&r, from: theirs, modeled: modeled[part]!) }
+                guard let id = r["id"] as? String else { return r }
+                ids.insert(id)
+                for theirs in theirById[id] ?? [] {
+                    keepUnread(&r, from: theirs, modeled: modeled[part]!)
+                    // A card's schedule keeps what the iPhone doesn't read in it, too.
+                    if part == "cards", var srs = r["srs"] as? [String: Any], let theirSrs = theirs["srs"] as? [String: Any] {
+                        keepUnread(&srs, from: theirSrs, modeled: modeled["srs"]!)
+                        r["srs"] = srs
+                    }
                 }
                 return r
             }
-            // What only the account's copy has, as it has it.
-            for r in theirList {
-                guard let id = r["id"] as? String, !ids.contains(id) else { continue }
-                ids.insert(id)
-                merged.append(r)
-            }
+            // What only the account's copy has, as it has it (all of it, the same id twice included).
+            for r in theirList where !((r["id"] as? String).map(ids.contains) ?? false) { merged.append(r) }
             out[part] = merged
         }
         return out

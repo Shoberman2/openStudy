@@ -79,6 +79,51 @@ final class AccountSaveTests: XCTestCase {
         XCTAssertEqual(back.cards.count, 2)
     }
 
+    func testTheSameIdTwiceOnEitherSideIsKeptAndNeverCrashes() throws {
+        // This iPhone holds the same card twice: both are saved as they are.
+        var lib = phoneLibrary()
+        lib.cards.append(lib.cards[0])
+        var web = webCopy()
+        // The account's copy holds a page twice, under an id this iPhone has, with a different unread
+        // field in each, and a card it doesn't have twice.
+        web["pages"] = [
+            ["id": "pg1", "projectId": "p1", "kind": "screenshot", "text": "a", "createdAt": "2026-12-01T00:00:00.000Z", "sourceTitle": "First"],
+            ["id": "pg1", "projectId": "p1", "kind": "screenshot", "text": "b", "createdAt": "2026-12-01T00:00:00.000Z", "sourceTitle": "Second", "sourceBook": "Kept"],
+        ]
+        let picture: [String: Any] = ["id": "c9", "lessonId": "l1", "projectId": "p1", "kind": "picture", "statement": "A cell diagram",
+                                      "srs": ["state": "new", "ease": 2.5, "interval": 0, "due": "2026-12-01T00:00:00.000Z", "reps": 0, "lapses": 0]]
+        web["cards"] = [picture, picture]
+        let copy = try AccountSave.copy(lib, over: web)
+        XCTAssertEqual(ids(copy, "cards"), ["c1", "c1", "c9", "c9"], "nothing on either side is dropped")
+        XCTAssertEqual(ids(copy, "pages"), ["pg1"], "this iPhone's page wins over both of the copy's")
+        XCTAssertEqual(record(copy, "pages", "pg1")?["text"] as? String, "Cells make energy.")
+        XCTAssertEqual(record(copy, "pages", "pg1")?["sourceTitle"] as? String, "First", "the first of the copy's records wins")
+        XCTAssertEqual(record(copy, "pages", "pg1")?["sourceBook"] as? String, "Kept", "an unread field only the second has is kept")
+    }
+
+    func testACardsScheduleKeepsWhatTheIPhoneDoesNotReadInIt() throws {
+        var web = webCopy()
+        web["cards"] = [["id": "c1", "lessonId": "l1", "projectId": "p1", "kind": "fact", "statement": "old",
+                         "srs": ["state": "review", "ease": 2.1, "interval": 9, "due": "2026-12-20T00:00:00.000Z", "reps": 4, "lapses": 1,
+                                 "stability": 12.5]]]
+        let copy = try AccountSave.copy(phoneLibrary(), over: web)
+        let srs = record(copy, "cards", "c1")?["srs"] as? [String: Any]
+        XCTAssertEqual(srs?["stability"] as? Double, 12.5, "a field the web adds to the schedule later survives")
+        XCTAssertEqual(srs?["state"] as? String, "new", "this iPhone's schedule wins where both have a field")
+    }
+
+    func testTheProfileAndStatsMergeLeavesRecordsAlone() {
+        var lib = phoneLibrary()
+        lib.cards.append(lib.cards[0])
+        var other = phoneLibrary()
+        other.stats.xp = 99
+        other.cards = []
+        lib.mergeProfileAndStats(other)
+        XCTAssertEqual(lib.stats.xp, 99)
+        XCTAssertEqual(lib.cards.count, 2)
+        XCTAssertEqual(lib.events.count, 1)
+    }
+
     func testACopyThatIsNotALibraryIsNeverReplaced() {
         XCTAssertThrowsError(try AccountSave.copy(phoneLibrary(), over: ["projects": "not a list"]))
     }

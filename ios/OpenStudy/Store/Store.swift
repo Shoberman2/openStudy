@@ -578,21 +578,16 @@ final class Store: ObservableObject {
         // Said only when something came in. Not reached (offline): it tries again when the app comes back.
         let line = await bringInFromAccount(first: true)
         if let line, line.hasPrefix("Brought in") { toast = line }
-        // Checked (whatever the account had): from now on this iPhone saves its library to the account (spec 35).
-        if lastBringInReached, AccountController.shared.isSignedIn(as: userId) { accountSaver.accountReady(userId) }
     }
 
     /// Accounts whose first bring-in is being read now.
     private var bringingIn: Set<String> = []
-    /// The last bring-in reached the account (it had a copy or none).
-    private var lastBringInReached = false
 
     /// Brings in what the account saved from the web (spec 29): only what this iPhone doesn't have,
     /// never replacing its own. Returns what to say, or nil when nothing should be said (signed out
     /// meanwhile, or Reset meanwhile).
     func bringInFromAccount(first: Bool) async -> String? {
         let before = resets
-        lastBringInReached = false
         let read = await AccountController.shared.readAccountCopy()
         guard before == resets else { return nil }
         switch read {
@@ -609,10 +604,12 @@ final class Store: ObservableObject {
             // only when the copy held something: one saved empty on the web is read again until it has pages.
             let held = !copy.projects.isEmpty || !copy.pages.isEmpty
             if held, saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
-            lastBringInReached = true
+            // Checked (whatever the account had, at sign-in or from Profile): from now on this iPhone saves
+            // its library to the account (spec 35).
+            accountSaver.accountReady(userId)
             return added.line
-        case .none:
-            lastBringInReached = true
+        case .none(let userId):
+            if AccountController.shared.isSignedIn(as: userId) { accountSaver.accountReady(userId) }
             return BroughtIn().line
         case .signedOut:
             return nil

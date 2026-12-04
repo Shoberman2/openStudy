@@ -256,6 +256,8 @@ public struct Srs: Codable, Equatable, Hashable {
     public var reps: Int
     public var lapses: Int
 
+    enum CodingKeys: String, CodingKey, CaseIterable { case state, ease, interval, due, reps, lapses }
+
     public static func fresh(now: Date = Date()) -> Srs {
         Srs(state: "new", ease: 2.5, interval: 0, due: ISO.string(now), reps: 0, lapses: 0)
     }
@@ -397,6 +399,15 @@ public struct Library: Codable, Equatable {
         mergeList(&pages, other.pages)
         mergeList(&lessons, other.lessons)
         mergeList(&cards, other.cards)
+        mergeProfileAndStats(other)
+        let seen = Set(events.map { $0.t + $0.name })
+        events.append(contentsOf: other.events.filter { !seen.contains($0.t + $0.name) })
+        events.sort { $0.t < $1.t }
+    }
+
+    /// The profile and stats part of a merge: the profile when this side has not set one up, and the better
+    /// stats values (XP, the days studied and the longest streak, spec 27). Records and events are untouched.
+    public mutating func mergeProfileAndStats(_ other: Library) {
         if other.profile.onboarded && !profile.onboarded { profile = other.profile }
         // The longest streak each side's own days make, before they combine: a day from the other side
         // can move a free repair and shorten a run, but never the longest (spec 27).
@@ -412,9 +423,6 @@ public struct Library: Codable, Equatable {
         // The longest streak is kept: the longest either side made, or the merged days make (spec 27).
         stats.longestStreak = max(stats.longestStreak, longestBefore)
         StreakEngine.keepLongest(&self)
-        let seen = Set(events.map { $0.t + $0.name })
-        events.append(contentsOf: other.events.filter { !seen.contains($0.t + $0.name) })
-        events.sort { $0.t < $1.t }
     }
 
     public func nextColor() -> ProjectColor {

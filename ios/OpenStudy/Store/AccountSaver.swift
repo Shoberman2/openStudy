@@ -18,8 +18,11 @@ final class AccountSaver: ObservableObject {
     private var ready: Set<String> = []
     private var timer: Task<Void, Never>?
     private var firstChange: Date?
-    private var saving = false
-    private var again = false
+    /// The last save asked for. Saves run one after another, each in its own task, so cancelling the
+    /// timer never cancels a save it started.
+    private var chain: Task<Void, Never>?
+    /// A save is waiting for the one before it to finish: a new ask joins it.
+    private var queued = false
     /// The copy this iPhone saved last, so an unchanged copy is not read again.
     private var cached: (userId: String, version: Int, json: [String: Any])?
 
@@ -57,7 +60,7 @@ final class AccountSaver: ObservableObject {
     /// The account's first bring-in on this iPhone was checked (or was done before): its library can be saved.
     func accountReady(_ userId: String) {
         ready.insert(userId)
-        Task { await saveNow() }
+        requestSave()
     }
 
     func isReady(_ userId: String) -> Bool { ready.contains(userId) }
@@ -73,7 +76,7 @@ final class AccountSaver: ObservableObject {
         timer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, due.timeIntervalSinceNow) * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            await self?.saveNow()
+            self?.requestSave()
         }
     }
 
@@ -84,25 +87,45 @@ final class AccountSaver: ObservableObject {
             UIApplication.shared.endBackgroundTask(task)
             task = .invalid
         }
+        // The save running now finishes first; this one comes after it and sees every change.
+        let save = requestSave()
         Task {
-            await saveNow()
+            await save.value
             if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         }
     }
 
-    func saveNow() async {
+    /// Asks for a save after the one running, if any. Returns the save, to wait for it.
+    @discardableResult
+    func requestSave() -> Task<Void, Never> {
         timer?.cancel()
         timer = nil
         firstChange = nil
-        guard let store, let userId = signedInId, ready.contains(userId) else { return }
-        if saving { again = true; return }
-        saving = true
-        defer {
-            saving = false
-            if again { again = false; Task { await saveNow() } }
+        if queued, let chain { return chain }
+        queued = true
+        let before = chain
+        let save = Task { [weak self] in
+            await before?.value
+            self?.queued = false
+            await self?.performSave()
         }
+        chain = save
+        return save
+    }
+
+    /// The library is what this iPhone last saved to the account: nothing to send. An edit undone after a
+    /// failed try shows as saved again.
+    private func unchanged(_ fingerprint: String, _ userId: String) -> Bool {
+        let s = Self.state(userId)
+        guard fingerprint == s.mine else { return false }
+        if s.status != .saved { update(userId) { $0.status = .saved } }
+        return true
+    }
+
+    private func performSave() async {
+        guard let store, let userId = signedInId, ready.contains(userId) else { return }
         // Nothing is sent when the library has not changed since this iPhone's last save to this account.
-        if AccountSave.fingerprint(store.library) == Self.state(userId).mine { return }
+        if unchanged(AccountSave.fingerprint(store.library), userId) { return }
         for _ in 0..<3 {
             let resets = store.resets
             var base: [String: Any]?
@@ -127,12 +150,12 @@ final class AccountSaver: ObservableObject {
                 update(userId) { $0.status = .failed }
                 return
             }
-            // A Reset while the copy was read: the cleared library is saved after it.
-            guard store.resets == resets, signedInId == userId else { again = true; return }
+            // A Reset (or another sign-in) while the copy was read: the save is asked for again after this one.
+            guard store.resets == resets, signedInId == userId else { requestSave(); return }
             // The library as it is now, read after the copy.
             let lib = store.library
             let mine = AccountSave.fingerprint(lib)
-            if mine == Self.state(userId).mine { return }
+            if unchanged(mine, userId) { return }
             guard let copy = try? AccountSave.copy(lib, over: base) else { update(userId) { $0.status = .failed }; return }
             guard let body = AccountSave.body(copy) else { update(userId) { $0.status = .tooLarge }; return }
             let pages = (copy["pages"] as? [Any])?.count ?? 0

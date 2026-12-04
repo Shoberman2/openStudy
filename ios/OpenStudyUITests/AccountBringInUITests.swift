@@ -45,7 +45,7 @@ final class AccountBringInUITests: XCTestCase {
         app.launchArguments = ["-demo", "-screen", "profile"]
         app.launch()
         if app.buttons["Sign out"].waitForExistence(timeout: 8) { tap(app, "Sign out") }
-        see(app, "Sign in to bring in the library you saved on the web.")
+        see(app, "Sign in to save your library to your account.")
         shot("profile-signed-out")
         app.terminate()
 
@@ -64,5 +64,34 @@ final class AccountBringInUITests: XCTestCase {
         tap(app, "Back")
         see(app, project)
         shot("home-with-web-project")
+    }
+
+    /// Spec 35 against a live server: with the app left open, an edit is saved to the account about 20
+    /// seconds later, without going to the background. Runs only when `TEST_RUNNER_PROBE_SAVE_NAME` is
+    /// given too (the name it sets), with a throwaway account already signed in once on this iPhone.
+    func testAnEditIsSavedToTheAccountWhileTheAppStaysOpen() throws {
+        guard let email = env["PROBE_EMAIL"], let password = env["PROBE_PASSWORD"], let name = env["PROBE_SAVE_NAME"] else {
+            throw XCTSkip("No throwaway account given")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "profile"]
+        app.launchEnvironment = ["DEBUG_SIGN_IN_EMAIL": email, "DEBUG_SIGN_IN_PASSWORD": password]
+        app.launch()
+        // The launch's own bring-in and save finish first (the line shows the stored status before them).
+        see(app, "Signed in as")
+        RunLoop.current.run(until: Date().addingTimeInterval(15))
+        // The last save is at least a minute old, so "Saved just now" below can only be the edit's save.
+        let old = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'minute ago' OR label CONTAINS 'minutes ago'")).firstMatch
+        XCTAssertTrue(old.waitForExistence(timeout: 150), "no older save: \(labels(app))")
+        shot("profile-saved-earlier")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("\(name)\n")
+        print("PROBE edited at \(Date())")
+        // Saved while the app stays open: about 20 seconds after the edit.
+        see(app, "Saved just now", timeout: 45)
+        print("PROBE saved seen at \(Date())")
+        shot("profile-saved-after-edit")
     }
 }
