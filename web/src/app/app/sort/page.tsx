@@ -39,6 +39,7 @@ import {
   savedPages,
   fillDefinitions,
   nameGroupPages,
+  pagesUsed,
   sortablePages,
   starterPageIds,
   triageGroups,
@@ -151,6 +152,8 @@ export default function SortPage() {
   const [sourceOf, setSourceOf] = useState<StudyIdea | null>(null);
   const [filing, setFiling] = useState<{ i: number; n: number; title: string } | null>(null);
   const [filed, setFiledState] = useState<Filed | null>(readFiled);
+  // A filing that could not be saved (storage full): said on the page, and nothing was filed.
+  const [saveError, setSaveError] = useState(false);
   const setFiled = (f: Omit<Filed, "at"> | null) => setFiledState(writeFiled(f));
   const choices = lib.webStudy?.choices;
 
@@ -336,7 +339,8 @@ export default function SortPage() {
   /**
    * Files a set's pages (spec 23), as one change against what every tab has stored: only pages still
    * in the inbox are filed, the topics keep only cards from the starter bite's pages, and the rest wait
-   * for Find more ideas. Null when nothing was left to file, "stopped" after a Reset.
+   * for Find more ideas. Null when nothing was left to file, "stopped" after a Reset, "failed" when it
+   * could not be saved (storage full), with nothing saved.
    */
   const fileInto = async (
     g: Group,
@@ -345,7 +349,7 @@ export default function SortPage() {
     target: { match?: Project; projectId: string },
     since: string | undefined,
     opts: { quotes: QuoteDraft[]; focus?: Project["focus"]; quotesAsked: boolean; after?: (l: Library, filed: { ids: string[]; rest: string[] }) => Library },
-  ): Promise<{ lib: Library; ids: string[]; rest: string[] } | null | "stopped"> => {
+  ): Promise<{ lib: Library; ids: string[]; rest: string[] } | null | "stopped" | "failed"> => {
     let filed: { ids: string[]; rest: string[] } | null = null;
     try {
       const after = await commitChange((l) => {
@@ -358,23 +362,31 @@ export default function SortPage() {
         if (!built.lessons.length && result.lessons.length) return l;
         const quotes = opts.quotes.filter((q) => (q.pageId ? free.bite.has(q.pageId) : free.whole));
         let next: Library;
+        let saved: BuildResult;
         if (target.match) {
           const m = l.projects.find((p) => p.id === target.match!.id)!;
           const hasQuotes = l.lessons.some((x) => x.projectId === m.id && x.kind === "quotes");
-          next = logEvent(extendProject(l, m.id, free.ids, built, hasQuotes || m.focus === "ideas+quotes" ? built.quotes : []), "pages_added", { pages: free.ids.length, projectId: m.id });
+          saved = { ...built, quotes: hasQuotes || m.focus === "ideas+quotes" ? built.quotes : [] };
+          next = logEvent(extendProject(l, m.id, free.ids, built, saved.quotes), "pages_added", { pages: free.ids.length, projectId: m.id });
         } else {
           const focus = opts.focus ?? (quotes.length ? "ideas+quotes" : "ideas");
+          saved = { ...built, quotes };
           next = addProject(l, { ...g, pageIds: free.ids }, { ...materialize(target.projectId, built, quotes), projectId: target.projectId }, { focus, quotesAsked: opts.quotesAsked });
         }
-        next = markUnbuilt(next, target.projectId, free.rest);
-        filed = { ids: free.ids, rest: free.rest };
+        // Part of the bite was filed or deleted meanwhile, and topics drawn from it went too: starter pages
+        // that gave nothing that was saved wait for Find more ideas with the rest.
+        const used = pagesUsed(saved);
+        const rest = free.whole ? free.rest : [...free.rest, ...[...free.bite].filter((id) => !used.has(id))];
+        next = markUnbuilt(next, target.projectId, rest);
+        filed = { ids: free.ids, rest };
         return opts.after ? opts.after(next, filed) : next;
       }, since);
       const done = filed as { ids: string[]; rest: string[] } | null;
       return done ? { lib: after, ...done } : null;
     } catch (e) {
       if (e instanceof Error && e.message === CHANGE_STOPPED) return "stopped";
-      throw e;
+      setSaveError(true);
+      return "failed";
     }
   };
 
@@ -382,7 +394,8 @@ export default function SortPage() {
   const fileMany = async (list: Group[], progress: (p: { i: number; n: number; title: string }) => void) => {
     const since = resetEpoch();
     let projects = [...lib.projects];
-    const out = { sets: 0, created: 0, pages: 0, waiting: 0, smart: false, categories: new Set<string>(), stopped: false };
+    const out = { sets: 0, created: 0, pages: 0, waiting: 0, smart: false, categories: new Set<string>(), stopped: false, failed: false };
+    setSaveError(false);
     for (const [i, g] of list.entries()) {
       progress({ i: i + 1, n: list.length, title: g.title.trim() });
       const starter = starterPageIds(g.pageIds, starredIn(g));
@@ -397,8 +410,8 @@ export default function SortPage() {
       const projectId = match?.id ?? newId();
       const quotes = !match && g.type === "book" && result.quotes.length >= 3 ? result.quotes : [];
       const r = await fileInto(g, starter, result, { match, projectId }, since, { quotes, quotesAsked: true });
-      if (r === "stopped") {
-        out.stopped = true;
+      if (r === "stopped" || r === "failed") {
+        out[r] = true;
         break;
       }
       if (!r) continue;
@@ -418,6 +431,7 @@ export default function SortPage() {
     const r = await fileMany(list, setFiling);
     setFiling(null);
     // Stopped by a Reset, or another tab filed them all first: nothing happened here to count or show.
+    // After a failed save, the sets filed before it are counted and the failure is shown.
     if (r.stopped || !r.sets) return;
     const props = { sets: r.sets, pages: r.pages, waiting: r.waiting };
     update((l) => appendPilotEvent(logEvent(l, "sets_filed", props), "sets_filed", props));
@@ -429,8 +443,9 @@ export default function SortPage() {
     const starter = starterPageIds(g.pageIds, starredIn(g));
     const pages = await withDefinitions(starter.map((id) => byId.get(id)!).filter(Boolean), saveStored(since));
     const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(pages), lib.profile);
+    setSaveError(false);
     const r = await fileInto(g, starter, result, { match: project, projectId: project.id }, since, { quotes: [], quotesAsked: true });
-    if (r && r !== "stopped") router.push(`/app/p/${project.id}`);
+    if (r && r !== "stopped" && r !== "failed") router.push(`/app/p/${project.id}`);
   };
 
   // Unsorted and "Loose notes" stay here for the user to decide (spec 9.6).
@@ -444,13 +459,15 @@ export default function SortPage() {
     setBulk(null);
     if (r.stopped) return;
     if (r.sets) update((l) => logEvent(l, "organize_all", { projects: r.created, pages: r.pages, categories: r.categories.size, smart: r.smart }));
-    router.push("/app");
+    // A failed save stays on Sort with its message; the rest is still here to try again.
+    if (!r.failed) router.push("/app");
   };
 
   // One tap from the shortlist: make (or extend) that set and open the topic holding the first idea.
   const shortGroup = shortlist ? (visible ?? []).find((g) => g.key === shortlist.groupKey) : undefined;
   const startShortlist = async (g: Group, list: Shortlist) => {
     setStartingDrill(true);
+    setSaveError(false);
     const since = resetEpoch();
     // A big set starts from a starter bite that holds the shortlisted ideas (spec 23); the rest wait.
     const starter = starterPageIds(g.pageIds, new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]));
@@ -477,7 +494,7 @@ export default function SortPage() {
         return logged;
       },
     });
-    if (!r || r === "stopped") {
+    if (!r || r === "stopped" || r === "failed") {
       setStartingDrill(false);
       return;
     }
@@ -494,6 +511,11 @@ export default function SortPage() {
     <>
       <BackHeader href="/app" title="Sort pages" />
       <Page>
+        {saveError && (
+          <p role="alert" className="mb-5 text-[16px] font-bold text-red">
+            Could not save. Storage may be full. Free some space and try again.
+          </p>
+        )}
         {!visible ? (
           <div className="flex items-center gap-3 py-16 text-muted">
             <LoaderCircle className="animate-spin" size={22} /> Grouping pages by book
@@ -822,9 +844,10 @@ export default function SortPage() {
           onUpdate={saveStored(creating.since)}
           onCreate={async (c) => {
             const { g, starter, since } = creating;
+            setSaveError(false);
             const r = await fileInto(g, starter, c.result, { projectId: c.projectId }, since, { quotes: c.quotes, focus: c.focus, quotesAsked: c.quotesAsked, after: c.after });
             setCreating(null);
-            if (!r || r === "stopped") return;
+            if (!r || r === "stopped" || r === "failed") return;
             // Straight into the first drill (spec 17.2); the set's screen comes after.
             const first = currentLesson(projectLessons(r.lib, c.projectId));
             router.push(first ? `/app/learn/${first.id}` : `/app/p/${c.projectId}`);
