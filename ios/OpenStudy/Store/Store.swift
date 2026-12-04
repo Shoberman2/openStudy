@@ -444,8 +444,9 @@ final class Store: ObservableObject {
 
     private func begin(_ lesson: Lesson) {
         var rng = SystemRandomNumberGenerator()
-        let isClass = SessionBuilder.usesClassMix(projectIsClass: library.project(lesson.projectId)?.isClass ?? false, cards: library.cards(of: lesson.id))
-        let ex = SessionBuilder.build(lesson: lesson, cards: library.cards(of: lesson.id), projectCards: library.cards(ofProject: lesson.projectId), profile: library.profile, isClass: isClass, rng: &rng)
+        // Class and "other" sets follow the drill rules (spec 38); a mostly-definition lesson plays like a class.
+        let drill = SessionBuilder.usesDrillRules(library.project(lesson.projectId))
+        let ex = SessionBuilder.build(lesson: lesson, cards: library.cards(of: lesson.id), projectCards: library.cards(ofProject: lesson.projectId), profile: library.profile, drill: drill, rng: &rng)
         guard !ex.isEmpty else { toast = "This lesson has no cards yet"; return }
         library.log("session_start", ["lessonKind": .string(lesson.kind), "level": .number(Double(lesson.level)), "projectId": .string(lesson.projectId),
                                       "concepts": .number(Double(SessionBuilder.conceptCount(ex, cards: library.cards(of: lesson.id))))])
@@ -456,7 +457,8 @@ final class Store: ObservableObject {
         guard plusAllowed(sample: !hasOwnProjects, from: "practice", then: { [weak self] in _ = self?.startPractice() }) else { return true }
         var rng = SystemRandomNumberGenerator()
         // Cards studied since proof of recall began are asked from memory (spec 36).
-        let ex = SessionBuilder.practice(cards: library.cards, profile: library.profile, recall: Set(proofLog.exposures.keys), rng: &rng)
+        let ex = SessionBuilder.practice(cards: library.cards, profile: library.profile, recall: Set(proofLog.exposures.keys),
+                                         drillProjects: SessionBuilder.drillProjects(library.projects), rng: &rng)
         guard !ex.isEmpty else { return false }
         library.log("session_start", ["lessonKind": .string("review"), "level": .number(0), "concepts": .number(Double(SessionBuilder.conceptCount(ex, cards: library.cards)))])
         session = SessionLaunch(lessonId: nil, projectId: nil, exercises: ex, title: "Practice")
@@ -468,7 +470,8 @@ final class Store: ObservableObject {
         guard c.lessons.count == 2 else { return }
         guard plusAllowed(sample: c.projects.allSatisfy { isSample($0) }, from: "connection", then: { [weak self] in self?.startConnection(c) }) else { return }
         var rng = SystemRandomNumberGenerator()
-        let ex = SessionBuilder.connection(library.cards(of: c.lessons[0]), library.cards(of: c.lessons[1]), profile: library.profile, rng: &rng)
+        let ex = SessionBuilder.connection(library.cards(of: c.lessons[0]), library.cards(of: c.lessons[1]), pool: library.cards, profile: library.profile,
+                                           drillProjects: SessionBuilder.drillProjects(library.projects), rng: &rng)
         guard !ex.isEmpty else { return }
         library.log("connection_practice", [:])
         let names = c.projects.compactMap { library.project($0)?.title }
@@ -537,24 +540,26 @@ final class Store: ObservableObject {
 
     /// "Review your misses": a normal session from the cards missed in a test.
     func startMisses(_ cardIds: [String], projectId: String?) {
-        let cards = library.cards.filter { cardIds.contains($0.id) }
-        guard !cards.isEmpty else { return }
-        var rng = SystemRandomNumberGenerator()
-        let defs = library.cards.filter(\.isDefinition)
-        let extra = cards.flatMap { SessionBuilder.longWords($0.statement) }
-        let pool = library.cards.filter { $0.projectId == cards[0].projectId && !$0.isPicture }
-        let blanks = SessionBuilder.KeyBlanks(pool: pool)
-        let ex = cards.enumerated().map { i, c -> Exercise in
-            // Mostly multiple choice, a fill-in on a key word, a true or false on a concept card (spec 13.8).
-            if !c.isQuote && !c.isDefinition && !c.isPicture {
-                if i % 4 == 1, blanks.word(c) != nil { return SessionBuilder.make(.bank, card: blanks.withBlank(c), extraWords: extra, rng: &rng) }
-                if i % 4 == 3, c.isConcept, !(c.distractors ?? []).isEmpty { return SessionBuilder.make(.tf, card: c, extraWords: extra, rng: &rng) }
-                return SessionBuilder.cardMC(c, pool: pool, index: i, extraWords: extra, defs: defs, blanks: blanks, rng: &rng)
-            }
-            let kind: ExerciseKind = c.isQuote ? .qBank3 : c.isDefinition ? (i % 2 == 0 ? .defMc : .termType) : .mc
-            return SessionBuilder.make(kind, card: c, extraWords: extra, defs: defs, rng: &rng)
-        }
+        start(misses: missesExercises(cardIds), projectId: projectId)
+    }
+
+    /// Starts a review of misses built by `missesExercises`, unless it has nothing to ask.
+    func start(misses ex: [Exercise], projectId: String?) {
+        guard !ex.isEmpty else { return }
         session = SessionLaunch(lessonId: nil, projectId: projectId, exercises: ex, title: "Review your misses", recordsProof: false)
+    }
+
+    /// The review of misses' questions; empty when no missed card has anything to ask, and then the test
+    /// results offer no review, as on the web (spec 38).
+    func missesExercises(_ cardIds: [String]) -> [Exercise] {
+        let cards = library.cards.filter { cardIds.contains($0.id) }
+        guard !cards.isEmpty else { return [] }
+        var rng = SystemRandomNumberGenerator()
+        let pool = library.cards.filter { $0.projectId == cards[0].projectId && !$0.isPicture }
+        // Mostly multiple choice, a fill-in on a key word, a true or false on a concept card (spec 13.8), by the set's rules (spec 38).
+        // Wrong answers come from the test's own set, as on the web.
+        return SessionBuilder.fromCards(cards, pool: pool, defs: pool.filter(\.isDefinition),
+                                        drillProjects: SessionBuilder.drillProjects(library.projects), rng: &rng)
     }
 
     var plan: StudyPlan { PlanEngine.build(library) }

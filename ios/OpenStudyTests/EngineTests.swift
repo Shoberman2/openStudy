@@ -344,7 +344,8 @@ final class EngineTests: XCTestCase {
         let ex = SessionBuilder.practice(cards: lib.cards, profile: lib.profile, now: now, rng: &rng)
         XCTAssertEqual(ex.count, 12)
         XCTAssertGreaterThanOrEqual(Set(ex.compactMap { id in lib.cards.first { $0.id == id.cardId }?.projectId }).count, 2)
-        XCTAssertTrue(ex.allSatisfy { [.mc, .bank, .type, .qBank3, .qLetters, .tf, .qBank1].contains($0.kind) })
+        // Definitions are asked by meaning or recalled by their term, as on the web (spec 38).
+        XCTAssertTrue(ex.allSatisfy { [.mc, .bank, .type, .qBank3, .qLetters, .tf, .qBank1, .defMc, .termType].contains($0.kind) })
     }
 
     // MARK: Lesson titles (spec 4.5), parity with web/src/engine/titles.test.ts

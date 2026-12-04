@@ -258,23 +258,30 @@ public enum PracticeTest {
         let lessons = lib.lessons(of: project.id)
         // Practice tests skip picture cards (spec 11.2).
         var buckets = lessons.map { l in SessionBuilder.orderCards(lib.cards(of: l.id).filter { !$0.isPicture }, now: Date()) }
-        var picked: [Card] = []
-        while picked.count < 20, buckets.contains(where: { !$0.isEmpty }) {
-            for i in buckets.indices where picked.count < 20 && !buckets[i].isEmpty { picked.append(buckets[i].removeFirst()) }
+        var queue: [Card] = []
+        while buckets.contains(where: { !$0.isEmpty }) {
+            for i in buckets.indices where !buckets[i].isEmpty { queue.append(buckets[i].removeFirst()) }
         }
         let projectCards = lib.cards(ofProject: project.id)
         let defs = projectCards.filter(\.isDefinition)
         let extra = projectCards.flatMap { SessionBuilder.longWords($0.statement) }
         let pool = projectCards.filter { !$0.isPicture }
         let blanks = SessionBuilder.KeyBlanks(pool: pool)
-        return picked.enumerated().map { i, c in
-            if c.isQuote { return SessionBuilder.make(.qLetters, card: c, extraWords: extra, rng: &rng) }
-            if c.isDefinition { return SessionBuilder.make(i % 3 == 2 ? .defMc : .termType, card: c, extraWords: extra, defs: defs, rng: &rng) }
-            // Recall on key words and concept answers; never a word-swap true or false (spec 13.8).
-            if i % 4 == 1, blanks.word(c) != nil { return SessionBuilder.make(.type, card: blanks.withBlank(c), extraWords: extra, rng: &rng) }
-            if i % 4 == 3, c.isConcept, !(c.distractors ?? []).isEmpty { return SessionBuilder.make(.tf, card: c, extraWords: extra, rng: &rng) }
-            return SessionBuilder.cardMC(c, pool: pool, index: i, extraWords: extra, defs: defs, blanks: blanks, rng: &rng)
+        let drill = SessionBuilder.usesDrillRules(project)
+        var out: [Exercise] = []
+        // A class card with nothing of its own to ask is skipped and the next card takes its place (spec 38).
+        for c in queue where out.count < 20 {
+            let i = out.count
+            // Quotes alternate as the web: a word bank in even slots, first letters in odd ones (spec 38).
+            if c.isQuote { out.append(SessionBuilder.make(i % 2 == 1 ? .qLetters : .qBank3, card: c, extraWords: extra, rng: &rng)); continue }
+            let e = c.isDefinition
+                ? SessionBuilder.reviewedDefinition(c, i % 3 == 2 ? .defMc : .termType, pool: pool, blanks: blanks, drill: drill, extraWords: extra, defs: defs, rng: &rng)
+                // Recall on key words and concept answers; never a word-swap true or false (spec 13.8).
+                : SessionBuilder.reviewedFact(c, pool: pool, blanks: blanks, drill: drill, index: i, slot: i % 4 == 1 ? .type : i % 4 == 3 ? .tf : .m,
+                                              extraWords: extra, defs: defs, rng: &rng)
+            if let e { out.append(e) }
         }
+        return out
     }
 
     public static func score(log: [(cardIds: [String], passed: Bool)], lib: Library, projectId: String) -> TestResult {

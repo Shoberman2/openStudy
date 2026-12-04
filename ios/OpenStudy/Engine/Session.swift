@@ -55,8 +55,9 @@ public struct Exercise: Identifiable, Equatable {
         case .match: return "Match the pairs"
         case .flash: return "Recall it, then check"
         case .apply: return "How would you use this?"
-        case .defMc: return "Pick the definition"
-        case .termType: return "Type the term"
+        // Code reads as code (spec 16): "head(df)" is something you write and something that does a job.
+        case .defMc: return AnswerChecker.isCode(body) ? "Pick what it does" : "Pick the definition"
+        case .termType: return AnswerChecker.isCode(answer) ? "Write the code" : "Type the term"
         case .explain: return "Teach it back"
         case .qBank1, .qBank3: return "Complete the quote"
         case .qOrder: return "Put the quote in order"
@@ -64,6 +65,15 @@ public struct Exercise: Identifiable, Equatable {
         case .qRecall: return "Write the quote from memory"
         case .picture: return "Recall what this page shows"
         }
+    }
+}
+
+public extension Exercise {
+    /// One filled blank, for grading and for the chip's color alike: code is compared as code (exact names
+    /// and operators, spacing aside); words ignore case.
+    func blankMatches(_ given: String, _ blank: String) -> Bool {
+        kind == .bank && AnswerChecker.isCode(blank) ? CodeNotes.normalizeCode(given) == CodeNotes.normalizeCode(blank)
+            : given.lowercased() == blank.lowercased()
     }
 }
 
@@ -90,7 +100,14 @@ public enum SessionBuilder {
         return due + new + rest
     }
 
-    public static func build<R: RandomNumberGenerator>(lesson: Lesson, cards: [Card], projectCards: [Card] = [], profile: Profile, isClass: Bool = false, now: Date = Date(), rng: inout R) -> [Exercise] {
+    /// Class and "other" sets follow the drill rules (spec 38): fill-ins only where the card brings its own
+    /// wrong answers, no whole-page questions, and recognition before recall at the first levels.
+    public static func usesDrillRules(_ project: Project?) -> Bool { ["class", "other"].contains(project?.kind ?? "book") }
+
+    /// The ids of the class and "other" sets, for sessions that mix cards from several sets.
+    public static func drillProjects(_ projects: [Project]) -> Set<String> { Set(projects.filter { usesDrillRules($0) }.map(\.id)) }
+
+    public static func build<R: RandomNumberGenerator>(lesson: Lesson, cards: [Card], projectCards: [Card] = [], profile: Profile, drill: Bool = false, now: Date = Date(), rng: inout R) -> [Exercise] {
         let all = cards.filter { $0.lessonId == lesson.id }
         guard !all.isEmpty else { return [] }
         // Picture cards (spec 11.2) play only as picture exercises, at most 3, never first.
@@ -102,13 +119,17 @@ public enum SessionBuilder {
         let length = sessionLength - nPictures
         let pool = (projectCards.isEmpty ? cards : projectCards).filter { !$0.isPicture }
         var picker = Picker(order: orderCards(own, now: now))
+        var recallCards = Set<String>()
         var out = lesson.isQuotes
             ? quoteSession(&picker, lesson: lesson, pool: pool, length: length, rng: &rng)
-            : lessonSession(&picker, lesson: lesson, own: own, pool: pool, isClass: isClass, profile: profile, length: length, rng: &rng)
-        // Flashcards replace one slot when the user picked them (never the first).
+            : lessonSession(&picker, lesson: lesson, own: own, pool: pool, drill: drill, profile: profile, length: length, recallCards: &recallCards, rng: &rng)
+        // Flashcards replace one slot when the user picked them (never the first), never the recall question
+        // or the recognition it builds on.
         if !lesson.isQuotes, profile.practice.contains("flash"), out.count > 2 {
             let idx = min(3, out.count - 1)
-            if out[idx].kind != .match && out[idx].kind != .apply, let c = own.first(where: { $0.id == out[idx].cardId }) {
+            let swapsRecall = out[idx].kind == .termType && recallCards.contains(out[idx].cardId)
+            let swapsRecognition = out.firstIndex { $0.cardIds.contains(where: recallCards.contains) } == idx
+            if out[idx].kind != .match && out[idx].kind != .apply, !swapsRecall, !swapsRecognition, let c = own.first(where: { $0.id == out[idx].cardId }) {
                 out[idx] = make(.flash, card: c, extraWords: [], rng: &rng)
             }
         }
@@ -127,7 +148,11 @@ public enum SessionBuilder {
             return nil
         }
         func unusedFirst(_ f: (Card) -> Bool) -> Card? { next(f) }
-        func available(_ f: (Card) -> Bool) -> [Card] { order.filter { (uses[$0.id] ?? 0) < 2 && f($0) } }
+        /// Cards with a use left, least used first (then priority order).
+        func available(_ f: (Card) -> Bool = { _ in true }) -> [Card] {
+            order.enumerated().filter { (uses[$0.element.id] ?? 0) < 2 && f($0.element) }
+                .sorted { ((uses[$0.element.id] ?? 0), $0.offset) < ((uses[$1.element.id] ?? 0), $1.offset) }.map(\.element)
+        }
         mutating func take(_ c: Card) { uses[c.id, default: 0] += 1 }
     }
 
@@ -158,10 +183,16 @@ public enum SessionBuilder {
         return plan
     }
 
-    /// Theme and class lessons (spec 13.8): a majority of multiple choice, two fill-ins and two others.
-    static func lessonSession<R: RandomNumberGenerator>(_ picker: inout Picker, lesson: Lesson, own: [Card], pool: [Card], isClass: Bool, profile: Profile, length: Int, rng: inout R) -> [Exercise] {
+    /// Theme and class lessons (spec 13.8): a majority of multiple choice, two fill-ins and two others. Class and
+    /// "other" sets follow the drill rules (spec 38); at levels 0 and 1 every set recalls one definition it has
+    /// already recognized in this session, by typing its term (spec 38).
+    static func lessonSession<R: RandomNumberGenerator>(_ picker: inout Picker, lesson: Lesson, own: [Card], pool: [Card], drill: Bool, profile: Profile,
+                                                        length: Int, recallCards: inout Set<String>, rng: inout R) -> [Exercise] {
         let defs = pool.filter(\.isDefinition)
         let ownDefs = own.filter(\.isDefinition)
+        // Word lists and glossaries practice like a class (spec 10.2): half or more of the cards are definitions.
+        let isClass = drill || usesClassMix(projectIsClass: false, cards: own)
+        let lvl = min(4, max(0, lesson.level))
         let extraWords = pool.flatMap { longWords($0.statement) }
         let blanks = KeyBlanks(pool: pool)
         let plan = slotPlan(level: lesson.level, length: length, apply: profile.goals.contains("apply"), match: isClass && ownDefs.count >= 4, rng: &rng)
@@ -169,32 +200,64 @@ public enum SessionBuilder {
         var asked = Set<String>()
         // A card plays at most one fill-in per session, so the same blank never shows up twice.
         var filled = Set<String>()
+        // Definitions picked out by meaning in this session, and every card:kind asked.
+        var recognized = Set<String>()
+        var chosen = Set<String>()
         var mcSlots = 0
         var deepUsed = false
-        let tfReady: (Card) -> Bool = { $0.isConcept && !($0.distractors ?? []).isEmpty }
+        func add(_ card: Card, _ e: Exercise) {
+            if card.isDefinition && (e.kind == .defMc || e.kind == .mc) { recognized.insert(card.id) }
+            chosen.insert("\(card.id):\(e.kind.rawValue)")
+            picker.take(card)
+            out.append(e)
+        }
 
         for slot in plan {
+            // Recall something already recognized: its term typed from its definition, code first.
+            if slot != .m, lvl <= 1, recallCards.isEmpty {
+                let seen: (Card) -> Bool = { recognized.contains($0.id) }
+                if let card = picker.next({ seen($0) && CodeNotes.isCode($0.term) && !($0.term ?? "").contains(" followed by ") }) ?? picker.next(seen),
+                   let recall = termType(card, hintAtArguments: true) {
+                    recallCards.insert(card.id)
+                    filled.insert(card.id)
+                    add(card, recall)
+                    continue
+                }
+            }
             switch slot {
             case .bank, .type:
-                if let card = picker.unusedFirst({ blanks.word($0) != nil && !filled.contains($0.id) }) {
+                let fillable: (Card) -> Bool = { c in
+                    guard !filled.contains(c.id) else { return false }
+                    if drill && !c.isDefinition { return drillBlank(c, blanks: blanks) != nil }
+                    return blanks.word(c) != nil && (!drill || lvl > 1 || !chosen.contains("\(c.id):def-mc"))
+                }
+                if let card = picker.next(fillable) {
                     filled.insert(card.id)
-                    let fc = blanks.withBlank(card)
-                    let kind: ExerciseKind = slot == .type ? (card.isDefinition ? .termType : .type) : (card.isDefinition && lesson.level <= 1 ? .defMc : .bank)
-                    picker.take(card); out.append(make(kind, card: fc, extraWords: extraWords, defs: defs, rng: &rng)); continue
+                    if let fc = drill && !card.isDefinition ? drillBlank(card, blanks: blanks) : blanks.withBlank(card) {
+                        let e: Exercise? = slot == .type
+                            ? (fc.isDefinition ? termType(fc) : make(.type, card: fc, extraWords: extraWords, rng: &rng))
+                            : (fc.isDefinition && lvl <= 1 ? defMC(fc, defs: defs, rng: &rng) : bank(fc, pool: drill ? [] : pool, rng: &rng))
+                        if let e { add(card, e); continue }
+                    }
                 }
             case .tf:
-                if let card = picker.unusedFirst(tfReady) {
-                    picker.take(card); out.append(make(.tf, card: card, extraWords: extraWords, rng: &rng)); continue
+                if let card = picker.next({ tfReady($0) && (!drill || !chosen.contains("\($0.id):tf")) }) {
+                    add(card, make(.tf, card: card, extraWords: extraWords, rng: &rng)); continue
                 }
             case .match:
-                var chosen: [Card] = []
-                for c in picker.available(\.isDefinition) where chosen.count < 4 {
-                    if !chosen.contains(where: { $0.term?.lowercased() == c.term?.lowercased() }) { chosen.append(c) }
+                var four: [Card] = []
+                for c in picker.available(\.isDefinition) where four.count < 4 {
+                    if !four.contains(where: { $0.term?.lowercased() == c.term?.lowercased() }) { four.append(c) }
                 }
-                if chosen.count == 4 { chosen.forEach { picker.take($0) }; out.append(makeMatch(chosen, rng: &rng)); continue }
+                if four.count == 4 {
+                    four.forEach { recognized.insert($0.id); picker.take($0) }
+                    // A class's definitions show in full: a cut-off clue can hide what tells two terms apart.
+                    out.append(makeMatch(four, fullDefinitions: drill, rng: &rng)); continue
+                }
             case .explain, .apply:
-                if !deepUsed, !out.isEmpty {
-                    let card = slot == .explain ? (picker.unusedFirst({ $0.isConcept || $0.isDefinition }) ?? picker.next()) : picker.unusedFirst({ !$0.isDefinition })
+                // As on the web, even when nothing before it could be asked: a thin lesson still has this question.
+                if !deepUsed {
+                    let card = slot == .explain ? (picker.next({ $0.isConcept || $0.isDefinition }) ?? picker.next()) : picker.next({ !$0.isDefinition })
                     if let card {
                         deepUsed = true
                         var e = make(slot == .apply ? .apply : .explain, card: card, extraWords: extraWords, rng: &rng)
@@ -203,7 +266,7 @@ public enum SessionBuilder {
                             e.hint = topic
                             e.body = "Explain \(topic) in your own words like you're teaching a friend."
                         }
-                        picker.take(card); out.append(e); continue
+                        add(card, e); continue
                     }
                 }
             case .m:
@@ -212,28 +275,162 @@ public enum SessionBuilder {
             // Multiple choice, or a slot above that could not be used.
             let k = mcSlots
             mcSlots += 1
-            if isClass, !ownDefs.isEmpty, k % 2 == 0, let card = picker.next(\.isDefinition, unusedOnly: true) {
-                picker.take(card); out.append(make(.defMc, card: card, extraWords: extraWords, defs: defs, rng: &rng)); continue
+            if (isClass && k % 2 == 0) || (lvl <= 1 && k == 0) {
+                // A class opens on code when it has some (spec 38).
+                let syntax = drill && lvl <= 1 && k == 0 ? picker.next({ $0.isDefinition && CodeNotes.isCode($0.term) }, unusedOnly: true) : nil
+                if let card = syntax ?? picker.next(\.isDefinition, unusedOnly: true),
+                   let e = defMC(card, defs: defs, rng: &rng)
+                    ?? (lvl <= 1 && k == 0 ? drillMC(card, pool: pool, blanks: blanks, defs: defs, filled: filled, chosen: chosen, rng: &rng) : nil) {
+                    add(card, e); continue
+                }
+            }
+            if drill {
+                // Only questions a card can carry by itself: no whole-page forms, no borrowed wrong answers.
+                for card in picker.available() {
+                    guard let e = drillMC(card, pool: pool, blanks: blanks, defs: defs, filled: filled, chosen: chosen, rng: &rng) else { continue }
+                    if e.kind == .mc && e.body.contains("____") { filled.insert(card.id) }
+                    add(card, e)
+                    break
+                }
+                continue
             }
             if let (card, e) = mixedMC(k: k, picker: picker, pool: pool, asked: &asked, extraWords: extraWords, defs: defs, rng: &rng) {
-                picker.take(card); out.append(e); continue
+                add(card, e); continue
             }
             // Nothing new to ask about an idea: a missing key word, then an idea question again, then any card.
             let fillable: (Card) -> Bool = { blanks.word($0) != nil && !filled.contains($0.id) }
             var again = Set<String>()
             if picker.available(fillable).isEmpty, let (card, e) = mixedMC(k: k, picker: picker, pool: pool, asked: &again, extraWords: extraWords, defs: defs, rng: &rng) {
-                picker.take(card); out.append(e); continue
+                add(card, e); continue
             }
-            guard let card = picker.unusedFirst(fillable) ?? picker.next() else { break }
-            picker.take(card)
+            guard let card = picker.next(fillable) ?? picker.next() else { continue }
             if card.isDefinition {
-                out.append(make(k % 2 == 0 ? .defMc : .mc, card: card, extraWords: extraWords, defs: defs, rng: &rng)); continue
+                add(card, k % 2 == 0 ? (defMC(card, defs: defs, rng: &rng) ?? make(.mc, card: card, extraWords: extraWords, defs: defs, rng: &rng))
+                                     : make(.mc, card: card, extraWords: extraWords, defs: defs, rng: &rng))
+                continue
             }
             let fc = blanks.word(card) != nil && !card.isConcept ? blanks.withBlank(card) : card
             if blanks.word(card) != nil { filled.insert(card.id) }
-            out.append(make(.mc, card: (fc.distractors ?? []).count >= 3 ? fc : card, extraWords: extraWords, defs: defs, rng: &rng))
+            add(card, make(.mc, card: (fc.distractors ?? []).count >= 3 ? fc : card, extraWords: extraWords, defs: defs, rng: &rng))
         }
         return out
+    }
+
+    static func tfReady(_ c: Card) -> Bool { c.isConcept && !(c.distractors ?? []).isEmpty }
+
+    // MARK: Drill rules (spec 38)
+
+    /// "takes O(n) time", "runs in O(log n)", "is written as O(1)": the stated bound is the blank.
+    static let statedBound = try! NSRegularExpression(pattern: WebText.js(#"(?:takes |runs in |is written as )([O\x{0398}\x{03A9}]\([^()]+\))(?= (?:time|space)\b|[.!?]?$)"#))
+
+    /// A fill-in for a class card that brings its own plausible wrong answers (2 or more of the same shape),
+    /// or other running times for a running time; nil when it has none. `typed`: the blank is typed, so it
+    /// needs no choices.
+    static func drillBlank(_ card: Card, blanks: KeyBlanks, typed: Bool = false) -> Card? {
+        guard !card.isConcept, card.kind == "fact" else { return nil }
+        let ns = card.statement as NSString
+        let stated = statedBound.firstMatch(in: card.statement, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) }
+        guard let word = stated ?? blanks.word(card) else { return nil }
+        if stated == nil && word != clozeOf(card) { return nil }
+        if word.range(of: "^big o$", options: [.regularExpression, .caseInsensitive]) != nil { return nil }
+        let notation = word.range(of: #"^[O\x{0398}\x{03A9}]\("#, options: .regularExpression) != nil
+        let shape = LessonBuilder.shapeClass(word)
+        let wrong = notation ? LessonBuilder.complexityDistractors(card.statement, word)
+            : (card.distractors ?? []).filter { !LessonBuilder.containsTerm(card.statement, $0) && !CodeNotes.isCode($0) && LessonBuilder.shapeClass($0) == shape }
+        if wrong.count < 2 && !typed { return nil }
+        var out = card
+        out.statement = notation ? "Use the tightest bound. \(card.statement)" : card.statement
+        out.cloze = word; out.question = nil; out.answer = nil; out.distractors = wrong; out.falseStatement = nil
+        return out
+    }
+
+    /// A class card's multiple choice: a definition picked by its term among other terms of the same kind
+    /// (code among code, as written), a concept's own question, or a fact's drill blank. Nil when the card
+    /// has nothing of its own to offer or already asked this.
+    static func drillMC<R: RandomNumberGenerator>(_ card: Card, pool: [Card], blanks: KeyBlanks, defs: [Card], filled: Set<String> = [], chosen: Set<String> = [], rng: inout R) -> Exercise? {
+        if card.isDefinition, let term = card.term, let definition = card.definition {
+            if chosen.contains("\(card.id):mc") { return nil }
+            let code = CodeNotes.isCode(term)
+            let len = (term as NSString).length
+            let terms = pool.enumerated()
+                .filter { $0.element.id != card.id && $0.element.isDefinition && CodeNotes.isCode($0.element.term) == code }
+                .sorted { a, b in
+                    let sa = a.element.lessonId == card.lessonId, sb = b.element.lessonId == card.lessonId
+                    if sa != sb { return sa }
+                    let da = abs((a.element.term! as NSString).length - len), db = abs((b.element.term! as NSString).length - len)
+                    return da != db ? da < db : a.offset < b.offset
+                }
+                .map { $0.element.term! }
+            let normalize: (String) -> String = code ? CodeNotes.normalizeCode : Shown.normalizeAnswer
+            var seen: Set<String> = [normalize(term)]
+            var options: [String] = []
+            for t in terms where options.count < 3 {
+                let key = normalize(t)
+                if seen.contains(key) || WebText.containsTerm(definition, t, caseSensitive: code) { continue }
+                seen.insert(key)
+                options.append(t)
+            }
+            if options.isEmpty { return chosen.contains("\(card.id):def-mc") ? nil : defMC(card, defs: defs, rng: &rng) }
+            var asTerm = card
+            asTerm.answer = term
+            var e = Exercise(kind: .mc, cardIds: [card.id])
+            e.body = prompt(asTerm)
+            e.answer = term
+            e.options = ([term] + options).shuffled(using: &rng)
+            return e
+        }
+        if chosen.contains("\(card.id):mc") { return nil }
+        if card.isConcept {
+            if (card.question ?? "").contains("____") { return nil }
+            // Its own wrong answers, filled from other answers in the set: never a true or false in its place.
+            var e = genMC(card, pool: pool, rng: &rng)
+            e.form = "concept"
+            return e
+        }
+        guard !filled.contains(card.id), let blank = drillBlank(card, blanks: blanks) else { return nil }
+        return ownMC(blank, rng: &rng)
+    }
+
+    /// A review question for a fact under its set's rules (spec 38): true or false on a concept, a fill-in on
+    /// its key word, else multiple choice.
+    static func reviewedFact<R: RandomNumberGenerator>(_ card: Card, pool: [Card], blanks: KeyBlanks, drill: Bool, index: Int, slot: Slot,
+                                                       extraWords: [String], defs: [Card], rng: inout R) -> Exercise? {
+        if slot == .tf, tfReady(card) { return make(.tf, card: card, extraWords: extraWords, rng: &rng) }
+        if slot == .bank || slot == .type {
+            let blank = drill ? drillBlank(card, blanks: blanks, typed: slot == .type) : (blanks.word(card) != nil ? blanks.withBlank(card) : nil)
+            if let blank {
+                let e = slot == .type ? make(.type, card: blank, extraWords: extraWords, rng: &rng) : bank(blank, pool: drill ? [] : pool, rng: &rng)
+                if let e { return e }
+            }
+        }
+        return drill ? drillMC(card, pool: pool, blanks: blanks, defs: defs, rng: &rng)
+                     : cardMC(card, pool: pool, index: index, extraWords: extraWords, defs: defs, blanks: blanks, rng: &rng)
+    }
+
+    /// A definition outside a lesson: the requested kind, else in a class its term typed (Practice first tries
+    /// picking the term among other terms), else multiple choice.
+    static func reviewedDefinition<R: RandomNumberGenerator>(_ card: Card, _ kind: ExerciseKind, pool: [Card], blanks: KeyBlanks, drill: Bool,
+                                                             extraWords: [String], defs: [Card], pickTermFirst: Bool = false, rng: inout R) -> Exercise? {
+        if let e = kind == .defMc ? defMC(card, defs: defs, rng: &rng) : termType(card) { return e }
+        if drill { return (pickTermFirst ? drillMC(card, pool: pool, blanks: blanks, defs: defs, rng: &rng) : nil) ?? termType(card) }
+        return make(.mc, card: card, extraWords: extraWords, defs: defs, rng: &rng)
+    }
+
+    /// "Review your misses" (spec 8.6): a normal session from these cards, by their sets' rules.
+    public static func fromCards<R: RandomNumberGenerator>(_ cards: [Card], pool: [Card], defs: [Card], drillProjects: Set<String> = [], rng: inout R) -> [Exercise] {
+        let extra = cards.flatMap { longWords($0.statement) }
+        let blanks = KeyBlanks(pool: pool)
+        return cards.enumerated().compactMap { i, c -> Exercise? in
+            let drill = drillProjects.contains(c.projectId)
+            if c.isPicture { return picture(c) }
+            if c.isQuote { return make(.qBank3, card: c, extraWords: extra, rng: &rng) }
+            if c.isDefinition {
+                return reviewedDefinition(c, i % 2 == 1 ? .termType : .defMc, pool: pool, blanks: blanks, drill: drill, extraWords: extra, defs: defs, rng: &rng)
+            }
+            // Mostly multiple choice, a fill-in on a key word, a true or false on a concept card (spec 13.8).
+            return reviewedFact(c, pool: pool, blanks: blanks, drill: drill, index: i, slot: i % 4 == 1 ? .bank : i % 4 == 3 ? .tf : .m,
+                                extraWords: extra, defs: defs, rng: &rng)
+        }
     }
 
     /// The idea an explain names (spec 13.8): a term, a concept that is more than the lesson title, the
@@ -385,8 +582,9 @@ public enum SessionBuilder {
     /// Everyday words that are never the point of a sentence, so they are never blanked.
     static let plainWords: Set<String> = Set("want wants wanted take takes make makes made feel feels seem seems part good best better big new way ways self life thing things people person time times every little great really need needs needed give gives get gets go goes come comes look looks know knows keep keeps start starts find finds help helps tell tells talk talks show shows long much many most more first last next same other others another instead about rather without within never always often".split(separator: " ").map(String.init))
 
-    /// Key words for fill-ins (spec 13.8): a definition's term, or a word whose stem is on 2 or more fact
-    /// cards of the pool but no more than 30% of them, 5+ letters, not an everyday word, said once in its sentence.
+    /// Key words for fill-ins (spec 13.8), as on the web (`keyBlanks`): a definition's term, or a word whose stem
+    /// is on 2 or more fact cards of the pool but no more than 30% of them, 5+ letters, not an everyday word or
+    /// a verb, said once in its sentence, and never part of a code name ("packages" in install.packages()).
     public struct KeyBlanks {
         var cardsWith: [String: Int] = [:]
         var most = 2
@@ -396,12 +594,13 @@ public enum SessionBuilder {
             var facts = 0
             for c in pool where c.kind == "fact" {
                 facts += 1
-                for st in Set(TextKit.tokens(c.statement)) { cardsWith[st, default: 0] += 1 }
+                for st in Set(WebText.tokens(c.statement).map(\.stem)) { cardsWith[st, default: 0] += 1 }
             }
-            most = max(2, Int(Double(facts) * 0.3))
+            most = max(2, Int((Double(facts) * 0.3).rounded(.down)))
             var seen = Set<String>()
             for c in pool where c.kind == "fact" {
-                for t in TextKit.surfaceTokens(c.statement) where isKey(t.stem, t.surface) && seen.insert(t.stem).inserted {
+                for t in WebText.tokens(c.statement) where !seen.contains(t.stem) && isKey(t.stem, t.surface) && !CodeNotes.onlyInCode(c.statement, t.surface) {
+                    seen.insert(t.stem)
                     keyWords.append((t.stem, t.surface.lowercased()))
                 }
             }
@@ -410,23 +609,26 @@ public enum SessionBuilder {
         func isKey(_ stem: String?, _ surface: String) -> Bool {
             guard let stem else { return false }
             let n = cardsWith[stem] ?? 0
-            return n >= 2 && n <= most && surface.count >= 5 && !SessionBuilder.plainWords.contains(surface.lowercased())
+            return n >= 2 && n <= most && surface.utf16.count >= 5 && !SessionBuilder.plainWords.contains(surface.lowercased())
+                && !LessonBuilder.isClozeVerb(surface)
         }
 
-        /// The card's own blank when it is a key word, else the statement's key word on the most cards (then the longest).
+        /// The card's own blank when it is a key word (or code), else the statement's key word on the most cards (then the longest).
         public func word(_ c: Card) -> String? {
             if c.isDefinition { return c.term }
             guard c.kind == "fact" else { return nil }
+            let toks = WebText.tokens(c.statement)
             var own: [String: Int] = [:]
-            for st in TextKit.tokens(c.statement) { own[st, default: 0] += 1 }
-            let once: (String?) -> Bool = { st in st.map { own[$0] == 1 } ?? false }
-            if let cz = c.cloze, !cz.isEmpty, LessonBuilder.containsTerm(c.statement, cz) {
-                let st = TextKit.tokens(cz).first
-                if isKey(st, cz) && once(st) { return cz }
+            for t in toks { own[t.stem, default: 0] += 1 }
+            let once: (String) -> Bool = { own[$0] == 1 }
+            if let cz = SessionBuilder.clozeOf(c), !CodeNotes.onlyInCode(c.statement, cz) {
+                let parts = WebText.tokens(cz)
+                if (CodeNotes.isCode(cz) || parts.contains { isKey($0.stem, cz) }) && parts.allSatisfy({ once($0.stem) }) { return cz }
             }
             var best: (word: String, n: Int)?
-            for t in TextKit.surfaceTokens(c.statement) where isKey(t.stem, t.surface) && once(t.stem) && LessonBuilder.containsTerm(c.statement, t.surface) {
-                let n = (cardsWith[t.stem] ?? 0) * 100 + t.surface.count
+            for t in toks where isKey(t.stem, t.surface) && once(t.stem) && LessonBuilder.containsTerm(c.statement, t.surface) && !CodeNotes.onlyInCode(c.statement, t.surface) {
+                // Shared by more cards first, then the longer (more specific) word.
+                let n = (cardsWith[t.stem] ?? 0) * 100 + t.surface.utf16.count
                 if best == nil || n > best!.n { best = (t.surface, n) }
             }
             return best?.word
@@ -436,13 +638,14 @@ public enum SessionBuilder {
         public func wrong(_ c: Card, word: String, count: Int) -> [String] {
             let w = word.lowercased()
             let shape = LessonBuilder.shapeClass(w)
-            let own = TextKit.tokens(w).first
+            let own = WebText.tokens(w).first?.stem
+            let len = w.utf16.count
             return keyWords.filter { $0.stem != own && !LessonBuilder.containsTerm(c.statement, $0.word) }.map(\.word)
                 .sorted { a, b in
                     let sa = LessonBuilder.shapeClass(a) == shape, sb = LessonBuilder.shapeClass(b) == shape
                     if sa != sb { return sa }
-                    let da = abs(a.count - w.count), db = abs(b.count - w.count)
-                    return da != db ? da < db : a < b
+                    let da = abs(a.utf16.count - len), db = abs(b.utf16.count - len)
+                    return da != db ? da < db : WebText.localeLess(a, b)
                 }
                 .prefix(count).map { $0 }
         }
@@ -450,7 +653,7 @@ public enum SessionBuilder {
         /// The card with its blank on its key word, and wrong answers that are other key words of the same shape.
         public func withBlank(_ c: Card) -> Card {
             guard !c.isDefinition, let w = word(c) else { return c }
-            let own = w == c.cloze ? (c.distractors ?? []).filter { TextKit.wordCount($0) == 1 && !LessonBuilder.containsTerm(c.statement, $0) } : []
+            let own = w == SessionBuilder.clozeOf(c) ? (c.distractors ?? []).filter { TextKit.wordCount($0) == 1 && !LessonBuilder.containsTerm(c.statement, $0) } : []
             var picks: [String] = []
             for d in wrong(c, word: w, count: 3) + own where picks.count < 3 && !picks.contains(d) { picks.append(d) }
             var out = c
@@ -484,8 +687,10 @@ public enum SessionBuilder {
     }
 
     /// `recall`: cards studied since proof of recall began (spec 36), asked from memory where a typed form
-    /// exists: a definition as "type the term", a fact as its key word typed into a blank.
-    public static func practice<R: RandomNumberGenerator>(cards: [Card], profile: Profile, recall: Set<String> = [], now: Date = Date(), rng: inout R) -> [Exercise] {
+    /// exists: a definition as "type the term", a fact as its key word typed into a blank. Cards of the sets
+    /// in `drillProjects` follow the drill rules (spec 38).
+    public static func practice<R: RandomNumberGenerator>(cards: [Card], profile: Profile, recall: Set<String> = [], drillProjects: Set<String> = [],
+                                                          now: Date = Date(), rng: inout R) -> [Exercise] {
         let dueAll = cards.filter { isDue($0, now: now) }.sorted { $0.srs.dueDate < $1.srs.dueDate }
         let duePictures = dueAll.filter(\.isPicture)
         let due = dueAll.filter { !$0.isPicture }
@@ -496,35 +701,41 @@ public enum SessionBuilder {
         var buckets: [String: [Card]] = [:]
         var order: [String] = []
         for c in due { if buckets[c.projectId] == nil { order.append(c.projectId) }; buckets[c.projectId, default: []].append(c) }
-        var picked: [Card] = []
-        while picked.count < size, buckets.values.contains(where: { !$0.isEmpty }) {
-            for p in order where picked.count < size { if let c = buckets[p]?.first { picked.append(c); buckets[p]!.removeFirst() } }
+        var queue: [Card] = []
+        while buckets.values.contains(where: { !$0.isEmpty }) {
+            for p in order { if let c = buckets[p]?.first { queue.append(c); buckets[p]!.removeFirst() } }
         }
         let extra = cards.filter { !$0.isPicture }.flatMap { longWords($0.statement) }
         let factPool = cards.filter { !$0.isPicture }
+        let defs = factPool.filter(\.isDefinition)
         let blanks = KeyBlanks(pool: factPool)
         var out: [Exercise] = []
-        for c in picked {
+        // A card with nothing to ask under its set's rules is skipped and the next due card takes its place.
+        // Each due card at most twice, all of them once first (the web's card picker).
+        for c in queue + queue where out.count < size {
+            let drill = drillProjects.contains(c.projectId)
             if c.isQuote {
                 out.append(make(Bool.random(using: &rng) ? .qBank3 : .qLetters, card: c, extraWords: extra, rng: &rng))
                 continue
             }
-            if recall.contains(c.id) {
-                if c.isDefinition { out.append(make(.termType, card: c, extraWords: extra, rng: &rng)); continue }
-                // Proof lane: the key word typed from memory, or a plain question when the card has none (web parity).
-                out.append(blanks.word(c) != nil
-                    ? make(.type, card: blanks.withBlank(c), extraWords: extra, rng: &rng)
-                    : cardMC(c, pool: factPool, index: out.count, extraWords: extra, blanks: blanks, rng: &rng))
+            if c.isDefinition {
+                let kind: ExerciseKind = recall.contains(c.id) ? .termType : (out.isEmpty || Double.random(in: 0..<1, using: &rng) < 0.5 ? .defMc : .termType)
+                if let e = reviewedDefinition(c, kind, pool: factPool, blanks: blanks, drill: drill, extraWords: extra, defs: defs, pickTermFirst: true, rng: &rng) {
+                    out.append(e)
+                }
                 continue
             }
-            // Mostly multiple choice, some fill-ins on key words, a few true or false (spec 13.8).
-            let r = out.isEmpty ? 0 : Double.random(in: 0..<1, using: &rng)
-            if r >= 0.85, c.isConcept, !(c.distractors ?? []).isEmpty {
-                out.append(make(.tf, card: c, extraWords: extra, rng: &rng))
-            } else if r >= 0.65, blanks.word(c) != nil, !c.isDefinition {
-                out.append(make(.bank, card: blanks.withBlank(c), extraWords: extra, rng: &rng))
+            let slot: Slot
+            if recall.contains(c.id) {
+                // Proof lane: the key word typed from memory, or a plain question when the card has none (web parity).
+                slot = .type
             } else {
-                out.append(cardMC(c, pool: factPool, index: out.count, extraWords: extra, blanks: blanks, rng: &rng))
+                // Mostly multiple choice, some fill-ins on key words, a few true or false (spec 13.8).
+                let r = out.isEmpty ? 0 : Double.random(in: 0..<1, using: &rng)
+                slot = r >= 0.85 && tfReady(c) ? .tf : r >= 0.65 ? .bank : .m
+            }
+            if let e = reviewedFact(c, pool: factPool, blanks: blanks, drill: drill, index: out.count, slot: slot, extraWords: extra, defs: defs, rng: &rng) {
+                out.append(e)
             }
         }
         return insertPictures(out, Array(duePictures.prefix(nPictures)), rng: &rng)
@@ -536,16 +747,162 @@ public enum SessionBuilder {
 
     // MARK: Exercise construction
 
+    /// The card's blank when its statement says it as a whole word (web clozeOf).
+    static func clozeOf(_ c: Card) -> String? {
+        guard let cz = c.cloze, !cz.isEmpty, LessonBuilder.containsTerm(c.statement, cz) else { return nil }
+        return cz
+    }
+
+    /// A blank's answer as a choice: lowercase when the sentence starts with it, so the choice never tells
+    /// where the blank is (web displayTerm). Code and names with inner capitals keep their spelling.
+    static func displayTerm(_ c: Card, _ term: String) -> String {
+        let t = term as NSString
+        if CodeNotes.isCode(term) || (t.length > 1 && t.substring(from: 1).range(of: #"\p{Lu}"#, options: .regularExpression) != nil) { return term }
+        let s = c.statement.replacingOccurrences(of: #"^["\x{201C}'(]+"#, with: "", options: .regularExpression)
+        return s.utf16.starts(with: term.utf16) && t.length > 1 && term != term.uppercased() ? term.lowercased() : term
+    }
+
+    /// The answer a fact asks for (web factAnswer).
+    static func factAnswer(_ c: Card) -> String {
+        if let a = c.answer?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty { return a }
+        if let cz = clozeOf(c) { return displayTerm(c, cz) }
+        return c.statement
+    }
+
+    /// Distinct by the web's normalized answer, leaving out `exclude`.
+    static func uniqNorm(_ xs: [String], exclude: [String] = []) -> [String] {
+        var seen = Set(exclude.map(Shown.normalizeAnswer))
+        var out: [String] = []
+        for x in xs {
+            let k = Shown.normalizeAnswer(x)
+            if k.isEmpty || !seen.insert(k).inserted { continue }
+            out.append(x)
+        }
+        return out
+    }
+
     static func blanked(_ c: Card) -> String {
         guard let cz = c.cloze, !cz.isEmpty else { return c.question ?? c.statement }
-        let b = LessonBuilder.replaceFirst(in: c.statement, cz, with: "____")
+        // The web's whole-word rule (not a regex \b), so a running time such as "O(n)" is blanked too.
+        let b = WebText.replaceTerm(c.statement, cz, "____")
         return b == c.statement ? (c.question ?? c.statement) : b
     }
 
-    /// A definition card whose answer is its term asks for the term (spec 10.10), never "What is <term>?".
+    /// A definition card whose answer is its term asks for the term (spec 10.10), never "What is <term>?". The
+    /// definition reads mid-sentence ("a lower bound ...", acronyms keep their case), and code asks "Which code ...?".
     static func prompt(_ c: Card) -> String {
-        if c.isDefinition, let a = c.answer, a.lowercased() == c.term!.lowercased() { return "Which term means: \(c.definition!)?" }
-        return c.question ?? blanked(c)
+        if c.isDefinition, let term = c.term, let def = c.definition, Shown.normalizeAnswer(factAnswer(c)) == Shown.normalizeAnswer(term) {
+            let d = def.replacingOccurrences(of: #"[.\s]+$"#, with: "", options: .regularExpression)
+            let lower = d.range(of: #"^[A-Z](?:[a-z]|\s)"#, options: .regularExpression) != nil ? WebText.lowerFirstUnit(d) : d
+            if CodeNotes.isCode(term) {
+                return lower.range(of: #"^(the|a|an)\s"#, options: [.regularExpression, .caseInsensitive]) != nil ? "Which code is \(lower)?" : "Which code \(lower)?"
+            }
+            return "Which term means: \(lower)?"
+        }
+        if let q = c.question?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty { return q }
+        return blanked(c)
+    }
+
+    /// Multiple choice with the card's own wrong answers only (2 or 3), never padded from other cards (web
+    /// genMC with an empty pool): a class blank's choices all read like the answer.
+    static func ownMC<R: RandomNumberGenerator>(_ c: Card, rng: inout R) -> Exercise { genMC(c, pool: [], rng: &rng) }
+
+    /// Multiple choice (web genMC): the card's own wrong answers, filled to three from other facts' answers in
+    /// `pool`, closest in length first.
+    static func genMC<R: RandomNumberGenerator>(_ c: Card, pool: [Card], rng: inout R) -> Exercise {
+        let answer = factAnswer(c)
+        var wrong = Array(uniqNorm(c.distractors ?? [], exclude: [answer]).prefix(3))
+        if wrong.count < 3 { wrong = Array(uniqNorm(wrong + otherAnswers(c, pool: pool, want: 6), exclude: [answer]).prefix(3)) }
+        var e = Exercise(kind: .mc, cardIds: [c.id])
+        e.attribution = c.attribution
+        e.body = prompt(c)
+        e.answer = answer
+        e.options = ([answer] + wrong).shuffled(using: &rng)
+        return e
+    }
+
+    /// Other facts' answers that the statement doesn't contain, closest in length first (web otherAnswers).
+    static func otherAnswers(_ c: Card, pool: [Card], want: Int) -> [String] {
+        let mine = factAnswer(c)
+        let target = (mine as NSString).length
+        let cands = pool.filter { $0.id != c.id && $0.kind == "fact" }.map(factAnswer)
+            .filter { !$0.isEmpty && !WebText.containsTerm(c.statement, $0) }
+            .enumerated()
+            .sorted { (abs(($0.element as NSString).length - target), $0.offset) < (abs(($1.element as NSString).length - target), $1.offset) }
+            .map(\.element)
+        return Array(uniqNorm(cands, exclude: [mine]).prefix(want))
+    }
+
+    /// Pick the definition for a term: other definitions as wrong answers, same lesson first; nil with fewer than two.
+    static func defMC<R: RandomNumberGenerator>(_ c: Card, defs: [Card], rng: inout R) -> Exercise? {
+        guard c.isDefinition, let term = c.term, let definition = c.definition else { return nil }
+        let others = defs.filter { $0.id != c.id && $0.term?.lowercased() != term.lowercased() }
+        // Deterministic order: same lesson first, then the rest.
+        let ranked = uniqNorm((others.filter { $0.lessonId == c.lessonId } + others.filter { $0.lessonId != c.lessonId }).map { $0.definition! }, exclude: [definition])
+        guard ranked.count >= 2 else { return nil }
+        var e = Exercise(kind: .defMc, cardIds: [c.id])
+        e.attribution = c.attribution
+        e.body = term
+        e.answer = definition
+        e.options = ([definition] + ranked.prefix(3)).shuffled(using: &rng)
+        return e
+    }
+
+    /// Type the term from its definition. `hintAtArguments`: a call such as head(df) says which argument it
+    /// takes ("Use df inside the parentheses."), since the definition alone cannot (web genTermType).
+    static func termType(_ c: Card, hintAtArguments: Bool = false) -> Exercise? {
+        guard c.isDefinition, let term = c.term, let definition = c.definition else { return nil }
+        var e = Exercise(kind: .termType, cardIds: [c.id])
+        e.attribution = c.attribution
+        e.body = definition
+        e.answer = term
+        let ns = term as NSString
+        if hintAtArguments, let m = termArgs.firstMatch(in: term, range: NSRange(location: 0, length: ns.length)) {
+            let args = ns.substring(with: m.range(at: 1))
+            if !args.isEmpty && !definition.contains(args) {
+                e.body = definition.replacingOccurrences(of: #"[.\s]+$"#, with: "", options: .regularExpression) + ". Use \(args) inside the parentheses."
+            }
+        }
+        return e
+    }
+    static let termArgs = try! NSRegularExpression(pattern: #"^[A-Za-z0-9_.]+\(([^()]+)\)$"#)
+
+    /// Fill in the blank from a few choices that read like the answer (web genBank): the card's own wrong
+    /// answers and other cards' terms and blanks in `pool`, code only for code, closest in length first. Nil
+    /// when there is nothing to choose between.
+    static func bank<R: RandomNumberGenerator>(_ c: Card, pool: [Card], rng: inout R) -> Exercise? {
+        guard let cz = clozeOf(c), let r = WebText.findTerm(c.statement, cz) else { return nil }
+        let answer = displayTerm(c, cz)
+        let code = CodeNotes.isCode(answer)
+        let normalize: (String) -> String = code ? CodeNotes.normalizeCode : Shown.normalizeAnswer
+        let others = pool.filter { $0.id != c.id && $0.kind == "fact" }.compactMap { o -> String? in
+            guard let t = o.term ?? clozeOf(o), !t.isEmpty else { return nil }
+            return displayTerm(o, t)
+        }
+        let words = TextKit.wordCount(answer), len = (answer as NSString).length
+        let candidates = ((c.distractors ?? []) + others).enumerated()
+            .filter { CodeNotes.isCode($0.element) == code && (code || TextKit.wordCount($0.element) <= max(2, words))
+                && !WebText.containsTerm(c.statement, $0.element, caseSensitive: code) }
+            .sorted { (abs(($0.element as NSString).length - len), $0.offset) < (abs(($1.element as NSString).length - len), $1.offset) }
+            .map(\.element)
+        var seen: Set<String> = [normalize(answer), ""]
+        var extra: [String] = []
+        for w in candidates where extra.count < 3 && seen.insert(normalize(w)).inserted { extra.append(w) }
+        guard !extra.isEmpty else { return nil }
+        var e = Exercise(kind: .bank, cardIds: [c.id])
+        e.attribution = c.attribution
+        let ns = c.statement as NSString
+        var segs: [Segment] = ns.substring(to: r.location).split(whereSeparator: \.isWhitespace).map { .text(String($0)) }
+        let rest = ns.substring(from: r.location + r.length)
+        let suffix = String(rest.prefix { !$0.isWhitespace })
+        segs.append(.blank(0, suffix: suffix))
+        segs += rest.dropFirst(suffix.count).split(whereSeparator: \.isWhitespace).map { .text(String($0)) }
+        e.segments = segs
+        // The answer as the web gives it: "criticism" for a sentence that opens "Criticism is ...".
+        e.blanks = [answer]
+        e.answer = answer
+        e.options = ([answer] + extra).shuffled(using: &rng)
+        return e
     }
 
     static func longWords(_ s: String) -> [String] {
@@ -595,18 +952,8 @@ public enum SessionBuilder {
             e.hint = c.statement
             e.options = ["True", "False"]
         case .bank:
-            guard hasCloze else { return make(.mc, card: c, extraWords: extraWords, rng: &rng) }
-            let (segs, blanks) = segmentize(c.statement, targets: [c.cloze!])
-            e.segments = segs; e.blanks = blanks
-            e.answer = c.cloze!
-            let fromStatement = longWords(c.statement).filter { $0.lowercased() != c.cloze!.lowercased() }
-            var opts = [c.cloze!] + distractors.filter { TextKit.wordCount($0) <= 2 }.prefix(3)
-            let statementWords = Set(TextKit.rawWords(c.statement))
-            for w in extraWords.shuffled(using: &rng) where opts.count < 4 {
-                if !statementWords.contains(w.lowercased()) && !opts.contains(where: { $0.lowercased() == w.lowercased() }) { opts.append(w.lowercased()) }
-            }
-            for w in fromStatement.shuffled(using: &rng) where opts.count < 6 && !opts.contains(where: { $0.lowercased() == w.lowercased() }) { opts.append(w) }
-            e.options = opts.shuffled(using: &rng)
+            // Only the card's own wrong answers here; sessions pass other cards' terms through `bank(_:pool:rng:)`.
+            return bank(c, pool: [], rng: &rng) ?? make(.mc, card: c, extraWords: extraWords, defs: defs, rng: &rng)
         case .type:
             if let a = c.answer, let q = c.question, TextKit.wordCount(a) <= 3, q != c.statement {
                 e.body = c.isDefinition ? prompt(c) : q; e.answer = a
@@ -622,16 +969,9 @@ public enum SessionBuilder {
             e.body = c.statement
             e.answer = c.statement
         case .defMc:
-            let others = defs.filter { $0.id != c.id && $0.term?.lowercased() != c.term?.lowercased() && $0.definition != c.definition }
-            guard others.count >= 3 else { return make(.mc, card: c, extraWords: extraWords, defs: defs, rng: &rng) }
-            // Deterministic distractor order: same lesson first, then the rest.
-            let ranked = others.filter { $0.lessonId == c.lessonId } + others.filter { $0.lessonId != c.lessonId }
-            e.body = c.term!
-            e.answer = c.definition!
-            e.options = ([c.definition!] + ranked.prefix(3).map { $0.definition! }).shuffled(using: &rng)
+            return defMC(c, defs: defs, rng: &rng) ?? make(.mc, card: c, extraWords: extraWords, defs: defs, rng: &rng)
         case .termType:
-            e.body = c.definition!
-            e.answer = c.term!
+            return termType(c)!
         case .explain:
             let topic = c.term ?? ""
             e.hint = topic
@@ -674,12 +1014,14 @@ public enum SessionBuilder {
         return e
     }
 
-    static func makeMatch<R: RandomNumberGenerator>(_ cards: [Card], rng: inout R) -> Exercise {
+    /// `fullDefinitions`: a class shows each definition whole (spec 38); otherwise clues are cut at 70 characters
+    /// by the web's rule, which never trims the blank's own punctuation.
+    static func makeMatch<R: RandomNumberGenerator>(_ cards: [Card], fullDefinitions: Bool = false, rng: inout R) -> Exercise {
         var e = Exercise(kind: .match, cardIds: cards.map(\.id))
         let allDefs = cards.allSatisfy(\.isDefinition)
         e.pairs = cards.map { c in
-            allDefs ? MatchPair(cardId: c.id, term: c.term!, statement: TextKit.truncate(c.definition!, 70))
-                    : MatchPair(cardId: c.id, term: c.cloze ?? "", statement: TextKit.truncate(blanked(c), 70))
+            allDefs ? MatchPair(cardId: c.id, term: c.term!, statement: fullDefinitions ? c.definition! : WebText.truncate(c.definition!, 70))
+                    : MatchPair(cardId: c.id, term: clozeOf(c).map { displayTerm(c, $0) } ?? "", statement: WebText.truncate(blanked(c), 70))
         }
         e.options = e.pairs.map(\.term).shuffled(using: &rng)
         e.chunks = e.pairs.map(\.statement).shuffled(using: &rng)

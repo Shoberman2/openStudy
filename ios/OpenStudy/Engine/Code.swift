@@ -87,6 +87,18 @@ public enum CodeNotes {
         return nil
     }
 
+    /// Code compared as code (web normalizeCode): curly quotes and backticks as plain quotes, double quotes as
+    /// single, spacing around operators and punctuation ignored, a trailing period or semicolon dropped.
+    public static func normalizeCode(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        t = t.replacingOccurrences(of: "[\u{2018}\u{2019}`]", with: "'", options: .regularExpression)
+        t = t.replacingOccurrences(of: "[\u{201C}\u{201D}]", with: "\"", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\"", with: "'")
+        t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s*([()\[\]{},=+*/<>|&!$~^:;-]|%>%)\s*"#, with: "$1", options: .regularExpression)
+        return t.replacingOccurrences(of: #"[.;]+$"#, with: "", options: .regularExpression)
+    }
+
     /// True when `word` (a candidate fill-in word) appears in `text` first as part of code, like
     /// "packages" in install.packages("dplyr") or "group" in group_by(). Blanking it would test a
     /// fragment of a name, not the idea.
