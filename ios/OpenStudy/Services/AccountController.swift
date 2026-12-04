@@ -81,7 +81,14 @@ final class AccountController: ObservableObject {
     private func refreshConfig(_ server: URL) async -> ServerConfig.Remote? {
         configAsked += 1
         let mine = configAsked
-        guard let fresh = await ServerConfig.fetch(server) else { return nil }
+        guard let fresh = await ServerConfig.fetch(server) else {
+            // No answer while the last one (over 5 minutes old) said Plus was for sale: asked again in 30
+            // seconds, so a lock the server has lifted meanwhile does not stay up until something else
+            // asks (spec 24). A fresher answer keeps its own 5-minute re-check.
+            let stale = remoteAt.map { -$0.timeIntervalSinceNow > 300 } ?? true
+            if mine > configUsed, stale, remote?.billing == true || lastForSale { askAgain(after: 30) }
+            return nil
+        }
         // A newer answer is already in use: this one is out of date.
         guard mine > configUsed else { return remote }
         configUsed = mine
@@ -89,16 +96,19 @@ final class AccountController: ObservableObject {
         remoteAt = Date()
         lastForSale = fresh.billing
         recheck?.cancel()
-        if fresh.billing {
-            recheck = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 301 * 1_000_000_000)
-                guard !Task.isCancelled else { return }
-                await self?.reload()
-            }
-        }
+        if fresh.billing { askAgain(after: 301) }
         // Off sale unlocks at once; the rest of the account (sign-in, entitlement) catches up after.
         if !fresh.billing, state.plusForSale { state.plusForSale = false }
         return fresh
+    }
+
+    private func askAgain(after seconds: UInt64) {
+        recheck?.cancel()
+        recheck = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.reload()
+        }
     }
 
     /// Asks the server right before a purchase or restore whether Plus is for sale (spec 24). An app

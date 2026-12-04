@@ -29,6 +29,14 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
   const [busy, setBusy] = useState<"" | "trial" | "signin">("");
   const [msg, setMsg] = useState("");
   const logged = useRef(false);
+  // A paywall closed while it was asking the server does nothing with the answer (no sign-in, no checkout).
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (logged.current) return;
     logged.current = true;
@@ -45,12 +53,15 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
     setMsg("");
     // Asked first (spec 24): if Plus went off sale while this paywall was open, nobody is sent to sign
     // in or to checkout; the screens behind it are told at once and open (Sort's held action goes on).
-    if (!(await plusForSaleNow(true))) {
+    const forSale = await plusForSaleNow(true);
+    if (!open.current) return;
+    if (!forSale) {
       setBusy("");
       recheckPlus(false);
       return;
     }
     const me = await fetchMe();
+    if (!open.current) return;
     if (me.kind === "signed-out") {
       router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}&next=${encodeURIComponent(returnTo)}`)}`);
       return;
@@ -61,12 +72,13 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
       return;
     }
     const r = await startCheckout();
+    if (!open.current) return;
     if ("url" in r) {
       window.location.href = r.url;
       return;
     }
     setBusy("");
-    // Refused because Plus is not for sale (any more): the screens behind this paywall ask again now (spec 24).
+    // Refused because Plus is not for sale (any more): the screens behind this paywall are told at once (spec 24).
     if (r.error === "off") recheckPlus(false);
     if (r.error === "signed-out") router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}`)}`);
     else setMsg(MESSAGES[r.error] ?? MESSAGES.failed);
@@ -77,7 +89,9 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
   const signIn = async () => {
     setBusy("signin");
     setMsg("");
-    if (!(await plusForSaleNow(true))) {
+    const forSale = await plusForSaleNow(true);
+    if (!open.current) return;
+    if (!forSale) {
       setBusy("");
       recheckPlus(false);
       return;
