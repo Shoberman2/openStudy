@@ -112,6 +112,21 @@ final class AccountSaveTests: XCTestCase {
         XCTAssertEqual(srs?["state"] as? String, "new", "this iPhone's schedule wins where both have a field")
     }
 
+    func testAWordListsEntriesKeepWhatTheIPhoneDoesNotReadInThem() throws {
+        var lib = phoneLibrary()
+        lib.pages[0].words = [WordEntry(term: "sanguine", definition: "hopeful"), WordEntry(term: "laconic", definition: "brief")]
+        var web = webCopy()
+        web["pages"] = [["id": "pg1", "projectId": "p1", "kind": "screenshot", "text": "old", "createdAt": "2026-12-01T00:00:00.000Z",
+                         "words": [["term": "laconic", "definition": "terse", "pronunciation": "luh-KON-ik"],
+                                   ["term": "sanguine", "definition": "optimistic", "pronunciation": "SANG-gwin"],
+                                   ["term": "taciturn", "definition": "quiet", "pronunciation": "TAS-i-turn"]]]]
+        let copy = try AccountSave.copy(lib, over: web)
+        let words = record(copy, "pages", "pg1")?["words"] as? [[String: Any]] ?? []
+        XCTAssertEqual(words.map { $0["term"] as? String }, ["sanguine", "laconic"], "this iPhone's entries, in its order; one it removed stays removed")
+        XCTAssertEqual(words.map { $0["definition"] as? String }, ["hopeful", "brief"], "this iPhone wins where both have a field")
+        XCTAssertEqual(words.map { $0["pronunciation"] as? String }, ["SANG-gwin", "luh-KON-ik"], "matched by term, unread fields kept")
+    }
+
     func testTheProfileAndStatsMergeLeavesRecordsAlone() {
         var lib = phoneLibrary()
         lib.cards.append(lib.cards[0])

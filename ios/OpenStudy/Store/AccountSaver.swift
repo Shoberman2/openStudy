@@ -124,6 +124,15 @@ final class AccountSaver: ObservableObject {
 
     private func performSave() async {
         guard let store, let userId = signedInId, ready.contains(userId) else { return }
+        // A demo library kept in memory (debug builds) is saved only to an account the launch itself signed
+        // in to, a throwaway one, never to an account that was already signed in.
+        if !store.persists {
+            #if DEBUG
+            guard ProcessInfo.processInfo.environment["DEBUG_SIGN_IN_EMAIL"] != nil else { return }
+            #else
+            return
+            #endif
+        }
         // Nothing is sent when the library has not changed since this iPhone's last save to this account.
         if unchanged(AccountSave.fingerprint(store.library), userId) { return }
         for _ in 0..<3 {
@@ -171,9 +180,13 @@ final class AccountSaver: ObservableObject {
             case .conflict:
                 continue
             case .signedOut:
+                // The write may have reached the account: the next save writes, whatever this library is.
+                update(userId) { $0.mine = nil }
                 return
             case .failed:
-                update(userId) { $0.status = .failed }
+                // No answer (a timeout) can still mean the write landed: the next save writes, even when the
+                // library is back to what was saved before, so the account never keeps an undone edit.
+                update(userId) { $0.status = .failed; $0.mine = nil }
                 return
             }
         }

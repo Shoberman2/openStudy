@@ -25,6 +25,7 @@ public enum AccountSave {
         "lessons": Set(Lesson.CodingKeys.allCases.map(\.rawValue)),
         "cards": Set(Card.CodingKeys.allCases.map(\.rawValue)),
         "srs": Set(Srs.CodingKeys.allCases.map(\.rawValue)),
+        "words": Set(WordEntry.CodingKeys.allCases.map(\.rawValue)),
     ]
     static let collections = ["projects", "pages", "lessons", "cards"]
 
@@ -81,11 +82,7 @@ public enum AccountSave {
                 ids.insert(id)
                 for theirs in theirById[id] ?? [] {
                     keepUnread(&r, from: theirs, modeled: modeled[part]!)
-                    // A card's schedule keeps what the iPhone doesn't read in it, too.
-                    if part == "cards", var srs = r["srs"] as? [String: Any], let theirSrs = theirs["srs"] as? [String: Any] {
-                        keepUnread(&srs, from: theirSrs, modeled: modeled["srs"]!)
-                        r["srs"] = srs
-                    }
+                    keepUnreadInside(&r, from: theirs, part: part)
                 }
                 return r
             }
@@ -94,6 +91,27 @@ public enum AccountSave {
             out[part] = merged
         }
         return out
+    }
+
+    /// Inside a record: a card's schedule, and each entry of a word-list page (matched by its term, the
+    /// first not matched yet), keep what the iPhone doesn't read in them. Entries this iPhone removed stay removed.
+    static func keepUnreadInside(_ r: inout [String: Any], from theirs: [String: Any], part: String) {
+        if part == "cards", var srs = r["srs"] as? [String: Any], let theirSrs = theirs["srs"] as? [String: Any] {
+            keepUnread(&srs, from: theirSrs, modeled: modeled["srs"]!)
+            r["srs"] = srs
+        }
+        if part == "pages", var words = r["words"] as? [[String: Any]], let theirWords = theirs["words"] as? [Any] {
+            let entries = theirWords.map { $0 as? [String: Any] }
+            var used = Set<Int>()
+            for i in words.indices {
+                guard let term = words[i]["term"] as? String,
+                      let j = entries.indices.first(where: { !used.contains($0) && entries[$0]?["term"] as? String == term }),
+                      let entry = entries[j] else { continue }
+                used.insert(j)
+                keepUnread(&words[i], from: entry, modeled: modeled["words"]!)
+            }
+            r["words"] = words
+        }
     }
 
     /// Adds the keys of `theirs` the iPhone doesn't read, unless `mine` already has them.

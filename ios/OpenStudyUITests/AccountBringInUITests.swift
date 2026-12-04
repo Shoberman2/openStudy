@@ -66,6 +66,33 @@ final class AccountBringInUITests: XCTestCase {
         shot("home-with-web-project")
     }
 
+    /// Spec 35 against a live server: once this iPhone has saved the account's first copy, a relaunch with a
+    /// cleared library (as after Reset) does not bring that copy back in. Runs only when
+    /// `TEST_RUNNER_PROBE_NO_COPY` is given too, with a throwaway account that has no copy yet.
+    func testTheIPhonesOwnSaveIsNotBroughtBackAfterAReset() throws {
+        guard let email = env["PROBE_EMAIL"], let password = env["PROBE_PASSWORD"], env["PROBE_NO_COPY"] != nil else {
+            throw XCTSkip("No throwaway account without a copy given")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment = ["DEBUG_SIGN_IN_EMAIL": email, "DEBUG_SIGN_IN_PASSWORD": password]
+        // The account has no copy: this iPhone's save makes the first one.
+        app.launchArguments = ["-demo", "-screen", "profile"]
+        app.launch()
+        see(app, "Saved just now", timeout: 30)
+        shot("first-copy-saved")
+        app.terminate()
+        // A cleared library, still signed in to the same account (the stored session, no new sign-in): the
+        // copy is this iPhone's own save, so it stays out.
+        app.launchEnvironment = [:]
+        app.launchArguments = ["-screen", "welcome"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 15))
+        RunLoop.current.run(until: Date().addingTimeInterval(15))
+        XCTAssertTrue(app.buttons["Get started"].exists, "the library was filled from the account: \(labels(app))")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Brought in'")).firstMatch.exists)
+        shot("still-cleared")
+    }
+
     /// Spec 35 against a live server: with the app left open, an edit is saved to the account about 20
     /// seconds later, without going to the background. Runs only when `TEST_RUNNER_PROBE_SAVE_NAME` is
     /// given too (the name it sets), with a throwaway account already signed in once on this iPhone.

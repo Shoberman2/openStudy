@@ -223,6 +223,7 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
 public struct WordEntry: Codable, Equatable, Hashable {
     public var term: String
     public var definition: String?
+    enum CodingKeys: String, CodingKey, CaseIterable { case term, definition }
     public init(term: String, definition: String? = nil) { self.term = term; self.definition = definition }
 }
 

@@ -68,6 +68,8 @@ final class Store: ObservableObject {
     let imagesURL: URL
     private var saveTask: Task<Void, Never>?
     private let persist: Bool
+    /// The library is kept on disk (a demo library in a debug build is kept only in memory).
+    var persists: Bool { persist }
 
     lazy var sample: Library = {
         guard let url = Bundle.main.url(forResource: "sample-library", withExtension: "json"),
@@ -575,6 +577,14 @@ final class Store: ObservableObject {
         guard !bringingIn.contains(userId) else { return }
         bringingIn.insert(userId)
         defer { bringingIn.remove(userId) }
+        // The account's copy is this iPhone's own last save: nothing in it to bring in, and bringing it in
+        // would undo a Reset or a deletion made since (spec 35). A copy saved elsewhere since still comes in.
+        if let saved = AccountSaver.state(userId).version,
+           case .copy(let id, _, let version) = await AccountController.shared.readStoredCopy(versionOnly: true),
+           id == userId, version == saved, AccountController.shared.isSignedIn(as: userId) {
+            accountSaver.accountReady(userId)
+            return
+        }
         // Said only when something came in. Not reached (offline): it tries again when the app comes back.
         let line = await bringInFromAccount(first: true)
         if let line, line.hasPrefix("Brought in") { toast = line }
