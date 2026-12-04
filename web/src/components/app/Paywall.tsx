@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logEvent } from "@/engine/library";
-import { recheckPlus } from "@/lib/account";
+import { plusForSaleNow, recheckPlus } from "@/lib/account";
 import { fetchMe, startCheckout } from "@/lib/auth";
 import { useLibrary } from "@/lib/store";
 
@@ -43,6 +43,13 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
   const start = async () => {
     setBusy(true);
     setMsg("");
+    // Asked first (spec 24): if Plus went off sale while this paywall was open, nobody is sent to sign
+    // in or to checkout; the screens behind it ask again and open (Sort's held action goes on).
+    if (!(await plusForSaleNow(true))) {
+      setBusy(false);
+      recheckPlus();
+      return;
+    }
     const me = await fetchMe();
     if (me.kind === "signed-out") {
       router.push(`/app/signin?next=${encodeURIComponent(`/app/plus?from=${from}&next=${encodeURIComponent(returnTo)}`)}`);
