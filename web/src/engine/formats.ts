@@ -278,6 +278,10 @@ export function readRScript(content: string): FileResult {
   return { pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
 }
 
+/** A Pandoc attribute block at the end of a heading: "{#id .class key=value}" or "{-}", tokens split by spaces. */
+const ATTR = String.raw`(?:#[^\s{}]+|\.[^\s{}=]+|-|[A-Za-z_][\w.-]*=(?:"[^"]*"|'[^']*'|[^\s{}"']*))`;
+const PANDOC_ATTRS = new RegExp(String.raw`\s*\{\s*${ATTR}(?:\s+${ATTR})*\s*\}\s*$`);
+
 /**
  * An .Rmd or .qmd file: Markdown headings and text, with R chunks read as R (a "#" in one is a comment)
  * and any other fenced block (```text, ```bash, ```python) kept exactly as written.
@@ -321,8 +325,9 @@ export function readRMarkdown(content: string): FileResult {
     const line = raw.trim();
     if (!line) continue;
     const h = line.match(/^#{1,3}\s+(.+)$/);
-    // Only Pandoc attributes ("{#id}", "{.unnumbered}", "{-}", "{key=value}") are dropped; "{1, 2}" is text.
-    if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(/\s*\{\s*(?:[#.-][^}]*|[^}]*=[^}]*)\}\s*$/, "").trim(), heading: true });
+    // Only Pandoc attributes ("{#id}", "{.unnumbered}", "{-}", "{key=value}") are dropped; "{1, 2}",
+    // "{-1, 1}" and "{X = 0}" are text.
+    if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(PANDOC_ATTRS, "").trim(), heading: true });
     else paras.push({ text: line.replace(/^(?:[-*•]|\d+[.)])\s+/, ""), heading: false });
   }
   if (chunk) endChunk(chunk);

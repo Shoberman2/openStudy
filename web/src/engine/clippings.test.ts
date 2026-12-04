@@ -251,6 +251,36 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     expect(isKindleClippings(entry("Le Petit Prince (Saint-Exupéry, Antoine de)", "- Votre signet sur la page 3 | emplacement 40 | Ajouté le lundi 3 juin 2024 08:15:02", ""))).toBe(true);
   });
 
+  it("review round 5: German 'Deine', Spanish 'La subrayado' and Dutch Kindles are read, first in the file or later", () => {
+    const de =
+      entry("Die Verwandlung (Kafka, Franz)", "- Deine Markierung bei Position 160-161 | Hinzugefügt am Donnerstag, 10. März 2022 21:50:46", "Als Gregor Samsa eines Morgens erwachte.") +
+      entry("Die Verwandlung (Kafka, Franz)", "- Deine Notiz bei Position 161 | Hinzugefügt am Donnerstag, 10. März 2022 21:51:00", "Der erste Satz.") +
+      entry("Die Verwandlung (Kafka, Franz)", "- Dein Lesezeichen bei Position 200 | Hinzugefügt am Donnerstag, 10. März 2022 21:52:00", "");
+    const es =
+      entry("Cien años de soledad (García Márquez, Gabriel)", "- La subrayado en la página 3 | posición 31-32 | Añadido el domingo, 2 de diciembre de 2018 11:57:45", "Muchos años después, frente al pelotón de fusilamiento.") +
+      entry("Cien años de soledad (García Márquez, Gabriel)", "- La nota en la posición 32 | Añadido el domingo, 2 de diciembre de 2018 11:58:00", "El comienzo más famoso.");
+    const nl = entry("Het Achterhuis (Frank, Anne)", "- Uw markering op pagina 12 | locatie 150-152 | Toegevoegd op maandag 3 juni 2024 08:15:02", "Ik hoop dat ik aan jou alles zal kunnen toevertrouwen.");
+    for (const file of [de, es, nl]) expect(isKindleClippings(file)).toBe(true);
+    expect(parseKindleClippings(de).map((c) => [c.type, c.location])).toEqual([
+      ["highlight", [160, 161]],
+      ["note", [161, 161]],
+      ["bookmark", [200, 200]],
+    ]);
+    expect(clippingsToPages(parseKindleClippings(es)).map((p) => [p.text, p.verbatim])).toEqual([
+      ["Muchos años después, frente al pelotón de fusilamiento.", true],
+      ["El comienzo más famoso.", false],
+    ]);
+    expect(parseKindleClippings(nl)[0]).toMatchObject({ type: "highlight", page: 12, location: [150, 152], author: "Anne Frank" });
+    // After an English entry, a Kindle entry in any language is its own page, never joined to the quote before.
+    const mixed = entry(DUNE, at("90-90"), "I must not fear.") + es + entry("Kokoro (Natsume, Soseki)", "- 位置No. 1234-1235のハイライト |作成日: 2019年1月1日 火曜日 12:00:00", "先生と私");
+    expect(clippingsToPages(parseKindleClippings(mixed)).map((p) => p.text)).toEqual([
+      "I must not fear.",
+      "Muchos años después, frente al pelotón de fusilamiento.",
+      "El comienzo más famoso.",
+      "先生と私",
+    ]);
+  });
+
   it("10,000 highlights from one book with shared wording, with or without locations, are read and checked in well under a second each", () => {
     const many = (withLoc: boolean) =>
       Array.from({ length: 10_000 }, (_, i) =>
@@ -372,6 +402,32 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(dropDuplicates([], pages).fresh).toHaveLength(2);
     const qmd = ["## Union of {1, 2} and {2, 3}", "", "List every element exactly once.", "", "## Done {.unnumbered}", "", "That is all."].join("\n");
     expect(readRMarkdown(qmd).pages.map((p) => p.heading)).toEqual(["Union of {1, 2} and {2, 3}", "Done"]);
+  });
+
+  it("review round 5: R sections that differ only in a number's punctuation are both kept; headings keep sets and conditions", () => {
+    const script = [
+      "# One value ----",
+      "# Run the following example and inspect the resulting vector.",
+      "c(1.5)",
+      "# Two values ----",
+      "# Run the following example and inspect the resulting vector.",
+      "c(1, 5)",
+    ].join("\n");
+    const pages = readRScript(script).pages;
+    expect(pages).toHaveLength(2);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+    expect(dropDuplicates(pages.slice(0, 1), pages.slice(1)).fresh).toHaveLength(1);
+    const qmd = [
+      "## Support of a Rademacher variable {-1, 1}",
+      "Each value has probability one half.",
+      "## Event {X = 0}",
+      "No successes at all.",
+      "## Unnumbered {-}",
+      "Text.",
+      "## Tagged {#sec-tag .appendix width=\"50%\"}",
+      "More text.",
+    ].join("\n");
+    expect(readRMarkdown(qmd).pages.map((p) => p.heading)).toEqual(["Support of a Rademacher variable {-1, 1}", "Event {X = 0}", "Unnumbered", "Tagged"]);
   });
 
   it("review round 3: a fenced block that is not R is kept exactly as written", () => {

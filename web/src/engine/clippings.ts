@@ -16,13 +16,18 @@ export type Clipping = {
 const SEPARATOR = /^={10}\s*$/m;
 const BOM = /﻿/g;
 // The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on Monday, 3 June
-// 2024 08:15:02", or the same in German, French, Spanish, Italian or Portuguese. It starts with the
-// Kindle's own words for the entry ("Your Highlight", "Ihre Notiz", "Votre signet") and ends with when
-// it was added, with its year, after a "|", so Markdown list lines such as "- Pros | Cons" or
-// "- Sampling protocol | Added June 2024" are not one.
-const KIND = /^-\s*(?:your\s+(?:highlight|note|bookmark|clip)|highlight|note|bookmark|ihre?\s+(?:markierung|notiz|lesezeichen)|votre\s+(?:surlignement|note|signet|marque-page)|tu\s+(?:subrayado|nota|marcador)|la\s+tua\s+(?:evidenziazione|nota)|il\s+tuo\s+segnalibro|(?:o\s+)?seu\s+(?:destaque|marcador)|(?:a\s+)?sua\s+nota)\b/i;
-const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)[^|]*\b\d{4}\b/i;
+// 2024 08:15:02", or the same in German, French, Spanish, Italian, Portuguese or Dutch. It starts with
+// the Kindle's own words for the entry ("Your Highlight", "Deine Markierung", "La subrayado", "Votre
+// signet") and ends with when it was added, with its year, after a "|", so Markdown list lines such as
+// "- Pros | Cons" or "- Sampling protocol | Added June 2024" are not one.
+const KIND = /^-\s*(?:your\s+(?:highlight|note|bookmark|clip)|highlight|note|bookmark|(?:ihre?|deine?)\s+(?:markierung|notiz|lesezeichen)|votre\s+(?:surlignement|note|signet|marque-page)|(?:tu|la|el)\s+(?:subrayado|nota|marcador)|la\s+tua\s+(?:evidenziazione|nota)|il\s+tuo\s+segnalibro|(?:o\s+)?seu\s+(?:destaque|marcador)|(?:a\s+)?sua\s+nota|uw\s+(?:markering|notitie|bladwijzer))\b/i;
+const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado|toegevoegd)[^|]*\b\d{4}\b/i;
 const isMeta = (line: string) => KIND.test(line) && ADDED.test(line);
+/**
+ * Inside a file already read as Kindle clippings: an entry line in a language not listed above
+ * ("- ... | ... 2024 ..."), so the entry is kept as its own page and never joined to the one before.
+ */
+const ENTRY_LINE = /^-\s+[^|]*\S[^|]*\|.*\b\d{4}\b[^|]*$/;
 /** Text the Kindle writes in place of a highlight, e.g. "<You have reached the clipping limit for this item>". */
 const KINDLE_MESSAGE = /^<[^<>]*\b(?:limit|limite|límite)\b[^<>]*>$/i;
 
@@ -61,14 +66,14 @@ const EDITION = /\b(?:edition|ed\.|illustrated|annotated|unabridged|abridged|rev
 
 function kindOf(meta: string): Clipping["type"] {
   // English first; the other words are what Kindles in German, French, Spanish, Italian and Portuguese write.
-  if (/bookmark|lesezeichen|signet|marcador|segnalibro/i.test(meta)) return "bookmark";
-  if (/\bnote\b|notiz|\bnota\b|remarque/i.test(meta)) return "note";
+  if (/bookmark|lesezeichen|signet|marcador|segnalibro|bladwijzer/i.test(meta)) return "bookmark";
+  if (/\bnote\b|notiz|\bnota\b|remarque|notitie/i.test(meta)) return "note";
   return "highlight";
 }
 
 /** "345-48" is Kindle shorthand for 345 to 348. */
 function locationOf(meta: string): [number, number] | undefined {
-  const m = meta.match(/(?:location|loc\.?|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement)\s*(\d+)(?:\s*-\s*(\d+))?/i);
+  const m = meta.match(/(?:location|loc\.?|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement|locatie)\s*(\d+)(?:\s*-\s*(\d+))?/i);
   if (!m) return undefined;
   const start = Number(m[1]);
   let end = m[2] ? Number(m[2]) : start;
@@ -81,7 +86,8 @@ export function parseKindleClippings(raw: string): Clipping[] {
   const blocks = blocksOf(normalize(raw));
   blocks.forEach((block, i) => {
     const lines = entryLines(block);
-    if (lines.length < 2 || !isMeta(lines[1].trim())) {
+    const second = lines.length < 2 ? "" : lines[1].trim();
+    if (!second || !(isMeta(second) || (out.length > 0 && ENTRY_LINE.test(second)))) {
       // A line of ten "=" inside a note splits it: the rest belongs to the entry before. Nothing between
       // two separators (before the end of the file) is such a line at the end of the note.
       const prev = out[out.length - 1];

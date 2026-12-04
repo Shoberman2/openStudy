@@ -68,8 +68,11 @@ const spaced = (s: string) => s.replace(/\s+/g, " ").trim();
 const bookOf = (p: DupPage) => (p.suggestedTitle?.trim() ? `${spaced(p.suggestedTitle).toLowerCase()}\u0000${spaced(p.suggestedAuthor ?? "").toLowerCase()}` : null);
 /** Word for word, punctuation and case kept: "a <- b" and "a > b", "pH" and "PH" are different notes. */
 const exact = spaced;
-/** Operators, brackets and minus signs that change what a line means ("x > 0" and "x < 0", "x[1]" and "x[-1]"). */
-const SYMBOLS = /[<>=!&|+*/%^~$@[\]{}\\`]|(?<!\p{L})-/u;
+/**
+ * Operators, brackets, minus signs and punctuation inside numbers that change what a line means ("x > 0"
+ * and "x < 0", "x[1]" and "x[-1]", "c(1.5)" and "c(1, 5)", "1.5" and "15").
+ */
+const SYMBOLS = /[<>=!&|+*/%^~$@[\](){}\\`]|(?<!\p{L})-|\p{N}[.,:]\p{N}/u;
 /** Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning. */
 const longKey = (text: string) => (SYMBOLS.test(text) ? `\u0003${exact(text)}` : normalizeLookup(text));
 const LETTER = /[\p{L}\p{N}]/u;
