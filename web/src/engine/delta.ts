@@ -5,11 +5,14 @@ import { WEB_MAPS, type Card, type LibEvent, type Lesson, type Library, type Pag
 
 type Rec = { id: string };
 /**
- * `add`: records that are new. `change`: edited records, applied only while the record still
- * exists (an edit made on a stale copy never brings back a record another tab deleted).
- * `order`: the full order, when it is not "stored order, then new records at the end".
+ * `add`: records that are new. `change`: the fields an edit changed, by record id, applied only while
+ * the record still exists (an edit made on a stale copy never brings back a record another tab
+ * deleted), and only those fields, so it never puts back another writer's older value of a field it
+ * did not touch (a page another tab filed stays filed when this tab renames it). `unset`: fields the
+ * edit cleared, by record id. `order`: the full order, when it is not "stored order, then new records
+ * at the end". Entries written before field-level edits carry whole records in `change`, and still apply.
  */
-export type CollDelta<T extends Rec> = { add: T[]; change: T[]; remove: string[]; order?: string[] };
+export type CollDelta<T extends Rec> = { add: T[]; change: (Partial<T> & Rec)[]; remove: string[]; unset?: Record<string, string[]>; order?: string[] };
 export type LibraryDelta = {
   profile?: Library["profile"];
   stats?: Library["stats"];
@@ -42,12 +45,18 @@ function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined
   const before = new Map(prev.map((x) => [x.id, x]));
   const after = new Set<string>();
   const add: T[] = [];
-  const change: T[] = [];
+  const change: (Partial<T> & Rec)[] = [];
+  const unset: Record<string, string[]> = {};
   for (const x of next) {
     after.add(x.id);
     const was = before.get(x.id);
     if (!was) add.push(x);
-    else if (was !== x && !shallowEqual(was, x)) change.push(x);
+    else if (was !== x && !shallowEqual(was, x)) {
+      const edit = editOf(was, x);
+      if (!edit) continue;
+      change.push(edit.set);
+      if (edit.unset.length) unset[x.id] = edit.unset;
+    }
   }
   const remove = prev.filter((x) => !after.has(x.id)).map((x) => x.id);
   // Applying gives the stored order with new records at the end; anything else carries the full
@@ -58,20 +67,49 @@ function diffColl<T extends Rec>(prev: T[], next: T[]): CollDelta<T> | undefined
   const firstNew = next.findIndex((x) => !before.has(x.id));
   const insertedAhead = firstNew >= 0 && next.slice(firstNew).some((x) => before.has(x.id));
   if (!add.length && !change.length && !remove.length && !reordered) return undefined;
-  return { add, change, remove, ...(reordered || insertedAhead ? { order: next.map((x) => x.id) } : {}) };
+  return { add, change, remove, ...(Object.keys(unset).length ? { unset } : {}), ...(reordered || insertedAhead ? { order: next.map((x) => x.id) } : {}) };
+}
+
+/** The fields that differ between two versions of a record: values set, and fields cleared. */
+function editOf<T extends Rec>(was: T, x: T): { set: Partial<T> & Rec; unset: string[] } | null {
+  const a = was as Record<string, unknown>;
+  const b = x as Record<string, unknown>;
+  const set: Record<string, unknown> = { id: x.id };
+  const unset: string[] = [];
+  let n = 0;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (k === "id" || a[k] === b[k]) continue;
+    if (b[k] === undefined) {
+      if (a[k] !== undefined) unset.push(k);
+      continue;
+    }
+    if (typeof b[k] === "object" && b[k] !== null && sameValue(a[k], b[k])) continue;
+    set[k] = b[k];
+    n++;
+  }
+  return n || unset.length ? { set: set as Partial<T> & Rec, unset } : null;
+}
+
+/** An edit on top of the stored record: its fields replace those, its cleared fields go. */
+function applyEdit<T extends Rec>(x: T, edit: Partial<T> & Rec, unset: string[] = []): T {
+  const out = { ...x, ...edit } as Record<string, unknown>;
+  for (const k of unset) delete out[k];
+  return out as T;
 }
 
 function applyColl<T extends Rec>(list: T[], d: CollDelta<T> & { upsert?: T[] }): T[] {
   const gone = new Set(d.remove ?? []);
   const edits = new Map((d.change ?? []).map((x) => [x.id, x]));
+  const unset = d.unset ?? {};
   // `upsert` is the first journal format (add or replace), still readable if one was left behind.
   const adds = new Map([...(d.add ?? []), ...(d.upsert ?? [])].map((x) => [x.id, x]));
   const out: T[] = [];
   for (const x of list) {
     if (gone.has(x.id)) continue;
     // A record added twice (the same change applied again) keeps one copy, the newer one.
-    const u = adds.get(x.id) ?? edits.get(x.id);
-    out.push(u ?? x);
+    const added = adds.get(x.id);
+    const edit = edits.get(x.id);
+    out.push(added ?? (edit || unset[x.id] ? applyEdit(x, edit ?? ({ id: x.id } as Partial<T> & Rec), unset[x.id]) : x));
     adds.delete(x.id);
   }
   out.push(...adds.values());
@@ -184,7 +222,7 @@ export function touchedBy(ds: LibraryDelta[]): Touched {
       const c = d[k] as (CollDelta<Rec> & { upsert?: Rec[] }) | undefined;
       if (!c) continue;
       for (const x of [...(c.add ?? []), ...(c.change ?? []), ...(c.upsert ?? [])]) t.ids[k].add(x.id);
-      for (const id of c.remove ?? []) t.ids[k].add(id);
+      for (const id of [...(c.remove ?? []), ...Object.keys(c.unset ?? {})]) t.ids[k].add(id);
     }
     if (d.imports) {
       for (const h of Object.keys(d.imports.upsert ?? {})) t.imports.add(h);
@@ -208,8 +246,14 @@ export function restrictDelta(d: LibraryDelta, t: Touched): LibraryDelta | null 
     const c = d[k] as (CollDelta<Rec> & { upsert?: Rec[] }) | undefined;
     if (!c) continue;
     const keep = (x: Rec) => t.ids[k].has(x.id);
-    const r: CollDelta<Rec> = { add: [...(c.add ?? []), ...(c.upsert ?? [])].filter(keep), change: (c.change ?? []).filter(keep), remove: (c.remove ?? []).filter((id) => t.ids[k].has(id)) };
-    if (r.add.length || r.change.length || r.remove.length) (out as Record<CollKey, CollDelta<Rec>>)[k] = r;
+    const unset = Object.fromEntries(Object.entries(c.unset ?? {}).filter(([id]) => t.ids[k].has(id)));
+    const r: CollDelta<Rec> = {
+      add: [...(c.add ?? []), ...(c.upsert ?? [])].filter(keep),
+      change: (c.change ?? []).filter(keep),
+      remove: (c.remove ?? []).filter((id) => t.ids[k].has(id)),
+      ...(Object.keys(unset).length ? { unset } : {}),
+    };
+    if (r.add.length || r.change.length || r.remove.length || r.unset) (out as Record<CollKey, CollDelta<Rec>>)[k] = r;
   }
   if (d.imports) {
     const im = restrictMap(d.imports, (h) => t.imports.has(h));

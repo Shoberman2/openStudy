@@ -174,7 +174,7 @@ export function withoutSkipped(result: BuildResult, choices: Record<string, Idea
   }
   if (!byPage.size) return result;
   const about = (d: FactDraft, goal: string) => {
-    if (isCode(goal)) return [d.term, d.answer, d.cloze].some((x) => x?.trim() === goal) || d.statement.trimStart().startsWith(goal);
+    if (isCode(goal)) return [d.term, d.answer, d.concept, d.cloze].some((x) => x?.trim() === goal) || d.statement.trimStart().startsWith(goal);
     const g = norm(goal);
     if (!g) return false;
     if ([d.term, d.answer, d.concept, d.cloze].some((x) => norm(x) === g)) return true;

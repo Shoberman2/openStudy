@@ -37,6 +37,8 @@ import {
   restrictBuild,
   saveForLater,
   savedPages,
+  fillDefinitions,
+  nameGroupPages,
   sortablePages,
   starterPageIds,
   triageGroups,
@@ -67,12 +69,18 @@ function addProject(
   return logEvent(next, "project_created", { pages: group.pageIds.length, lessons: built.lessons.length, projectId: built.projectId, type: group.type, category });
 }
 
-/** Fill missing word definitions with smart organize before building, and save them on the pages (spec 10.2). */
+/**
+ * Fill missing word definitions with smart organize before building, and save them on the pages (spec
+ * 10.2). Only the definitions are written, onto the pages as they are now, so a slow answer never puts
+ * back an older copy of a page (one another tab filed meanwhile stays filed).
+ */
 async function withDefinitions(pages: LibPage[], update: (fn: (l: Library) => Library) => void): Promise<LibPage[]> {
   const { pages: out, count } = await smartDefine(pages);
   if (!count) return pages;
-  const byId = new Map(out.map((p) => [p.id, p]));
-  update((l) => logEvent({ ...l, pages: l.pages.map((p) => byId.get(p.id) ?? p) }, "word_defined", { source: "smart", count }));
+  update((l) => {
+    const r = fillDefinitions(l, out);
+    return r.count ? logEvent(r.lib, "word_defined", { source: "smart", count: r.count }) : l;
+  });
   return out;
 }
 
@@ -227,20 +235,20 @@ export default function SortPage() {
 
   // Each edit is written onto the pages of the sets it touched (suggestedTitle / suggestedAuthor), which
   // grouping uses first, so a reload rebuilds the groups the user arranged. Sets the learner did not
-  // touch keep their own names, so triage still judges them by their sources (spec 23).
-  const commit = (next: Group[], touched: Set<string>) => {
+  // touch keep their own names, so triage still judges them by their sources (spec 23). Only what the
+  // learner changed is written: a new title leaves each page's own author, so pages naming different
+  // authors still need a look; setting the author settles it for the whole set.
+  const commit = (next: Group[], touched: Set<string>, fields: { title?: boolean; author?: boolean }, authorFor: Set<string> = new Set()) => {
     setGroups(next);
-    const assign = new Map<string, { title?: string; author?: string }>();
-    for (const g of next) if (touched.has(g.key)) for (const id of g.pageIds) assign.set(id, { title: g.title.trim() || undefined, author: g.author.trim() || undefined });
-    update((l) => ({
-      ...l,
-      pages: l.pages.map((p) => {
-        const a = assign.get(p.id);
-        return a && p.projectId === null ? { ...p, suggestedTitle: a.title, suggestedAuthor: a.author } : p;
-      }),
-    }));
+    const named = next.filter((g) => touched.has(g.key));
+    update((l) => nameGroupPages(l, named, fields, authorFor));
   };
-  const edit = (key: string, patch: Partial<Group>) => commit(groups!.map((g) => (g.key === key ? { ...g, ...patch } : g)), new Set([key]));
+  const edit = (key: string, patch: Partial<Group>) =>
+    commit(
+      groups!.map((g) => (g.key === key ? { ...g, ...patch } : g)),
+      new Set([key]),
+      { title: "title" in patch, author: "author" in patch },
+    );
   const discard = (pageId: string) => {
     const pg = byId.get(pageId);
     if (pg?.image) void deleteImage(pg.image);
@@ -256,9 +264,12 @@ export default function SortPage() {
       const from = groups!.find((g) => g.pageIds.includes(pageId));
       next = [...next, { key: `new:${pageId}`, title, author: "", pageIds: [pageId], type: from?.type ?? "book", category: from?.category ?? "" }];
     } else next = next.map((g) => (g.key === toKey ? { ...g, pageIds: [...g.pageIds, pageId] } : g));
+    // The moved page takes the set's author along with its title; the set's other pages keep their own.
     commit(
       next.filter((g) => g.pageIds.length),
       touched,
+      { title: true },
+      new Set([pageId]),
     );
     setMovePage(null);
   };
@@ -389,7 +400,8 @@ export default function SortPage() {
   const fileGroups = async (list: Group[]) => {
     const r = await fileMany(list, setFiling);
     setFiling(null);
-    if (r.stopped) return;
+    // Stopped by a Reset, or another tab filed them all first: nothing happened here to count or show.
+    if (r.stopped || !r.sets) return;
     const props = { sets: r.sets, pages: r.pages, waiting: r.waiting };
     update((l) => appendPilotEvent(logEvent(l, "sets_filed", props), "sets_filed", props));
     setFiled(props);
@@ -414,7 +426,7 @@ export default function SortPage() {
     const r = await fileMany(todo, setBulk);
     setBulk(null);
     if (r.stopped) return;
-    update((l) => logEvent(l, "organize_all", { projects: r.created, pages: r.pages, categories: r.categories.size, smart: r.smart }));
+    if (r.sets) update((l) => logEvent(l, "organize_all", { projects: r.created, pages: r.pages, categories: r.categories.size, smart: r.smart }));
     router.push("/app");
   };
 
@@ -834,7 +846,8 @@ function CreateFlow({
       projectId: newId(),
       result: b,
       quotes: yes ? quotes : [],
-      focus: f,
+      // "No, just the ideas" overrides "Ideas and exact quotes", so later bites add no Quotes lesson either.
+      focus: asked && !yes ? "ideas" : f,
       quotesAsked: asked,
       after: asked ? (l) => logEvent(l, "quotes_answer", { yes, count: yes ? quotes.length : 0 }) : undefined,
     });

@@ -199,6 +199,8 @@ export function freeToFile(lib: Library, pageIds: string[], starter: string[]): 
   const ids = pageIds.filter((id) => free.has(id));
   if (!ids.length) return null;
   const bite = new Set(starter.filter((id) => free.has(id)));
+  // Every page it was built from was filed, moved or deleted meanwhile: there is nothing to file it with.
+  if (!bite.size) return null;
   return { ids, bite, rest: ids.filter((id) => !bite.has(id)), whole: bite.size === starter.length };
 }
 
@@ -236,4 +238,58 @@ export function nextBite(lib: Library, projectId: string, limit = STARTER_PAGES)
   return readingOrder(lib.pages.filter((p) => waiting.has(p.id)))
     .slice(0, limit)
     .map((p) => p.id);
+}
+
+/**
+ * Smart Organize's definitions (spec 10.2) written onto the pages as they are stored now: a word still
+ * without a definition gets the one found, and nothing else on the page changes.
+ */
+export function fillDefinitions(lib: Library, defined: Page[]): { lib: Library; count: number } {
+  const found = new Map<string, Map<string, string>>();
+  for (const p of defined) {
+    const defs = new Map<string, string>();
+    for (const w of p.words ?? []) if (w.definition?.trim()) defs.set(w.term.toLowerCase(), w.definition);
+    if (defs.size) found.set(p.id, defs);
+  }
+  let count = 0;
+  const pages = lib.pages.map((p) => {
+    const defs = found.get(p.id);
+    if (!defs || !p.words?.some((w) => !w.definition && defs.has(w.term.toLowerCase()))) return p;
+    const words = p.words.map((w) => {
+      const d = w.definition ? undefined : defs.get(w.term.toLowerCase());
+      if (!d) return w;
+      count++;
+      return { ...w, definition: d };
+    });
+    return { ...p, words };
+  });
+  return count ? { lib: { ...lib, pages }, count } : { lib, count: 0 };
+}
+
+/**
+ * Sort's edits written onto the inbox pages of the sets they touched (suggestedTitle / suggestedAuthor,
+ * which grouping reads first), so a reload rebuilds the sets the learner arranged (spec 23). Only what
+ * changed is written: a new title keeps each page's own author, so pages naming different authors
+ * still need a look; setting the author settles it for the whole set. `authorFor`: pages that take
+ * their set's author anyway (a page moved into it).
+ */
+export function nameGroupPages(
+  lib: Library,
+  groups: { title: string; author: string; pageIds: string[] }[],
+  fields: { title?: boolean; author?: boolean },
+  authorFor: Set<string> = new Set(),
+): Library {
+  const assign = new Map<string, { title?: string; author?: string }>();
+  for (const g of groups) for (const id of g.pageIds) assign.set(id, { title: g.title.trim() || undefined, author: g.author.trim() || undefined });
+  return {
+    ...lib,
+    pages: lib.pages.map((p) => {
+      const a = assign.get(p.id);
+      if (!a || p.projectId !== null) return p;
+      const out = { ...p };
+      if (fields.title) out.suggestedTitle = a.title;
+      if (fields.author || authorFor.has(p.id)) out.suggestedAuthor = a.author;
+      return out;
+    }),
+  };
 }

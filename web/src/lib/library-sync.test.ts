@@ -724,6 +724,45 @@ describe("commitChange (spec 23)", () => {
     expect(w.stored().pages).toEqual([]);
   });
 
+  it("an edit whose put fails in the same tick as a filing is written first, and the filing stays", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A deque adds and removes at both ends.")] });
+    const a = w.tab();
+    await a.load();
+    w.failJournalOnce();
+    a.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "Deques" })) }));
+    await a.sync.commitChange(file("A"), a.sync.resetEpoch);
+    await a.sync.settle();
+    expect(w.stored().pages[0]).toMatchObject({ heading: "Deques", projectId: "A" });
+    expect(a.sync.latest.pages[0]).toMatchObject({ heading: "Deques", projectId: "A" });
+  });
+
+  it("a filing queued in the same tick as a discard whose put fails sees the discard first", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A graph is nodes joined by edges.")] });
+    const a = w.tab();
+    await a.load();
+    w.failJournalOnce();
+    a.sync.update((l) => ({ ...l, pages: [] }));
+    const fileAndLog = (l: Library) => (l.pages.some((p) => p.projectId === null) ? logEvent(file("A")(l), "filed") : l);
+    await a.sync.commitChange(fileAndLog, a.sync.resetEpoch);
+    await a.sync.settle();
+    expect(w.stored().pages).toEqual([]);
+    expect(w.stored().events.map((e) => e.name)).toEqual([]);
+  });
+
+  it("a stale tab's edit of a page does not unfile it", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p1", "A trie stores strings by their prefixes.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    await a.sync.commitChange(file("A"), a.sync.resetEpoch);
+    // Tab B renames the page before it has re-read.
+    b.sync.update((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, heading: "Tries" })) }));
+    await b.sync.settle();
+    await tick();
+    expect(w.stored().pages[0]).toMatchObject({ heading: "Tries", projectId: "A" });
+  });
+
   it("stops after a Reset in the same tab", async () => {
     const w = world({ ...emptyLibrary(), pages: [page("p1", "A heap keeps the smallest item on top.")] });
     const a = w.tab();

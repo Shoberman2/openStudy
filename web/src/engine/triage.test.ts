@@ -6,10 +6,12 @@ import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary } from "./l
 import { pickShortlist, STAR_BONUS, withoutSkipped, type RankedGroup, type StudyIdea } from "./salience";
 import {
   decideIdea,
+  fillDefinitions,
   freeToFile,
   ideaPage,
   markBuilt,
   markUnbuilt,
+  nameGroupPages,
   nextBite,
   restoreToInbox,
   restrictBuild,
@@ -214,6 +216,28 @@ describe("sure sets stay apart when their sources disagree (spec 23)", () => {
     expect(r[0]).toMatchObject({ strength: "uncertain", reason: "mixed" });
   });
 
+  it("renaming the set keeps each page's own author, so it still needs a look until the author is set", () => {
+    const pages = [
+      page("b1", { kind: "note", suggestedTitle: "Habits", suggestedAuthor: "James Clear", verbatim: true }, "Habits compound over time like interest."),
+      page("b2", { kind: "note", suggestedTitle: "Habits", suggestedAuthor: "Charles Duhigg", verbatim: true }, "Every habit has a cue, a routine and a reward."),
+    ];
+    const set = { title: "Habit books", author: "James Clear", pageIds: ["b1", "b2"] };
+    const renamed = nameGroupPages(libWith(...pages), [set], { title: true });
+    expect(renamed.pages.map((p) => [p.suggestedTitle, p.suggestedAuthor])).toEqual([
+      ["Habit books", "James Clear"],
+      ["Habit books", "Charles Duhigg"],
+    ]);
+    const judge = (l: Library) => triageGroups([{ key: "g", ...set }], new Map(l.pages.map((p) => [p.id, p])), []).get("g");
+    expect(judge(renamed)).toMatchObject({ strength: "uncertain", reason: "mixed" });
+    // Setting the author is the learner's answer: the set is sure.
+    const settled = nameGroupPages(renamed, [set], { author: true });
+    expect(settled.pages.map((p) => p.suggestedAuthor)).toEqual(["James Clear", "James Clear"]);
+    expect(judge(settled)).toEqual({ strength: "strong" });
+    // A page moved into a set takes that set's author; the others keep theirs.
+    const moved = nameGroupPages(libWith(...pages), [set], { title: true }, new Set(["b2"]));
+    expect(moved.pages.map((p) => p.suggestedAuthor)).toEqual(["James Clear", "James Clear"]);
+  });
+
   it("a set renamed on Sort is judged by its pages, not by its first suggestion", () => {
     const pages = [page("u1", { suggestedTitle: "Errands" }, "Pick up the dry cleaning and call the dentist.")];
     const t = triageGroups([{ key: "unsorted", title: "Errands", pageIds: ["u1"] }], new Map(pages.map((p) => [p.id, p])), []);
@@ -242,6 +266,19 @@ describe("filing against what is stored (spec 23)", () => {
     expect(kept.lessons.map((l) => [l.title, l.cards.map((c) => c.statement)])).toEqual([["One", ["A is first."]]]);
     expect(kept.quotes).toEqual([]);
     expect(freeToFile(lib, ["c", "d"], ["c"])).toBeNull();
+    // Every page it was built from is gone: nothing is filed, not even the pages that were to wait.
+    expect(freeToFile(lib, ["c", "a", "b"], ["c"])).toBeNull();
+  });
+
+  it("a slow definition answer fills words without putting back an older copy of the page", () => {
+    const word = page("w", { kind: "note", words: [{ term: "osmosis" }, { term: "diffusion", definition: "Spreading out." }] }, "osmosis, diffusion");
+    const asked = { ...word, words: [{ term: "osmosis", definition: "Water crossing a membrane." }, { term: "diffusion", definition: "Spreading out." }] };
+    // Another tab filed the page while the answer was on its way.
+    const stored = libWith({ ...word, projectId: "set-1" });
+    const r = fillDefinitions(stored, [asked]);
+    expect(r.count).toBe(1);
+    expect(r.lib.pages[0]).toMatchObject({ projectId: "set-1", words: asked.words });
+    expect(fillDefinitions(r.lib, [asked])).toEqual({ lib: r.lib, count: 0 });
   });
 
   it("an untouched build is passed through as is", () => {
@@ -278,6 +315,15 @@ describe("skipped ideas stay out of later builds (spec 23)", () => {
     const kept = withoutSkipped(result, { "p13:stack": { d: "skip", at: "2026-12-04T10:00:00.000Z" } });
     expect(kept.lessons[0].cards.map((c) => c.statement)).toEqual(["A queue is first in, first out.", "A stack frame holds a function's local variables."]);
     expect(withoutSkipped(result, {})).toBe(result);
+  });
+
+  it("leaves out a card whose concept is a skipped piece of code, however it is worded", () => {
+    const result: BuildResult = {
+      lessons: [{ title: "R", summary: "", cards: [card("p1", "Shows the first rows of a data frame.", { concept: "head(df)", cloze: "first rows", answer: "the first six rows" }), card("p1", "Shows the last rows.", { concept: "tail(df)" })] }],
+      quotes: [],
+    };
+    const kept = withoutSkipped(result, { "p1:head(df)": { d: "skip", at: "2026-12-04T10:00:00.000Z" } });
+    expect(kept.lessons[0].cards.map((c) => c.concept)).toEqual(["tail(df)"]);
   });
 });
 
