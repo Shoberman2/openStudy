@@ -20,6 +20,8 @@ import type { AttemptInfo } from "@/components/exercise/SessionPlayer";
 export const PRODUCTION = new Set<Exercise["type"]>(["type", "term-type", "q-recall"]);
 
 export type Eligibility = "new" | "due" | "early";
+/** A finished drill: its XP from memory, its proof session (spec 26) and the pilot run it began in ("" for none). */
+export type DrillEnd = { xp: number; session: string; run: string };
 
 /** Snapshotted when the drill starts, before any answer moves the card's schedule. */
 export function eligibilityOf(card: Card | undefined, now: Date): Eligibility {
@@ -199,10 +201,13 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
     for (const id of helpedBySource(t.pageOf, ex.cardIds)) t.seen.add(id);
   }, []);
 
-  /** Ends the drill and returns its XP from memory (0 when no drill was started). */
-  const finish = useCallback((now: Date = new Date()): number => {
+  /**
+   * Ends the drill and returns its XP from memory, its proof session and the pilot run it began in
+   * (0 and "" when no drill was started).
+   */
+  const finish = useCallback((now: Date = new Date()): DrillEnd => {
     const t = track.current;
-    if (!t) return 0;
+    if (!t) return { xp: 0, session: "", run: "" };
     track.current = null;
     update((l) => {
       if (l.webStudy?.resetId !== t.resetId) return l;
@@ -228,7 +233,7 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
       );
       return t.sample ? next : recordActivity(next, t.qualifying, now, t.id);
     });
-    return t.xp;
+    return { xp: t.xp, session: t.id, run: t.run };
   }, [update]);
 
   return useMemo(() => ({ start, attempt, source, finish }), [start, attempt, source, finish]);

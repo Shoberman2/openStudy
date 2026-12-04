@@ -25,7 +25,7 @@ import { AskBox } from "@/components/app/AskBox";
 import { PageThumb } from "@/components/app/PageThumb";
 import { PracticeEvidence, studiedCards } from "@/components/app/PracticeEvidence";
 import { ImageViewer, useImageUrl } from "@/components/app/SourceImage";
-import { ProgressBar, Sheet } from "@/components/ui/basics";
+import { ProgressBar, Ring, Sheet } from "@/components/ui/basics";
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -179,20 +179,28 @@ export default function ProjectPage() {
 
         {tab === "topics" ? (
           <div className="pb-10">
+            {/* The path (spec 28): a ring per topic fills with its level, on a rail that is green past the topics begun. */}
             <ul className="mt-4 grid grid-cols-1 gap-1" aria-label="Topics">
-              {lessons.map((l) => (
-                <li key={l.id}>
+              {lessons.map((l, i) => (
+                <li key={l.id} className="relative">
+                  {i < lessons.length - 1 && (
+                    <span aria-hidden className={`pointer-events-none absolute left-[32.5px] top-[calc(50%+22px)] h-[calc(100%-40px)] w-[3px] rounded-full ${l.level > 0 ? "bg-green" : "bg-line"}`} />
+                  )}
                   <button className="flex w-full items-center gap-4 rounded-[14px] px-3 py-3 text-left hover:bg-shelf" onClick={() => setOpen(l)} aria-label={`${l.title}, level ${l.level} of 5`}>
+                    <span className="flex-none" aria-hidden>
+                      <Ring value={l.level / 5} size={44} stroke={5} color="var(--green)">
+                        {l.level > 0 ? <Check size={20} strokeWidth={3} className="text-green" /> : next?.id === l.id ? <span className="block h-3.5 w-3.5 rounded-full bg-blue" /> : null}
+                      </Ring>
+                    </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[17px] font-extrabold">{l.title}</span>
                       {next?.id === l.id ? (
                         <span className="block text-[15px] font-bold text-blue">Next up</span>
+                      ) : l.level > 0 ? (
+                        <span className="num block text-[15px] font-bold text-muted">{l.level >= 5 ? "Mastered" : `Level ${l.level} of 5`}</span>
                       ) : (
                         l.summary && <span className="block truncate text-[15px] text-muted">{l.summary}</span>
                       )}
-                    </span>
-                    <span className="num flex-none text-[15px] font-bold text-muted">
-                      {l.level >= 5 ? "Mastered" : `Level ${l.level}`}
                     </span>
                   </button>
                 </li>

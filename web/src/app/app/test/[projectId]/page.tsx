@@ -7,7 +7,9 @@ import type { Exercise } from "@/engine/exercises";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
 import { buildFromCards, buildPracticeTest, scoreTest, type TestResult } from "@/engine/session";
 import type { Grade } from "@/engine/types";
-import { applyGrades, finishPractice, finishTest } from "@/lib/actions";
+import { applyGrades, finishPractice, finishTest, withCelebration } from "@/lib/actions";
+import { rememberedCards, type Celebration } from "@/engine/celebrate";
+import { openRun } from "@/engine/pilot";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
@@ -58,7 +60,11 @@ function TestPageSession() {
     [lib.cards, projectId, update],
   );
 
-  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
+  const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
+  // The review's cards, and those already remembered when it began (spec 28).
+  // The review records no proof of recall (spec 26), so it celebrates no idea as Remembered; its moment
+  // goes to the pilot run it began in.
+  const reviewCards = useRef<{ ids: string[]; remembered: Set<string>; run: string }>({ ids: [], remembered: new Set(), run: "" });
   // XP from memory in the review of misses (spec 27).
   const missXP = useRef({ xp: 0, seen: new Set<string>() });
   const onMissAttempt = useCallback((a: AttemptInfo) => {
@@ -69,8 +75,16 @@ function TestPageSession() {
   const onReviewDone = useCallback(
     (s: SessionSummary) => {
       const xp = missXP.current.xp;
-      update((l) => (l.webStudy?.resetId !== began.current ? l : finishPractice(l, s, review?.length ?? 0, xp)));
-      setReviewDone({ xp, s });
+      // One clock read for the finish and its moment, so midnight cannot split them.
+      const now = new Date();
+      let celebration: Celebration | null = null;
+      update((l) => {
+        if (l.webStudy?.resetId !== began.current) return l;
+        const out = withCelebration(l, finishPractice(l, s, review?.length ?? 0, xp, now), { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids, now, session: "", run: reviewCards.current.run });
+        celebration = out.celebration;
+        return out.lib;
+      });
+      setReviewDone({ xp, s, celebration });
     },
     [update, review],
   );
@@ -94,6 +108,7 @@ function TestPageSession() {
         seconds={reviewDone.s.seconds}
         xp={reviewDone.xp}
         streak={streakOf(lib)}
+        celebration={reviewDone.celebration}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       />
     );
@@ -149,7 +164,15 @@ function TestPageSession() {
               Back to project
             </Link>
             {missed.length > 0 && buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), () => 0.5, { projectType: project.type }).length > 0 && (
-              <button className="btn sm:min-w-[200px]" onClick={() => setReview(buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), Math.random, { projectType: project.type }))}>
+              <button
+                className="btn sm:min-w-[200px]"
+                onClick={() => {
+                  const ex = buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), Math.random, { projectType: project.type });
+                  const ids = ex.flatMap((e) => e.cardIds);
+                  reviewCards.current = { ids, remembered: rememberedCards(lib, ids), run: openRun(lib)?.id ?? "" };
+                  setReview(ex);
+                }}
+              >
                 Review your misses
               </button>
             )}
