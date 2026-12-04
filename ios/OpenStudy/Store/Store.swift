@@ -24,6 +24,9 @@ struct SessionLaunch: Identifiable {
 struct PaywallRequest: Identifiable, Equatable {
     let id = IDGen.make()
     var from: String
+    /// The action that was stopped, run again once nothing is locked (spec 24: Plus went off sale).
+    var then: (() -> Void)? = nil
+    static func == (a: PaywallRequest, b: PaywallRequest) -> Bool { a.id == b.id && a.from == b.from }
 }
 
 struct SessionSummary: Equatable {
@@ -314,9 +317,9 @@ final class Store: ObservableObject {
 
     /// True when the action may go ahead. Otherwise shows the paywall and returns false. Sample
     /// projects, importing and sorting stay free.
-    func plusAllowed(sample: Bool = false, from: String) -> Bool {
+    func plusAllowed(sample: Bool = false, from: String, then: (() -> Void)? = nil) -> Bool {
         if sample || !AccountController.shared.state.needsPlus { return true }
-        paywall = PaywallRequest(from: from)
+        paywall = PaywallRequest(from: from, then: then)
         return false
     }
 
@@ -326,7 +329,7 @@ final class Store: ObservableObject {
     // MARK: Sessions
 
     func start(lesson: Lesson) {
-        guard plusAllowed(sample: isSample(lesson.projectId), from: "lesson") else { return }
+        guard plusAllowed(sample: isSample(lesson.projectId), from: "lesson", then: { [weak self] in self?.start(lesson: lesson) }) else { return }
         guard writingFor == nil else { return }
         guard WrittenConcepts.needsWrittenConcepts(library, lessonId: lesson.id) else { return begin(lesson) }
         // The first time a lesson opens, a writer turns its cards into concept questions (spec 13.6).
@@ -355,7 +358,7 @@ final class Store: ObservableObject {
     }
 
     func startPractice() -> Bool {
-        guard plusAllowed(sample: !hasOwnProjects, from: "practice") else { return true }
+        guard plusAllowed(sample: !hasOwnProjects, from: "practice", then: { [weak self] in _ = self?.startPractice() }) else { return true }
         var rng = SystemRandomNumberGenerator()
         let ex = SessionBuilder.practice(cards: library.cards, profile: library.profile, rng: &rng)
         guard !ex.isEmpty else { return false }
@@ -367,7 +370,7 @@ final class Store: ObservableObject {
     /// "Practice both" on a connection (spec 10.8).
     func startConnection(_ c: Connection) {
         guard c.lessons.count == 2 else { return }
-        guard plusAllowed(sample: c.projects.allSatisfy { isSample($0) }, from: "connection") else { return }
+        guard plusAllowed(sample: c.projects.allSatisfy { isSample($0) }, from: "connection", then: { [weak self] in self?.startConnection(c) }) else { return }
         var rng = SystemRandomNumberGenerator()
         let ex = SessionBuilder.connection(library.cards(of: c.lessons[0]), library.cards(of: c.lessons[1]), profile: library.profile, rng: &rng)
         guard !ex.isEmpty else { return }
@@ -427,7 +430,7 @@ final class Store: ObservableObject {
 
     func startTest(projectId: String) {
         guard let p = library.project(projectId) else { return }
-        guard plusAllowed(sample: p.sample == true, from: "test") else { return }
+        guard plusAllowed(sample: p.sample == true, from: "test", then: { [weak self] in self?.startTest(projectId: projectId) }) else { return }
         var rng = SystemRandomNumberGenerator()
         let ex = PracticeTest.build(project: p, lib: library, rng: &rng)
         guard !ex.isEmpty else { toast = "Add lessons before taking a test"; return }

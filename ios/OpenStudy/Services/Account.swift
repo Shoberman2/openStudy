@@ -1,9 +1,8 @@
 import Combine
 import Foundation
 
-/// The signed-in account and its subscription (spec 11.3 to 11.5). Every screen reads account state
-/// through this file. Billing is off when no account server is configured: development builds then
-/// unlock everything, release builds show the paywall's "not available yet" state.
+/// The signed-in account and its subscription (spec 11.3 to 11.5, 24). Every screen reads account
+/// state through this file. Nothing is locked unless the server sells OpenStudy Plus.
 struct AccountState: Equatable {
     /// "off": no accounts or payments configured for this app.
     var billingOn: Bool
@@ -11,11 +10,13 @@ struct AccountState: Equatable {
     var userId: String?
     var email: String?
     var entitlement: Entitlement
+    /// OpenStudy Plus is for sale (spec 24). Off means everything is free, signed in or not.
+    var plusForSale: Bool = false
 
     static let billingOff = AccountState(billingOn: false, signedIn: false, entitlement: Entitlement(active: true, status: "none"))
 
     /// Creating projects and studying your own material needs OpenStudy Plus.
-    var needsPlus: Bool { billingOn ? !entitlement.active : !PaywallView.billingOffUnlocked }
+    var needsPlus: Bool { plusForSale && !entitlement.active }
 }
 
 /// Screen-level view of AccountController.shared (the one owner of the session and entitlement).

@@ -7,6 +7,7 @@ import { billingEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/bil
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  // Recorded while accounts are on, even when Plus is not for sale: a renewal, cancellation or refund is never lost (spec 24).
   if (!billingEnabled()) return billingOff();
   const body = (await req.json().catch(() => null)) as { signedPayload?: string } | null;
   if (!body?.signedPayload) return Response.json({ error: "bad_request" }, { status: 400 });

@@ -30,11 +30,14 @@ final class StoreService: ObservableObject {
         if let sub = product?.subscription { trialEligible = await sub.isEligibleForIntroOffer }
     }
 
-    enum PurchaseResult: Equatable { case purchased, pending, canceled, otherAccount, failed, unavailable }
+    enum PurchaseResult: Equatable { case purchased, pending, canceled, otherAccount, failed, unavailable, notForSale }
 
-    func purchase(accountId: String) async -> PurchaseResult {
+    /// `confirm` asks the server whether Plus is still for sale (spec 24); it runs after the product has
+    /// loaded and right before StoreKit is called, so a slow product lookup cannot outlast a switch-off.
+    func purchase(accountId: String, confirm: () async -> Bool) async -> PurchaseResult {
         await loadProduct()
         guard let product, let token = UUID(uuidString: accountId) else { return .unavailable }
+        guard await confirm() else { return .notForSale }
         busy = true
         defer { busy = false }
         do {
@@ -51,9 +54,11 @@ final class StoreService: ObservableObject {
     }
 
     /// "Restore purchases": sync with the App Store, then record every current entitlement.
-    func restore() async -> PurchaseResult {
+    func restore(confirm: () async -> Bool) async -> PurchaseResult {
         busy = true
         defer { busy = false }
+        // AppStore.sync() can ask for an Apple ID sign-in; never when Plus is not for sale (spec 24).
+        guard await confirm() else { return .notForSale }
         try? await AppStore.sync()
         var result: PurchaseResult = .failed
         for await v in StoreKit.Transaction.currentEntitlements {

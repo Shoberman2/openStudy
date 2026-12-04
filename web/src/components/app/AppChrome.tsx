@@ -41,8 +41,13 @@ export function BackHeader({ href, title, right }: { href: string; title?: strin
   );
 }
 
-export function Page({ children, wide }: { children: ReactNode; wide?: boolean }) {
-  return <main className={`mx-auto w-full ${wide ? "max-w-[900px]" : "max-w-[640px]"} px-4 pb-24 pt-6`}>{children}</main>;
+/** `inert`: nothing on the page can be used for now (it is busy), and it says so to assistive tech. */
+export function Page({ children, wide, inert }: { children: ReactNode; wide?: boolean; inert?: boolean }) {
+  return (
+    <main inert={inert} aria-busy={inert || undefined} className={`mx-auto w-full ${wide ? "max-w-[900px]" : "max-w-[640px]"} px-4 pb-24 pt-6`}>
+      {children}
+    </main>
+  );
 }
 
 export function Loading() {

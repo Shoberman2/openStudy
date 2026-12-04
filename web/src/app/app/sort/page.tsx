@@ -3,7 +3,7 @@
 import { Check, LoaderCircle, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BuildResult, QuoteDraft } from "@/engine/builder";
 import { LOOSE_NOTES, UNSORTED } from "@/engine/grouping";
 import { matchingProject } from "@/engine/identity";
@@ -16,7 +16,7 @@ import { newId } from "@/engine/util";
 import { buildLessons, smartDefine, suggestGroups } from "@/lib/ai";
 import { toBuildPages } from "@/lib/actions";
 import { deleteImage } from "@/lib/images";
-import { needsPlus, useAccount } from "@/lib/account";
+import { couldNeedPlus, needsPlusNow, useAccount, usePlusForSale } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
 import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -149,7 +149,50 @@ export default function SortPage() {
   // Creating projects needs OpenStudy Plus (spec 11.5); importing and sorting stay free.
   const { account } = useAccount();
   const [paywall, setPaywall] = useState<string | null>(null);
-  const plusFirst = (from: string, go: () => void) => (needsPlus(account) ? setPaywall(from) : go());
+  // The action the paywall stands in front of: closed by the learner it is dropped; closed because
+  // Plus turned out not to be for sale, it goes on.
+  const afterPaywall = useRef<(() => void) | null>(null);
+  const closePaywall = useCallback(() => {
+    afterPaywall.current = null;
+    setPaywall(null);
+  }, []);
+  const paywallFree = useCallback(() => {
+    const go = afterPaywall.current;
+    afterPaywall.current = null;
+    setPaywall(null);
+    go?.();
+  }, []);
+  // Locks only on a fresh answer that Plus is for sale (spec 24): a page left open since it went off sale
+  // goes on. While that is asked the screen is inert and the Move page dialog closes, so the groups the
+  // action was tapped on cannot change under it and a double tap files once; an answer that comes after
+  // the screen was left does nothing.
+  const checking = useRef(false);
+  const [checkingPlus, setCheckingPlus] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const plusFirst = (from: string, go: () => void) => {
+    if (!couldNeedPlus(account)) return go();
+    if (checking.current) return;
+    checking.current = true;
+    setCheckingPlus(true);
+    setMovePage(null);
+    void needsPlusNow(account)
+      .then((locked) => {
+        if (!alive.current) return;
+        if (!locked) return go();
+        afterPaywall.current = go;
+        setPaywall(from);
+      })
+      .finally(() => {
+        checking.current = false;
+        if (alive.current) setCheckingPlus(false);
+      });
+  };
   // Pages saved for later (spec 23) wait outside the inbox until restored.
   const inbox = useMemo(() => sortablePages(lib), [lib]);
   const inboxIds = useMemo(() => new Set(inbox.map((p) => p.id)), [inbox]);
@@ -269,11 +312,13 @@ export default function SortPage() {
       { title: "title" in patch, author: "author" in patch },
     );
   const discard = (pageId: string) => {
+    if (checking.current) return;
     const pg = byId.get(pageId);
     if (pg?.image) void deleteImage(pg.image);
     update((l) => ({ ...l, pages: l.pages.filter((p) => p.id !== pageId) }));
   };
   const doMove = (pageId: string, toKey: string | "new") => {
+    if (checking.current) return;
     let next = groups!.map((g) => ({ ...g, pageIds: g.pageIds.filter((id) => id !== pageId) }));
     const touched = new Set([groups!.find((g) => g.pageIds.includes(pageId))?.key ?? "", toKey === "new" ? `new:${pageId}` : toKey]);
     if (toKey === "new") {
@@ -513,7 +558,7 @@ export default function SortPage() {
   return (
     <>
       <BackHeader href="/app" title="Sort pages" />
-      <Page>
+      <Page inert={checkingPlus || !!paywall}>
         {saveError && (
           <p role="alert" className="mb-5 text-[16px] font-bold text-red">
             Could not save. Storage may be full. Free some space and try again.
@@ -830,13 +875,7 @@ export default function SortPage() {
         )}
       </Sheet>
 
-      {paywall && (
-        <div className="anim-fade fixed inset-0 z-50 overflow-y-auto bg-paper" role="dialog" aria-modal="true" aria-label="OpenStudy Plus">
-          <Page>
-            <Paywall from={paywall} returnTo="/app/sort" onClose={() => setPaywall(null)} />
-          </Page>
-        </div>
-      )}
+      {paywall && <SalePaywall from={paywall} onClose={closePaywall} onFree={paywallFree} />}
 
       {creating && (
         <CreateFlow
@@ -994,5 +1033,21 @@ function CreateFlow({
         </div>
       )}
     </Sheet>
+  );
+}
+
+/**
+ * Sort's paywall, shown only while Plus is for sale (spec 24). Once it is not, it closes itself and the
+ * action it stood in front of goes on (`onFree`); closed by the learner, nothing happens.
+ */
+function SalePaywall({ from, onClose, onFree }: { from: string; onClose: () => void; onFree: () => void }) {
+  const forSale = usePlusForSale();
+  useEffect(() => {
+    if (forSale === false) onFree();
+  }, [forSale, onFree]);
+  return (
+    <div className="anim-fade fixed inset-0 z-50 overflow-y-auto bg-paper" role="dialog" aria-modal="true" aria-label="OpenStudy Plus">
+      <Page>{forSale ? <Paywall from={from} returnTo="/app/sort" onClose={onClose} /> : <Loading />}</Page>
+    </div>
   );
 }

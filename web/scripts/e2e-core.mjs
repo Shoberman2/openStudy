@@ -950,7 +950,8 @@ async function pilotJourney() {
     check("a finished drill with a typed answer counts as a study day", today.length === 1 && data.studyDays[today[0]] >= 1, JSON.stringify(data.studyDays));
     const leaks = ["data frame", "dplyr", "r-basics", "head(df)", "tidyverse", "R Basics"].filter((w) => raw.toLowerCase().includes(w.toLowerCase()));
     check("the pilot download holds no page text, answers or file names", leaks.length === 0, leaks.join(", "));
-    const uploaded = sent.filter((b) => /capture_selected|drill_started|shortlist_started|pilotRuns/.test(b));
+    // Names only the pilot log uses ("shortlist_started" is also an ordinary app event, sent when accounts are up).
+    const uploaded = sent.filter((b) => /capture_selected|drill_started|first_production_submitted|drill_finished|pilotRuns/.test(b));
     check("no pilot data is sent anywhere", uploaded.length === 0, `${uploaded.length} requests`);
     await p.getByRole("button", { name: "Stop recording" }).click();
     await p.getByText("Pilot recording is off").waitFor();

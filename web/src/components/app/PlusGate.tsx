@@ -4,16 +4,22 @@
 // projects). Sample projects and a server without billing stay open.
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { needsPlus, useAccount } from "@/lib/account";
+import { couldNeedPlus, useAccount, usePlusForSale } from "@/lib/account";
 import { Loading, Page } from "./AppChrome";
 import { Paywall } from "./Paywall";
 
 export function PlusGate({ locked, from, children }: { locked: boolean; from: string; children: ReactNode }) {
   const { account } = useAccount();
+  const forSale = usePlusForSale();
   const router = useRouter();
   if (!locked) return <>{children}</>;
+  // Free (spec 24): no need to wait for the account itself.
+  if (forSale === false) return <>{children}</>;
   if (!account) return <Loading />;
-  if (!needsPlus(account)) return <>{children}</>;
+  if (!couldNeedPlus(account)) return <>{children}</>;
+  // Locked only on a current answer that Plus is for sale, never on the account's own flag. While it is
+  // asked, a screen that was free stays open and one that was for sale waits.
+  if (forSale === null) return account.plus ? <Loading /> : <>{children}</>;
   const here = typeof window === "undefined" ? "/app" : window.location.pathname + window.location.search;
   return (
     <Page>

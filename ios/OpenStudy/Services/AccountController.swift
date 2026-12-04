@@ -10,49 +10,140 @@ final class AccountController: ObservableObject {
     @Published private(set) var loaded = false
 
     private var remote: ServerConfig.Remote?
+    private var remoteAt: Date?
+    /// When the answer came on the uptime clock, which setting the device clock back does not move.
+    private var remoteUptime: TimeInterval?
+    /// The server's answer is over 5 minutes old (or missing), read on both clocks (spec 24).
+    private var configStale: Bool {
+        guard let at = remoteAt, let up = remoteUptime else { return true }
+        return -at.timeIntervalSinceNow > 300 || ProcessInfo.processInfo.systemUptime - up > 300
+    }
+    /// While Plus is for sale, the answer is asked again once it is 5 minutes old (spec 24), so an open
+    /// screen (Profile's Start free trial) follows the switch without a reload or a return to the app.
+    private var recheck: Task<Void, Never>?
     private let cacheKey = "entitlementCache"
+    private let forSaleKey = "plusForSale"
+    /// Whether Plus was for sale when the server last answered; free when it never has.
+    private var lastForSale: Bool {
+        get { UserDefaults.standard.bool(forKey: forSaleKey) }
+        set { UserDefaults.standard.set(newValue, forKey: forSaleKey) }
+    }
 
     var server: URL? { ServerConfig.base }
     private var auth: SupabaseAuth? {
-        guard let r = remote, r.billing, let u = r.supabaseUrl.flatMap(URL.init(string:)), let k = r.supabaseKey else { return nil }
+        guard let r = remote, r.billing || r.accounts == true, let u = r.supabaseUrl.flatMap(URL.init(string:)), let k = r.supabaseKey else { return nil }
         return SupabaseAuth(url: u, key: k)
     }
 
     // MARK: Loading
 
+    /// Bumped by every reload: only the newest one's answer is used, so a slow older `/api/me` cannot
+    /// bring back a lock a newer config answer cleared.
+    private var reloads = 0
+    /// Bumped by sign in, sign out and account deletion. Work begun under an earlier session never writes
+    /// the session, the entitlement cache or the state afterwards (a late refresh cannot undo Sign out).
+    private var epoch = 0
+    /// Config answers count in the order they were asked for: an older one that arrives late is ignored.
+    private var configAsked = 0
+    private var configUsed = 0
+    /// `/api/me` answers count in the order they were asked for, for the offline entitlement cache.
+    private var meAsked = 0
+    private var meUsed = 0
+
     func reload() async {
+        reloads += 1
+        let mine = reloads
+        let era = epoch
         defer { loaded = true }
-        guard let server else { state = .billingOff; return }
-        if remote == nil { remote = await ServerConfig.fetch(server) }
+        let next = await freshState(era)
+        if mine == reloads, era == epoch { state = next }
+    }
+
+    /// `era`: the account epoch when the reload began; nothing stored is changed once it has moved on.
+    private func freshState(_ era: Int) async -> AccountState {
+        guard let server else { return .billingOff }
+        // Asked again every few minutes, so a change on the server (Plus going on or off sale) reaches a running app.
+        if remote == nil || configStale { await refreshConfig(server) }
         guard let remote else {
             // Server unreachable: use the cached answer for a signed-in user.
             if let s = Keychain.session {
-                state = AccountState(billingOn: true, signedIn: true, userId: s.userId, email: s.email,
-                                     entitlement: Billing.offline(cached, userId: s.userId) ?? Self.none)
-            } else { state = .billingOff }
-            return
+                return AccountState(billingOn: true, signedIn: true, userId: s.userId, email: s.email,
+                                    entitlement: Billing.offline(cached, userId: s.userId) ?? Self.none, plusForSale: lastForSale)
+            } else if lastForSale {
+                // Plus was for sale when the server last answered: still locked offline, as when signed in.
+                return AccountState(billingOn: true, signedIn: false, entitlement: Self.none, plusForSale: true)
+            }
+            return .billingOff
         }
-        guard remote.billing else { state = .billingOff; return }
-        guard let session = await validSession() else {
-            state = AccountState(billingOn: true, signedIn: false, entitlement: Self.none)
-            return
+        guard remote.billing || remote.accounts == true else { return .billingOff }
+        guard let session = await validSession(era) else {
+            return AccountState(billingOn: true, signedIn: false, entitlement: Self.none, plusForSale: self.remote?.billing ?? remote.billing)
         }
-        state = await fetchMe(session)
+        return await fetchMe(session, era: era)
     }
 
     static let none = Entitlement(active: false, status: "none")
 
-    private func validSession() async -> AuthSession? {
-        guard var s = Keychain.session else { return nil }
+    @discardableResult
+    private func refreshConfig(_ server: URL) async -> ServerConfig.Remote? {
+        configAsked += 1
+        let mine = configAsked
+        guard let fresh = await ServerConfig.fetch(server) else {
+            // No answer while the last one (over 5 minutes old) said Plus was for sale: asked again in 30
+            // seconds, so a lock the server has lifted meanwhile does not stay up until something else
+            // asks (spec 24). A fresher answer keeps its own 5-minute re-check.
+            if mine > configUsed, configStale, remote?.billing == true || lastForSale { askAgain(after: 30) }
+            return nil
+        }
+        // A newer answer is already in use: this one is out of date.
+        guard mine > configUsed else { return remote }
+        configUsed = mine
+        remote = fresh
+        remoteAt = Date()
+        remoteUptime = ProcessInfo.processInfo.systemUptime
+        lastForSale = fresh.billing
+        recheck?.cancel()
+        if fresh.billing { askAgain(after: 301) }
+        // Off sale unlocks at once; the rest of the account (sign-in, entitlement) catches up after.
+        if !fresh.billing, state.plusForSale { state.plusForSale = false }
+        return fresh
+    }
+
+    /// Reloads after `seconds`. Only the wait can be canceled (by a newer re-check): once the reload
+    /// begins, the task lets go of `recheck`, so a re-check scheduled during it never cancels its requests.
+    private func askAgain(after seconds: UInt64) {
+        recheck?.cancel()
+        recheck = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.recheck = nil
+            await self.reload()
+        }
+    }
+
+    /// Asks the server right before a purchase or restore whether Plus is for sale (spec 24). An app
+    /// left open cannot start a purchase the server stopped selling; with no answer, nothing is bought.
+    func confirmForSale() async -> Bool {
+        guard let server, let fresh = await refreshConfig(server) else { return false }
+        if !fresh.billing { Task { await reload() } }
+        return fresh.billing
+    }
+
+    private func validSession(_ asOf: Int? = nil) async -> AuthSession? {
+        let era = asOf ?? epoch
+        guard era == epoch, var s = Keychain.session else { return nil }
         if s.expiresAt.timeIntervalSinceNow < 120, let auth {
             do {
                 s = try await auth.refresh(s)
+                // Signed out, or in as someone else, meanwhile: this session is gone, so it is not saved back.
+                guard era == epoch else { return nil }
                 Keychain.session = s
             } catch SupabaseAuth.AuthError.invalid {
-                Keychain.session = nil
+                if era == epoch { Keychain.session = nil }
                 return nil
             } catch {
-                return s // offline: keep it, the server call below falls back to the cache
+                // Offline: keep it, the server call below falls back to the cache.
+                return era == epoch ? s : nil
             }
         }
         return s
@@ -63,23 +154,37 @@ final class AccountController: ObservableObject {
         set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: cacheKey) }
     }
 
-    private func fetchMe(_ s: AuthSession) async -> AccountState {
+    /// `era`: the account epoch the caller began under (a reload, or a purchase being recorded).
+    private func fetchMe(_ s: AuthSession, era: Int) async -> AccountState {
         struct Me: Decodable { struct U: Decodable { var id: String; var email: String? }; var user: U; var entitlement: Billing.WireEntitlement }
-        let offline = AccountState(billingOn: true, signedIn: true, userId: s.userId, email: s.email,
-                                   entitlement: Billing.offline(cached, userId: s.userId) ?? Self.none)
+        // Read when the answer arrives, not when it was asked for: the config may have changed meanwhile.
+        var forSale: Bool { remote?.billing ?? lastForSale }
+        var offline: AccountState {
+            AccountState(billingOn: true, signedIn: true, userId: s.userId, email: s.email,
+                         entitlement: Billing.offline(cached, userId: s.userId) ?? Self.none, plusForSale: forSale)
+        }
         guard let server else { return offline }
+        meAsked += 1
+        let asked = meAsked
         var r = URLRequest(url: server.appendingPathComponent("api/me"))
         r.timeoutInterval = 15
         r.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
         guard let (data, resp) = try? await URLSession.shared.data(for: r), let http = resp as? HTTPURLResponse else { return offline }
+        // An answer about a session that has since been signed out (or replaced) changes nothing stored.
+        // Only the newest answer for the current session changes what is stored. A 401 signs out only
+        // when no newer check is on its way (that one answers for the session).
+        let current = era == epoch && asked > meUsed
+        if current { meUsed = asked }
         if http.statusCode == 401 {
-            Keychain.session = nil
-            cached = nil
-            return AccountState(billingOn: true, signedIn: false, entitlement: Self.none)
+            if current, asked == meAsked {
+                Keychain.session = nil
+                cached = nil
+            }
+            return AccountState(billingOn: true, signedIn: false, entitlement: Self.none, plusForSale: forSale)
         }
         guard http.statusCode == 200, let me = try? JSONDecoder().decode(Me.self, from: data) else { return offline }
-        cached = Billing.Cached(entitlement: me.entitlement, userId: me.user.id, fetchedAt: ISO.now())
-        return AccountState(billingOn: true, signedIn: true, userId: me.user.id, email: me.user.email ?? s.email, entitlement: me.entitlement.entitlement)
+        if current { cached = Billing.Cached(entitlement: me.entitlement, userId: me.user.id, fetchedAt: ISO.now()) }
+        return AccountState(billingOn: true, signedIn: true, userId: me.user.id, email: me.user.email ?? s.email, entitlement: me.entitlement.entitlement, plusForSale: forSale)
     }
 
     // MARK: Sign in (spec 12.1)
@@ -109,11 +214,14 @@ final class AccountController: ObservableObject {
     func submit(_ mode: Mode, email: String, password: String) async -> String? {
         if let problem = Self.check(email: email, password: password) { return problem }
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        if remote == nil, let server { remote = await ServerConfig.fetch(server) }
+        // Through refreshConfig, like every other ask: an answer that arrives after a newer one is not
+        // used, and the one used is timed and re-checked (spec 24).
+        if remote == nil, let server { await refreshConfig(server) }
         guard let auth else { return "Could not reach OpenStudy. Check your connection." }
         do {
             let s = mode == .create ? try await auth.signUp(email: e, password: password) : try await auth.signIn(email: e, password: password)
             Keychain.session = s
+            epoch += 1
             if mode == .create { welcome(s) }
             await reload()
             return nil
@@ -156,23 +264,30 @@ final class AccountController: ObservableObject {
     func accessToken() async -> String? { await validSession()?.accessToken }
 
     func signOut() async {
-        if let s = Keychain.session { await auth?.signOut(s) }
+        // Signed out here first, so nothing still on its way (a refresh, a reload) can sign this back in.
+        let s = Keychain.session
         Keychain.session = nil
         cached = nil
-        state = AccountState(billingOn: state.billingOn, signedIn: false, entitlement: Self.none)
+        epoch += 1
+        state = AccountState(billingOn: state.billingOn, signedIn: false, entitlement: Self.none, plusForSale: state.plusForSale)
+        if let s { await auth?.signOut(s) }
     }
 
     /// Deletes the server account (the library on this iPhone stays). App Store subscriptions must be
     /// canceled in Settings; the caller says so before asking.
     func deleteAccount() async -> Bool {
-        guard let server, let s = await validSession() else { return false }
+        let era = epoch
+        guard let server, let s = await validSession(era) else { return false }
         var r = URLRequest(url: server.appendingPathComponent("api/me"))
         r.httpMethod = "DELETE"
         r.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
         guard let (_, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+        // Deleted. If someone else signed in meanwhile, their session stays.
+        guard era == epoch else { return true }
         Keychain.session = nil
         cached = nil
-        state = AccountState(billingOn: true, signedIn: false, entitlement: Self.none)
+        epoch += 1
+        state = AccountState(billingOn: true, signedIn: false, entitlement: Self.none, plusForSale: state.plusForSale)
         return true
     }
 
@@ -183,7 +298,8 @@ final class AccountController: ObservableObject {
     /// Sends a verified-on-device StoreKit transaction to the server, which verifies it again with
     /// Apple's certificates and records it on this account.
     func record(jws: String) async -> TransactionResult {
-        guard let server, let s = await validSession() else { return .failed }
+        let era = epoch
+        guard let server, let s = await validSession(era) else { return .failed }
         var r = URLRequest(url: server.appendingPathComponent("api/apple/transaction"))
         r.httpMethod = "POST"
         r.timeoutInterval = 20
@@ -193,7 +309,13 @@ final class AccountController: ObservableObject {
         guard let (_, resp) = try? await URLSession.shared.data(for: r), let http = resp as? HTTPURLResponse else { return .failed }
         if http.statusCode == 409 { return .otherAccount }
         guard http.statusCode == 200 else { return .failed }
-        state = await fetchMe(s)
+        // The server has it: show it, newest of all (a reload still on its way does not replace it),
+        // unless the account changed meanwhile (Sign out), when nothing is shown for the old one.
+        guard era == epoch else { return .ok }
+        let next = await fetchMe(s, era: era)
+        guard era == epoch else { return .ok }
+        reloads += 1
+        state = next
         return .ok
     }
 }

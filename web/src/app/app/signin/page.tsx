@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { logEvent } from "@/engine/library";
 import { authConfigured, passwordAuth, requestPasswordReset, type AuthMode } from "@/lib/auth";
-import { useAccount } from "@/lib/account";
+import { useAccount, usePlusForSale } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
 import { BackHeader, Page } from "@/components/app/AppChrome";
 
@@ -15,6 +15,7 @@ function SignIn() {
   const next = params.get("next")?.startsWith("/app") ? params.get("next")! : "/app/profile";
   const { update } = useLibrary();
   const { account, reload } = useAccount();
+  const forSale = usePlusForSale();
   const [mode, setMode] = useState<AuthMode>("create");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -67,7 +68,9 @@ function SignIn() {
   return (
     <Page>
       <h2 className="text-[26px] font-black leading-tight">{creating ? "Create your account" : "Sign in"}</h2>
-      <p className="mt-2 text-[17px] text-muted">Your account holds your subscription. Your notes and lessons stay on this device.</p>
+      <p className="mt-2 text-[17px] text-muted">
+        {forSale ? "Your account holds your subscription." : "Everything is free."} Your notes and lessons stay on this device.
+      </p>
       <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-shelf p-1" role="tablist">
         {(["create", "signin"] as const).map((m) => (
           <button

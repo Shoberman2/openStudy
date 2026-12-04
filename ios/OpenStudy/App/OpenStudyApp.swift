@@ -40,6 +40,7 @@ struct OpenStudyApp: App {
 struct RootView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var importer: Importer
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showOnboarding = false
 
     var body: some View {
@@ -74,7 +75,14 @@ struct RootView: View {
             ImportSheet()
         }
         .fullScreenCover(item: $store.paywall) { req in
-            PaywallView(from: req.from, onUnlocked: { store.paywall = nil }, onClose: { store.paywall = nil })
+            PaywallView(from: req.from, isCurrent: { store.paywall?.id == req.id }, onUnlocked: {
+                // Only the paywall still showing may carry on, and only once: a late answer after Close,
+                // or a second tap's answer, finds it gone and does nothing.
+                guard store.paywall?.id == req.id else { return }
+                store.paywall = nil
+                // Carry on with what was asked for, once the cover has gone.
+                if let then = req.then { Task { @MainActor in try? await Task.sleep(for: .milliseconds(400)); then() } }
+            }, onClose: { if store.paywall?.id == req.id { store.paywall = nil } })
                 .environmentObject(store)
         }
         .overlay { WritingQuestionsView() }
@@ -83,6 +91,11 @@ struct RootView: View {
         .task {
             StoreService.shared.start()
             await AccountController.shared.reload()
+        }
+        // Back in the foreground: check the account again (the config is asked at most every 5 minutes),
+        // so a change on the server reaches an app left open (spec 24).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await AccountController.shared.reload() } }
         }
         // openstudy://import-notes: the Apple Notes Shortcut put every note on the clipboard (spec 9.2).
         .onOpenURL { url in

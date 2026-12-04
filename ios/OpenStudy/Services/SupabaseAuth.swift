@@ -17,7 +17,10 @@ enum ServerConfig {
 
     /// `GET /api/config`: the Supabase project and publishable key (safe to ship; RLS guards data).
     struct Remote: Decodable, Equatable {
+        /// OpenStudy Plus is for sale (spec 24).
         var billing: Bool
+        /// Accounts are up; sent alongside `billing: false` when everything is free.
+        var accounts: Bool?
         var supabaseUrl: String?
         var supabaseKey: String?
         var appleProductId: String?

@@ -7,6 +7,7 @@ import { billingEnabled, billingOff, entitlementOf, unauthorized, userFromReques
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  // Recorded while accounts are on, even when Plus is not for sale: a purchase Apple completed is never lost (spec 24).
   if (!billingEnabled()) return billingOff();
   const user = await userFromRequest(req);
   if (!user) return unauthorized();
