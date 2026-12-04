@@ -211,6 +211,36 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     expect(readTextFile("notes.md", md).pages.every((p) => !p.verbatim)).toBe(true);
   });
 
+  it("review round 3: books whose titles differ only in symbols, and highlights inside a word, stay apart", () => {
+    const one = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(entry("C (Alex Rivera)", at("100-101"), "Use a compiler."))), "a"), { hash: "c" }).lib;
+    const two = commitPages(one, saved(clippingsToPages(parseKindleClippings(entry("C++ (Alex Rivera)", at("100-105"), "Use a compiler. Enable C++20 before building."))), "b"), { hash: "cpp" });
+    expect(two.lib.pages.map((p) => [p.suggestedTitle, p.text])).toEqual([
+      ["C", "Use a compiler."],
+      ["C++", "Use a compiler. Enable C++20 before building."],
+    ]);
+    const words = entry(DUNE, at("100-100"), "satisfiable") + entry(DUNE, at("100-100"), "unsatisfiable");
+    expect(clippingsToPages(parseKindleClippings(words)).map((p) => p.text)).toEqual(["satisfiable", "unsatisfiable"]);
+    const first = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("100-100"), "satisfiable"))), "s"), { hash: "s" }).lib;
+    const later = commitPages(first, saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("100-100"), "unsatisfiable"))), "u"), { hash: "u" });
+    expect(later.lib.pages.map((p) => p.text)).toEqual(["satisfiable", "unsatisfiable"]);
+  });
+
+  it("review round 3: a Markdown line with a location number is not Kindle; notes differing in case are kept", () => {
+    const md = "# Field trip\n- Meeting point | Location 12\nBring your field notebook.";
+    expect(isKindleClippings(md)).toBe(false);
+    const pages = readTextFile("field-trip.md", md).pages;
+    expect(pages.map((p) => p.text).join("\n")).toContain("Meeting point | Location 12");
+    expect(pages.every((p) => !p.verbatim)).toBe(true);
+    const note = (loc: string, text: string) => entry(DUNE, `- Your Note on page 8 | Location ${loc} | Added on Monday, 3 June 2024`, text);
+    const cased = clippingsToPages(parseKindleClippings(note("250", "Use pH as the column name.") + note("251", "Use PH as the column name.")));
+    expect(dropDuplicates([], cased).fresh).toHaveLength(2);
+  });
+
+  it("review round 3: a note ending with a line of ten '=' keeps it", () => {
+    const text = `${DUNE}\n- Your Note on page 8 | Location 90 | Added on Monday, 3 June 2024\n\nThe expected separator is exactly this line:\n==========\n==========\n` + entry(DUNE, at("95-95"), "I will face my fear.");
+    expect(parseKindleClippings(text).map((c) => c.text)).toEqual(["The expected separator is exactly this line:\n==========", "I will face my fear."]);
+  });
+
   it("10,000 highlights from one book with shared wording, with or without locations, are read and checked in well under a second each", () => {
     const many = (withLoc: boolean) =>
       Array.from({ length: 10_000 }, (_, i) =>
@@ -309,6 +339,28 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(r.pages.map((p) => p.heading)).toEqual([undefined, "Real section"]);
     expect(r.pages[0].text).toContain('x <- r"(say "hello\n# This is literal text ----\n)"');
     expect(r.pages[0].text).toContain('y <- "one\n\n  two  \nthree"');
+  });
+
+  it("review round 3: two R sections that differ only in a comparison are both kept", () => {
+    const script = [
+      "# Positive rows ----",
+      "# Keep only rows matching this condition before calculating the mean.",
+      "keep <- x > 0",
+      "# Negative rows ----",
+      "# Keep only rows matching this condition before calculating the mean.",
+      "keep <- x < 0",
+    ].join("\n");
+    const pages = readRScript(script).pages;
+    expect(pages).toHaveLength(2);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+  });
+
+  it("review round 3: a fenced block that is not R is kept exactly as written", () => {
+    const qmd = ["# Shell", "", "```text", "#!/bin/sh", "echo hello", "```", "", "```{r}", "# a comment", "x <- 1", "```"].join("\n");
+    const text = readRMarkdown(qmd).pages.map((p) => p.text).join("\n");
+    expect(text).toContain("#!/bin/sh\necho hello");
+    expect(text).toContain("a comment");
+    expect(text).not.toContain("# a comment");
   });
 
   it("a chunk opened with four backticks closes only on four or more, so a shorter fence inside it is kept", () => {

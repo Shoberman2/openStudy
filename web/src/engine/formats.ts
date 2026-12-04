@@ -278,7 +278,10 @@ export function readRScript(content: string): FileResult {
   return { pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
 }
 
-/** An .Rmd or .qmd file: Markdown headings and text, with R chunks read as code (a "#" in a chunk is a comment). */
+/**
+ * An .Rmd or .qmd file: Markdown headings and text, with R chunks read as R (a "#" in one is a comment)
+ * and any other fenced block (```text, ```bash, ```python) kept exactly as written.
+ */
 export function readRMarkdown(content: string): FileResult {
   let text = content.replace(/\r\n?/g, "\n");
   let sourceTitle: string | undefined;
@@ -291,12 +294,19 @@ export function readRMarkdown(content: string): FileResult {
   let chunk: string[] | null = null;
   // A chunk closes only on a fence of the same character, at least as long as the one that opened it.
   let opened = "";
+  let isR = false;
+  const endChunk = (lines: string[]) => {
+    if (isR) return rLines(lines, paras);
+    while (lines.length && !lines[0].trim()) lines.shift();
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    if (lines.length) paras.push({ text: lines.join("\n"), heading: false });
+  };
   for (const raw of text.split("\n")) {
     const fence = raw.match(/^\s*(`{3,}|~{3,})/)?.[1];
     if (chunk) {
       const close = raw.trim();
       if (fence && close.length >= opened.length && [...close].every((c) => c === opened[0])) {
-        rLines(chunk, paras);
+        endChunk(chunk);
         chunk = null;
       } else chunk.push(raw);
       continue;
@@ -304,6 +314,8 @@ export function readRMarkdown(content: string): FileResult {
     if (fence) {
       chunk = [];
       opened = fence;
+      // "```{r}", "```{r setup, echo=FALSE}" or "```r" is R; anything else is kept as written.
+      isR = /^\{?\s*r(?![\w.])/i.test(raw.trim().slice(fence.length).trim());
       continue;
     }
     const line = raw.trim();
@@ -312,7 +324,7 @@ export function readRMarkdown(content: string): FileResult {
     if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(/\s*\{[^}]*\}\s*$/, "").trim(), heading: true });
     else paras.push({ text: line.replace(/^(?:[-*•]|\d+[.)])\s+/, ""), heading: false });
   }
-  if (chunk) rLines(chunk, paras);
+  if (chunk) endChunk(chunk);
   return { sourceTitle, pages: sectionize(paras).map((s, i) => ({ kind: "doc", heading: s.heading, text: s.text, sourceIndex: i + 1 })) };
 }
 

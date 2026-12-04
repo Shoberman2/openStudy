@@ -63,10 +63,28 @@ export function isDuplicate(a: DupPage, b: DupPage): boolean {
   return jaccard(stems(a.text), stems(b.text)) >= 0.6;
 }
 
-/** The book a page was saved from (Kindle, Apple Books): its title and author; null for other pages. */
-const bookOf = (p: DupPage) => (p.suggestedTitle?.trim() ? `${normalizeLookup(p.suggestedTitle)}\u0000${normalizeLookup(p.suggestedAuthor ?? "")}` : null);
-/** Word for word, punctuation kept: "a <- b" and "a > b" are different notes. */
-const exact = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+const spaced = (s: string) => s.replace(/\s+/g, " ").trim();
+/** The book a page was saved from (Kindle, Apple Books): its title and author, punctuation kept ("C" and "C++" are two books); null for other pages. */
+const bookOf = (p: DupPage) => (p.suggestedTitle?.trim() ? `${spaced(p.suggestedTitle).toLowerCase()}\u0000${spaced(p.suggestedAuthor ?? "").toLowerCase()}` : null);
+/** Word for word, punctuation and case kept: "a <- b" and "a > b", "pH" and "PH" are different notes. */
+const exact = spaced;
+/** Operators and symbols that change what a line means ("x > 0" and "x < 0"). */
+const SYMBOLS = /[<>=!&|+*/%^~$@]|\s-\s/;
+/** Other pages of 8 words or more: the same words whatever the punctuation, unless symbols carry meaning. */
+const longKey = (text: string) => (SYMBOLS.test(text) ? `\u0003${exact(text)}` : normalizeLookup(text));
+const LETTER = /[\p{L}\p{N}]/u;
+/** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
+export function holdsWords(long: string, short: string): boolean {
+  if (!short || short.length > long.length) return false;
+  for (let i = long.indexOf(short); i >= 0; i = long.indexOf(short, i + 1)) {
+    const before = long[i - 1];
+    const after = long[i + short.length];
+    const left = !before || !LETTER.test(before) || !LETTER.test(short[0]);
+    const right = !after || !LETTER.test(after) || !LETTER.test(short[short.length - 1]);
+    if (left && right) return true;
+  }
+  return false;
+}
 /** A quote from the book, or the reader's own note: the same words as both are two pages. */
 const voice = (p: DupPage) => (p.verbatim === false ? "note" : "quote");
 // Kindle highlights are compared only with highlights whose locations overlap, found by bucket.
@@ -87,13 +105,15 @@ export type Extension<T> = { id: string; page: T };
  * New pages that are not duplicates of the library or of each other (spec 10.3, 25).
  *
  * A page saved from a book (Kindle, Books excerpts) is a duplicate only of the same text, word for word
- * with punctuation kept, from the same book (title and author) and of the same kind (a quote or the
+ * with punctuation and case kept, from the same book (title and author) and of the same kind (a quote or the
  * reader's own note), however short: a Kindle file imported again adds only what is new, the same
  * sentence in two books is kept in each, and a note that repeats its highlight is kept. Other pages
- * of 8 words or more are duplicates of the same text from anywhere.
+ * of 8 words or more are duplicates of the same text from anywhere (punctuation aside, unless the text
+ * has operators such as "<" or "=", which are compared too).
  *
  * A Kindle highlight is extended by highlighting again, longer, at an overlapping location. A new
- * highlight that a saved one from the same book holds, at an overlapping location, is a duplicate. One
+ * highlight that a saved one from the same book holds (as whole words), at an overlapping location, is
+ * a duplicate. One
  * that holds an inbox highlight from the same book at an overlapping location extends it: `extended`
  * lists it with the page to take its text from, and the caller updates that page in place (same id),
  * so nothing is deleted. A highlight already filed into a set is never changed; the longer one is new.
@@ -112,7 +132,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     }
   };
   const remember = (p: DupPage, book: string | null, existingPage: boolean) => {
-    if (wordCount(p.text) >= 8) keys.add(normalizeLookup(p.text));
+    if (wordCount(p.text) >= 8) keys.add(longKey(p.text));
     if (book) keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`);
     if (p.imageHash) hashed.push(p);
     const loc = located(p);
@@ -125,7 +145,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
   for (const p of incoming) {
     const book = bookOf(p);
     if (!book) {
-      const dup = (wordCount(p.text) >= 8 && keys.has(normalizeLookup(p.text))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
+      const dup = (wordCount(p.text) >= 8 && keys.has(longKey(p.text))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
       if (dup) duplicates++;
       else {
         fresh.push(p);
@@ -141,15 +161,15 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     if (loc) {
       const t = exact(p.text);
       const near = [...new Set(bucketsOf(loc).flatMap((b) => spots.get(`${book}\u0000${b}`) ?? []))].filter((q) => overlaps(q.loc, loc));
-      if (near.some((q) => q.t.length > t.length && q.t.includes(t))) {
+      if (near.some((q) => q.t.length > t.length && holdsWords(q.t, t))) {
         duplicates++;
         continue;
       }
-      const host = near.find((q) => q.inbox && q.t.length < t.length && t.includes(q.t));
+      const host = near.find((q) => q.inbox && q.t.length < t.length && holdsWords(t, q.t));
       if (host) {
         extended.push({ id: host.id!, page: p });
         keys.add(`${book}\u0002quote\u0002${t}`);
-        if (wordCount(p.text) >= 8) keys.add(normalizeLookup(p.text));
+        if (wordCount(p.text) >= 8) keys.add(longKey(p.text));
         host.t = t;
         host.loc = [Math.min(host.loc[0], loc[0]), Math.max(host.loc[1], loc[1])];
         place(book, host);

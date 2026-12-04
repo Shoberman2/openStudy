@@ -1,5 +1,6 @@
 // Kindle highlights (spec 25): "My Clippings.txt" from a Kindle's documents folder. Pure: text in,
 // page drafts out. Each highlight is an exact quote from its book; a note is the reader's own words.
+import { holdsWords } from "./dedupe";
 import type { PageDraft } from "./formats";
 
 export type Clipping = {
@@ -15,12 +16,11 @@ export type Clipping = {
 const SEPARATOR = /^={10}\s*$/m;
 const BOM = /﻿/g;
 // The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on Monday, 3 June
-// 2024 08:15:02", or the same in German, French, Spanish, Italian or Portuguese. After a "|" it gives a
-// location with its number or the date it was added (with digits), so a Markdown list line such as
-// "- Pros | Cons" or "- Topic | Research location" is not one.
-const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)[^|]*\d/i;
-const LOC_AT = /\|\s*(?:location|loc\.|pos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement)\s*\d/i;
-const isMeta = (line: string) => /^-\s/.test(line) && (ADDED.test(line) || LOC_AT.test(line));
+// 2024 08:15:02", or the same in German, French, Spanish, Italian or Portuguese. Every Kindle writes
+// when the entry was added, with its year, after a "|", so Markdown list lines such as "- Pros | Cons"
+// or "- Meeting point | Location 12" are not one.
+const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)[^|]*\b\d{4}\b/i;
+const isMeta = (line: string) => /^-\s/.test(line) && ADDED.test(line);
 
 const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
 /** Entries in order; a file cut off before its last separator still has its entries. */
@@ -74,14 +74,17 @@ function locationOf(meta: string): [number, number] | undefined {
 
 export function parseKindleClippings(raw: string): Clipping[] {
   const out: Clipping[] = [];
-  for (const block of blocksOf(normalize(raw))) {
+  const blocks = blocksOf(normalize(raw));
+  blocks.forEach((block, i) => {
     const lines = entryLines(block);
     if (lines.length < 2 || !isMeta(lines[1].trim())) {
-      // A line of ten "=" inside a note splits it: the rest belongs to the entry before.
+      // A line of ten "=" inside a note splits it: the rest belongs to the entry before. Nothing between
+      // two separators (before the end of the file) is such a line at the end of the note.
       const prev = out[out.length - 1];
       const rest = block.trim();
       if (prev && rest) prev.text = `${prev.text}\n==========\n${rest}`.trim();
-      continue;
+      else if (prev && i < blocks.length - 1) prev.text = `${prev.text}\n==========`;
+      return;
     }
     const head = lines[0].trim();
     const meta = lines[1].trim();
@@ -101,12 +104,12 @@ export function parseKindleClippings(raw: string): Clipping[] {
       location: locationOf(meta),
       text: body,
     });
-  }
+  });
   return out;
 }
 
 const overlaps = (a?: [number, number], b?: [number, number]) => !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
-const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Two books are the same only with the same title and author. */
 const bookOf = (c: Clipping) => `${c.title}\u0000${c.author ?? ""}`;
 // Locations are bucketed so a highlight is compared only with highlights near it (a file can hold
@@ -159,7 +162,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
       i = candidates.find((j) => {
         const h = highlights[j];
         const k = squashed[j];
-        return (k.includes(t) || t.includes(k)) && (overlaps(h.location, c.location) || (!h.location && !c.location && (h.page ?? -1) === page));
+        return (holdsWords(k, t) || holdsWords(t, k)) && (overlaps(h.location, c.location) || (!h.location && !c.location && (h.page ?? -1) === page));
       });
     }
     if (i === undefined) {
