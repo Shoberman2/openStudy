@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var exportURL: URL?
     @State private var ready = false
+    @AppStorage(Appearance.key) private var theme = "light"
 
     var body: some View {
         let lib = store.library
@@ -26,6 +27,19 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     Text("Settings").font(Typo.title).foregroundStyle(Palette.ink)
+
+                    section("Appearance") {
+                        HStack(spacing: 8) {
+                            ForEach([("light", "Light", "sun.max"), ("dark", "Dark", "moon")], id: \.0) { value, label, icon in
+                                // The chosen one shows a checkmark, as the other Settings choices do, so it never rests on color alone.
+                                Button { Haptics.tap(); theme = value } label: {
+                                    Label(label, systemImage: theme == value ? "checkmark" : icon).font(Typo.rounded(16, .bold))
+                                }
+                                    .buttonStyle(TileStyle(state: theme == value ? .selected : .normal, minHeight: 52, alignment: .center))
+                                    .accessibilityAddTraits(theme == value ? .isSelected : [])
+                            }
+                        }
+                    }
 
                     section("Your week") {
                         HStack(spacing: 6) {

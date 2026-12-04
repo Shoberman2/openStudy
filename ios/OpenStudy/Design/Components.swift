@@ -62,7 +62,7 @@ struct TileStyle: ButtonStyle {
         let (border, fill, text): (Color, Color, Color) = {
             switch state {
             case .normal: return (Palette.line, Palette.paper, Palette.ink)
-            case .selected: return (Palette.blue, Palette.blueSoft, Palette.blue)
+            case .selected: return (Palette.blue, Palette.blueSoft, Palette.blueText)
             case .correct: return (Palette.green, Palette.greenSoft, Palette.greenText)
             case .wrong: return (Palette.red, Palette.redSoft, Palette.redText)
             case .disabled: return (Palette.line, Palette.shelf, Palette.muted.opacity(0.6))
