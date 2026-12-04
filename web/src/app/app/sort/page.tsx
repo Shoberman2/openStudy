@@ -151,16 +151,31 @@ export default function SortPage() {
   const [paywall, setPaywall] = useState<string | null>(null);
   const closePaywall = useCallback(() => setPaywall(null), []);
   // Locks only on a fresh answer that Plus is for sale (spec 24): a page left open since it went off sale
-  // goes on. Taps while that is asked are ignored, so a double tap files once.
+  // goes on. While that is asked the screen is inert, so the groups the action was tapped on cannot
+  // change under it and a double tap files once; an answer that comes after the screen was left does nothing.
   const checking = useRef(false);
+  const [checkingPlus, setCheckingPlus] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const plusFirst = (from: string, go: () => void) => {
     if (!couldNeedPlus(account)) return go();
     if (checking.current) return;
     checking.current = true;
+    setCheckingPlus(true);
     void needsPlusNow(account)
-      .then((locked) => (locked ? setPaywall(from) : go()))
+      .then((locked) => {
+        if (!alive.current) return;
+        if (locked) setPaywall(from);
+        else go();
+      })
       .finally(() => {
         checking.current = false;
+        if (alive.current) setCheckingPlus(false);
       });
   };
   // Pages saved for later (spec 23) wait outside the inbox until restored.
@@ -526,7 +541,7 @@ export default function SortPage() {
   return (
     <>
       <BackHeader href="/app" title="Sort pages" />
-      <Page>
+      <Page inert={checkingPlus}>
         {saveError && (
           <p role="alert" className="mb-5 text-[16px] font-bold text-red">
             Could not save. Storage may be full. Free some space and try again.
