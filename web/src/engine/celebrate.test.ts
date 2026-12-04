@@ -77,6 +77,13 @@ describe("celebration words and the finished drill (spec 28)", () => {
     expect(drillCelebration(before, after, { ...o, session: "s2" })).toMatchObject({ kind: "remembered" });
     // A drill that records no proof (the review of misses) never celebrates an idea.
     expect(drillCelebration(before, after, { ...o, session: "" })).toBeNull();
+    // This drill (s2) made it Remembered; a later review in another tab (s3) answered it again before
+    // s2 finished. s2 still celebrates, and s3 does not.
+    const later = new Date("2026-10-20T12:00:00.000Z");
+    const both = withProofs([recall("2026-10-02", "s1"), recall("2026-10-09", "s2"), recall("2026-10-16", "s3")]);
+    const b = { rememberedBefore: rememberedCards(before, ["c1"], later), cardIds: ["c1"], now: later };
+    expect(drillCelebration(before, both, { ...b, session: "s2" })).toMatchObject({ kind: "remembered" });
+    expect(drillCelebration(withProofs([recall("2026-10-02", "s1"), recall("2026-10-09", "s2")]), both, { ...b, rememberedBefore: new Set(), session: "s3" })).toBeNull();
   });
 
   it("the moment is logged only to the pilot run the drill began in", () => {

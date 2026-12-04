@@ -52,11 +52,38 @@ export function rememberedCards(lib: Library, cardIds: Iterable<string>, now: Da
   return out;
 }
 
-/** The library without one session's proof attempts (spec 26): what it would be had that drill not run. */
-function withoutSession(lib: Library, session: string): Library {
-  const proofs = lib.webStudy?.proofs;
-  if (!proofs) return lib;
-  return { ...lib, webStudy: { ...lib.webStudy!, proofs: Object.fromEntries(Object.entries(proofs).filter(([, a]) => a.session !== session)) } };
+/**
+ * The drill's cards that its own answers made Remembered (spec 26): Remembered with this session's
+ * attempts and the other attempts made before them, and not without this session's. Another tab's
+ * answer made earlier takes the moment; one made later neither earns nor takes it away.
+ */
+function earnedBy(lib: Library, session: string, cardIds: Iterable<string>, now: Date): Set<string> {
+  const proofs = lib.webStudy?.proofs ?? {};
+  // Each card's first answer in this session.
+  const own = new Map<string, number>();
+  for (const a of Object.values(proofs)) {
+    if (a.session !== session) continue;
+    const t = Date.parse(a.at);
+    if (!own.has(a.card) || t < own.get(a.card)!) own.set(a.card, t);
+  }
+  const ids = [...cardIds].filter((id) => own.has(id));
+  if (!ids.length) return new Set();
+  const upTo = (withOwn: boolean): Library => ({
+    ...lib,
+    webStudy: {
+      ...lib.webStudy!,
+      proofs: Object.fromEntries(
+        Object.entries(proofs).filter(([, a]) => {
+          const cut = own.get(a.card);
+          if (cut === undefined) return true;
+          return a.session === session ? withOwn : Date.parse(a.at) < cut;
+        }),
+      ),
+    },
+  });
+  const withIt = rememberedCards(upTo(true), ids, now);
+  const without = rememberedCards(upTo(false), ids, now);
+  return new Set(ids.filter((id) => withIt.has(id) && !without.has(id)));
 }
 
 /** The milestone this drill reached, if any: the streak crossed it with today's first drill. */
@@ -80,13 +107,13 @@ export function celebrationFor(o: {
   now?: Date;
   /**
    * The drill's proof session (spec 26): an idea counts only when this session's answers made it
-   * Remembered, not another tab's. "" for a drill that records no proof.
+   * Remembered, before any other drill's did. "" for a drill that records no proof.
    */
   session?: string;
 }): Celebration | null {
   const now = o.now ?? new Date();
-  const elsewhere = o.session === undefined ? new Set<string>() : rememberedCards(withoutSession(o.after, o.session), o.cardIds, now);
-  const fresh = [...rememberedCards(o.after, o.cardIds, now)].filter((id) => !o.rememberedBefore.has(id) && !elsewhere.has(id));
+  const earned = o.session === undefined ? rememberedCards(o.after, o.cardIds, now) : earnedBy(o.after, o.session, o.cardIds, now);
+  const fresh = [...earned].filter((id) => !o.rememberedBefore.has(id));
   if (fresh.length) {
     const byId = new Map(o.after.cards.map((c) => [c.id, c]));
     return { kind: "remembered", cards: fresh.map((id) => byId.get(id)!).filter(Boolean) };
