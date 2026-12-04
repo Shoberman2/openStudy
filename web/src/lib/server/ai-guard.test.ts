@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // beginAi (spec 30) with the account server and the limits function replaced.
 let getUser: () => Promise<{ data: { user: { id: string } | null }; error: unknown }>;
 let begin = "ok";
+let billing = true;
+let vercel = false;
 vi.mock("./billing", () => ({
-  billingEnabled: () => true,
+  billingEnabled: () => billing,
   adminClient: () => ({ auth: { getUser: () => getUser() }, rpc: async (name: string) => ({ data: name === "ai_begin" ? begin : null, error: null }) }),
 }));
-vi.mock("./claude", () => ({ aiEnabled: () => true, noAi: () => Response.json({ error: "no_ai" }, { status: 503 }) }));
+vi.mock("./claude", () => ({ aiEnabled: () => true, onVercel: () => vercel, noAi: () => Response.json({ error: "no_ai" }, { status: 503 }) }));
 
 const { beginAi } = await import("./ai-guard");
 const req = () => new Request("http://localhost/api/ask", { method: "POST", headers: { authorization: "Bearer a-token" } });
@@ -17,7 +19,16 @@ const answer = async (r: unknown) => (r instanceof Response ? { status: r.status
 describe("beginAi (spec 30)", () => {
   beforeEach(() => {
     begin = "ok";
+    billing = true;
+    vercel = false;
     getUser = async () => ({ data: { user: { id: "u1" } }, error: null });
+  });
+
+  it("without the account server, runs AI only off Vercel (a developer's own machine)", async () => {
+    billing = false;
+    expect(await answer(await beginAi(req(), 1))).toBe("started");
+    vercel = true;
+    expect(await answer(await beginAi(req(), 1))).toEqual({ status: 503, error: "ai_paused" });
   });
 
   it("asks to sign in only when the learner's token or session was rejected", async () => {

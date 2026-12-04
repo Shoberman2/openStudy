@@ -5,7 +5,7 @@ import { isAuthSessionMissingError } from "@supabase/supabase-js";
 // daily stop. Every model call's cost is recorded from its token counts.
 import { ACCOUNT_CENTS_PER_DAY, AI_ACTIONS_PER_DAY, centsUp, dailyCapCents, meter, type Meter } from "./ai-cost";
 import { adminClient, billingEnabled } from "./billing";
-import { aiEnabled, noAi } from "./claude";
+import { aiEnabled, noAi, onVercel } from "./claude";
 
 export type AiAction = { meter: Meter; end: () => Promise<void> };
 
@@ -43,7 +43,7 @@ export async function beginAi(req: Request, worst: number): Promise<AiAction | R
   const m = meter();
   if (!billingEnabled()) {
     // No account server: limits cannot be kept, so only a local run uses AI (a developer's own key).
-    if (process.env.VERCEL_ENV) return refuse("ai_paused", 503);
+    if (onVercel()) return refuse("ai_paused", 503);
     return { meter: m, end: async () => {} };
   }
   const user = await signedIn(req);

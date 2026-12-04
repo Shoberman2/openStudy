@@ -1,14 +1,29 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { getContext } from "@vercel/oidc";
 import { worstCents, type Meter } from "./ai-cost";
 
 export const MODEL = "claude-opus-5-5";
 const GATEWAY_MODEL = "anthropic/claude-opus-5.5";
 
-/** Vercel AI Gateway (spec 13.2): on when OPENSTUDY_AI_GATEWAY=1 and the deployment has a gateway credential. */
+/**
+ * Vercel AI Gateway (spec 13.2, 40): on when OPENSTUDY_AI_GATEWAY=1 and this call has a gateway credential:
+ * an AI Gateway API key, or the project's OIDC token. Vercel passes that token to each function call in the
+ * `x-vercel-oidc-token` header, read here from the call's request context (never cached or refreshed, as it
+ * rotates); locally, `vercel env pull` writes it as VERCEL_OIDC_TOKEN. With no credential, AI is off: health
+ * says so and no action is counted.
+ */
 function gatewayToken(): string | undefined {
   if (process.env.OPENSTUDY_AI_GATEWAY !== "1") return undefined;
-  return process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
+  return process.env.AI_GATEWAY_API_KEY || getContext().headers?.["x-vercel-oidc-token"] || process.env.VERCEL_OIDC_TOKEN;
+}
+
+/**
+ * A Vercel deployment, or a call Vercel made (it carries the OIDC context) even where the deployment's
+ * system variables are not exposed. Such a server never runs AI without the account limits (spec 30, 40).
+ */
+export function onVercel(): boolean {
+  return !!process.env.VERCEL_ENV || process.env.VERCEL === "1" || !!getContext().headers?.["x-vercel-oidc-token"];
 }
 
 export function aiEnabled(): boolean {
