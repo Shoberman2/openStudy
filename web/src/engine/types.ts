@@ -80,6 +80,8 @@ export type Page = {
   imageHash?: string;
   /** Printed page number read from a screenshot (spec 10.5). */
   pageNumber?: number;
+  /** A Kindle highlight's or note's location range, start to end (spec 25). */
+  kindleLocation?: [number, number];
   createdAt: string;
 };
 

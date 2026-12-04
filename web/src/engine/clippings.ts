@@ -14,12 +14,13 @@ export type Clipping = {
 
 const SEPARATOR = /^={10}\s*$/m;
 const BOM = /﻿/g;
-// The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on ...", or the
-// same in German, French, Spanish, Italian or Portuguese. It always has a "|" and says when it was
-// added or where it is, so a Markdown list line such as "- Pros | Cons" is not one.
-const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)/i;
-const LOC_WORD = /(?:location|loc\.|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement)/i;
-const isMeta = (line: string) => /^-\s/.test(line) && line.includes("|") && (ADDED.test(line) || LOC_WORD.test(line));
+// The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on Monday, 3 June
+// 2024 08:15:02", or the same in German, French, Spanish, Italian or Portuguese. After a "|" it gives a
+// location with its number or the date it was added (with digits), so a Markdown list line such as
+// "- Pros | Cons" or "- Topic | Research location" is not one.
+const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)[^|]*\d/i;
+const LOC_AT = /\|\s*(?:location|loc\.|pos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement)\s*\d/i;
+const isMeta = (line: string) => /^-\s/.test(line) && (ADDED.test(line) || LOC_AT.test(line));
 
 const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
 /** Entries in order; a file cut off before its last separator still has its entries. */
@@ -201,6 +202,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
     suggestedAuthor: c.author,
     verbatim: c.type === "highlight",
     pageNumber: c.page,
+    kindleLocation: c.location,
     sourceIndex: i + 1,
   }));
 }

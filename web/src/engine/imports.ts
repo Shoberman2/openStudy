@@ -21,6 +21,8 @@ export type ImportSource = {
 export type CommitResult = {
   lib: Library;
   added: Page[];
+  /** Inbox highlights made longer in place by this save (spec 25). */
+  extended?: number;
   duplicates: number;
   already: boolean;
   /** Pages skipped because an earlier, unfinished import of this file saved those positions. */
@@ -50,17 +52,23 @@ export function commitPages(lib: Library, pages: Page[], src: ImportSource = {},
   const priorSet = new Set(prior);
   const savedAt = new Set(lib.pages.filter((p) => priorSet.has(p.id) && p.sourceIndex !== undefined).map((p) => p.sourceIndex));
   const incoming = text.filter((p) => p.sourceIndex === undefined || !savedAt.has(p.sourceIndex));
-  const { fresh, duplicates, superseded } = dropDuplicates(lib.pages, incoming);
-  // An inbox highlight that a new one extends goes; the longer version takes its place (spec 25).
-  const gone = new Set(superseded);
-  const kept = gone.size ? lib.pages.filter((p) => !gone.has(p.id)) : lib.pages;
-  let next: Library = fresh.length || gone.size ? { ...lib, pages: [...kept, ...fresh] } : lib;
-  const pageIds = [...new Set([...prior, ...fresh.map((p) => p.id)])];
+  const { fresh, duplicates, extended } = dropDuplicates(lib.pages, incoming);
+  // An inbox highlight that a new one extends takes its text in place (spec 25): same page, same id,
+  // so whatever was decided about it (Save for later) still holds.
+  const longer = new Map(extended.map((e) => [e.id, e.page]));
+  const stored = longer.size
+    ? lib.pages.map((p) => {
+        const n = longer.get(p.id);
+        return n ? { ...p, text: n.text, kindleLocation: n.kindleLocation, pageNumber: n.pageNumber ?? p.pageNumber } : p;
+      })
+    : lib.pages;
+  let next: Library = fresh.length || longer.size ? { ...lib, pages: [...stored, ...fresh] } : lib;
+  const pageIds = [...new Set([...prior, ...fresh.map((p) => p.id), ...longer.keys()])];
   if (hash && (pageIds.length || rec)) {
     const imports = { ...(next.webStudy?.imports ?? {}) };
     if (pageIds.length) imports[hash] = { pageIds, at: now.toISOString(), ...(final ? {} : { partial: true as const }) };
     else delete imports[hash];
     next = { ...next, webStudy: { schema: 1, ...(next.webStudy ?? {}), imports } };
   }
-  return { lib: next, added: fresh, duplicates, already: false, resumed: text.length - incoming.length, recorded: hash ? pageIds.length : 0 };
+  return { lib: next, added: fresh, extended: longer.size, duplicates, already: false, resumed: text.length - incoming.length, recorded: hash ? pageIds.length : 0 };
 }

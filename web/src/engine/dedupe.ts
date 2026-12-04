@@ -43,7 +43,7 @@ type DupPage = {
   verbatim?: boolean;
   id?: string;
   projectId?: string | null;
-  pageNumber?: number;
+  kindleLocation?: [number, number];
 };
 
 function jaccard(a: Set<string>, b: Set<string>): number {
@@ -67,87 +67,97 @@ export function isDuplicate(a: DupPage, b: DupPage): boolean {
 const bookOf = (p: DupPage) => (p.suggestedTitle?.trim() ? `${normalizeLookup(p.suggestedTitle)}\u0000${normalizeLookup(p.suggestedAuthor ?? "")}` : null);
 /** Word for word, punctuation kept: "a <- b" and "a > b" are different notes. */
 const exact = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
-const END_WORDS = 4;
-/** Where a highlight is filed: its first and its last four words (all of it when shorter). */
-const ends = (t: string) => {
-  const w = t.split(" ");
-  const n = Math.min(END_WORDS, w.length);
-  return [`^${w.slice(0, n).join(" ")}`, `$${w.slice(-n).join(" ")}`];
-};
-/** Where to look for highlights that share an end with `t`: shorter ones are filed under its first or last one to four words. */
-const endsToSearch = (t: string) => {
-  const w = t.split(" ");
-  const out: string[] = [];
-  for (let n = 1; n <= Math.min(END_WORDS, w.length); n++) out.push(`^${w.slice(0, n).join(" ")}`, `$${w.slice(-n).join(" ")}`);
+/** A quote from the book, or the reader's own note: the same words as both are two pages. */
+const voice = (p: DupPage) => (p.verbatim === false ? "note" : "quote");
+// Kindle highlights are compared only with highlights whose locations overlap, found by bucket.
+const BUCKET = 64;
+const MAX_BUCKETS = 64;
+const bucketsOf = (loc: [number, number]) => {
+  const out: number[] = [];
+  const first = Math.floor(loc[0] / BUCKET);
+  for (let b = first; b <= Math.floor(loc[1] / BUCKET) && b < first + MAX_BUCKETS; b++) out.push(b);
   return out;
 };
-/** Two highlights more than a page apart are not one highlight made twice. */
-const pagesApart = (a?: number, b?: number) => a !== undefined && b !== undefined && Math.abs(a - b) > 1;
+const overlaps = (a: [number, number], b: [number, number]) => a[0] <= b[1] && b[0] <= a[1];
+const located = (p: DupPage) => (p.verbatim === true && Array.isArray(p.kindleLocation) ? p.kindleLocation : undefined);
+
+export type Extension<T> = { id: string; page: T };
 
 /**
- * New pages that are not duplicates of the library or of each other (spec 10.3, 25). A page saved
- * from a book is a duplicate only of the same text from the same book (title and author): word for
- * word for a short one, so a Kindle file imported again adds only what is new, and the same sentence
- * in two books is kept in each. Other pages of 8 words or more are duplicates of the same text from
- * anywhere. A Kindle highlight is extended by making it again, longer: a highlight that one already
- * saved from the same book holds is a duplicate, and `superseded` lists the inbox highlights from the
- * same book that a new one holds. The caller removes those, so the library keeps the longer version.
+ * New pages that are not duplicates of the library or of each other (spec 10.3, 25).
+ *
+ * A page saved from a book (Kindle, Books excerpts) is a duplicate only of the same text, word for word
+ * with punctuation kept, from the same book (title and author) and of the same kind (a quote or the
+ * reader's own note), however short: a Kindle file imported again adds only what is new, the same
+ * sentence in two books is kept in each, and a note that repeats its highlight is kept. Other pages
+ * of 8 words or more are duplicates of the same text from anywhere.
+ *
+ * A Kindle highlight is extended by highlighting again, longer, at an overlapping location. A new
+ * highlight that a saved one from the same book holds, at an overlapping location, is a duplicate. One
+ * that holds an inbox highlight from the same book at an overlapping location extends it: `extended`
+ * lists it with the page to take its text from, and the caller updates that page in place (same id),
+ * so nothing is deleted. A highlight already filed into a set is never changed; the longer one is new.
  */
-export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming: T[]): { fresh: T[]; duplicates: number; superseded: string[] } {
+export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming: T[]): { fresh: T[]; duplicates: number; extended: Extension<T>[] } {
   const keys = new Set<string>();
   const hashed: DupPage[] = [];
-  // Highlights by book and by their first and last four words (one end stays put when a highlight is
-  // extended), so a long library is not searched end to end for each new one.
-  type Quote = { id?: string; t: string; inbox: boolean; page?: number };
-  const quotes = new Map<string, Quote[]>();
-  // Also by their first and last one to three words, for a new highlight of fewer than four words.
-  const shortEnds = new Map<string, Quote[]>();
-  const file = (m: Map<string, Quote[]>, k: string, q: Quote) => {
-    const list = m.get(k);
-    if (list) list.push(q);
-    else m.set(k, [q]);
-  };
-  const remember = (p: DupPage) => {
-    const book = bookOf(p);
-    if (wordCount(p.text) >= 8) {
-      keys.add(normalizeLookup(p.text));
-      if (book) keys.add(`${book}\u0001${normalizeLookup(p.text)}`);
+  type Spot = { id?: string; t: string; loc: [number, number]; inbox: boolean };
+  const spots = new Map<string, Spot[]>();
+  const place = (book: string, q: Spot) => {
+    for (const b of bucketsOf(q.loc)) {
+      const k = `${book}\u0000${b}`;
+      const list = spots.get(k);
+      if (!list) spots.set(k, [q]);
+      else if (!list.includes(q)) list.push(q);
     }
-    if (book) keys.add(`${book}\u0002${exact(p.text)}`);
+  };
+  const remember = (p: DupPage, book: string | null, existingPage: boolean) => {
+    if (wordCount(p.text) >= 8) keys.add(normalizeLookup(p.text));
+    if (book) keys.add(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`);
     if (p.imageHash) hashed.push(p);
-    if (book && p.verbatim === true) {
-      const q: Quote = { id: p.id, t: exact(p.text), inbox: !p.projectId, page: p.pageNumber };
-      for (const k of ends(q.t)) file(quotes, `${book}\u0000${k}`, q);
-      const w = q.t.split(" ");
-      for (let n = 1; n < Math.min(END_WORDS, w.length); n++) {
-        file(shortEnds, `${book}\u0000^${w.slice(0, n).join(" ")}`, q);
-        file(shortEnds, `${book}\u0000$${w.slice(-n).join(" ")}`, q);
-      }
-    }
+    const loc = located(p);
+    if (book && loc) place(book, { id: p.id, t: exact(p.text), loc, inbox: existingPage && !p.projectId && !!p.id });
   };
-  existing.forEach(remember);
-  const known = new Set(existing.map((e) => e.id).filter(Boolean));
+  for (const e of existing) remember(e, bookOf(e), true);
   const fresh: T[] = [];
-  const superseded = new Set<string>();
+  const extended: Extension<T>[] = [];
   let duplicates = 0;
   for (const p of incoming) {
     const book = bookOf(p);
-    const long = wordCount(p.text) >= 8;
-    const t = book && p.verbatim === true ? exact(p.text) : "";
-    const longer = t && t.split(" ").length < END_WORDS ? ends(t).flatMap((k) => shortEnds.get(`${book}\u0000${k}`) ?? []) : [];
-    const near = t
-      ? [...new Set([...endsToSearch(t).flatMap((k) => quotes.get(`${book}\u0000${k}`) ?? []), ...longer])].filter((q) => !pagesApart(q.page, p.pageNumber))
-      : [];
-    const dup = book
-      ? keys.has(`${book}\u0002${exact(p.text)}`) || (long && keys.has(`${book}\u0001${normalizeLookup(p.text)}`)) || near.some((q) => q.t.length > t.length && q.t.includes(t))
-      : (long && keys.has(normalizeLookup(p.text))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
-    if (dup) {
+    if (!book) {
+      const dup = (wordCount(p.text) >= 8 && keys.has(normalizeLookup(p.text))) || (!!p.imageHash && hashed.some((h) => isDuplicate(p, h)));
+      if (dup) duplicates++;
+      else {
+        fresh.push(p);
+        remember(p, null, false);
+      }
+      continue;
+    }
+    if (keys.has(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`)) {
       duplicates++;
       continue;
     }
-    for (const q of near) if (q.inbox && q.id && known.has(q.id) && q.t.length < t.length && t.includes(q.t)) superseded.add(q.id);
+    const loc = located(p);
+    if (loc) {
+      const t = exact(p.text);
+      const near = [...new Set(bucketsOf(loc).flatMap((b) => spots.get(`${book}\u0000${b}`) ?? []))].filter((q) => overlaps(q.loc, loc));
+      if (near.some((q) => q.t.length > t.length && q.t.includes(t))) {
+        duplicates++;
+        continue;
+      }
+      const host = near.find((q) => q.inbox && q.t.length < t.length && t.includes(q.t));
+      if (host) {
+        extended.push({ id: host.id!, page: p });
+        keys.add(`${book}\u0002quote\u0002${t}`);
+        if (wordCount(p.text) >= 8) keys.add(normalizeLookup(p.text));
+        host.t = t;
+        host.loc = [Math.min(host.loc[0], loc[0]), Math.max(host.loc[1], loc[1])];
+        place(book, host);
+        continue;
+      }
+    }
     fresh.push(p);
-    remember(p);
+    remember(p, book, false);
   }
-  return { fresh, duplicates, superseded: [...superseded] };
+  return { fresh, duplicates, extended };
 }

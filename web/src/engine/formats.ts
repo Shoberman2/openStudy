@@ -20,6 +20,7 @@ export type PageDraft = {
   words?: WordEntry[];
   pageNumber?: number;
   imageHash?: string;
+  kindleLocation?: [number, number];
 };
 export type FileResult = { sourceTitle?: string; pages: PageDraft[] };
 
@@ -203,15 +204,39 @@ export function readTextFile(name: string, content: string): FileResult {
 /** An RStudio section line: "# Load data ----", "## Models ====", "#### Plots ####". */
 const R_SECTION = /^#+\s*(.*?)\s*(?:-{4,}|={4,}|#{4,})\s*$/;
 
-/** The quote still open at the end of `line` (R strings can span lines), given the one open at its start. */
+const RAW_CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+
+/**
+ * What closes the string still open at the end of `line` (R strings can span lines), given what closed
+ * the one open at its start; null when none is open. A quote character closes an ordinary string
+ * (with "\\" escapes); a raw string (r"(...)", R"---[...]---") closes on its own bracket, dashes and quote.
+ */
 function openQuote(line: string, open: string | null): string | null {
-  for (let i = 0; i < line.length; i++) {
+  let i = 0;
+  while (i < line.length) {
+    if (open && open.length > 1) {
+      const end = line.indexOf(open, i);
+      if (end < 0) return open;
+      i = end + open.length;
+      open = null;
+      continue;
+    }
     const ch = line[i];
     if (open) {
       if (ch === "\\") i++;
       else if (ch === open) open = null;
-    } else if (ch === "#") break;
-    else if (ch === '"' || ch === "'" || ch === "`") open = ch;
+      i++;
+      continue;
+    }
+    if (ch === "#") break;
+    const raw = (ch === "r" || ch === "R") && !/[\w.]/.test(line[i - 1] ?? "") ? /^[rR](["'])(-*)([([{])/.exec(line.slice(i, i + 64)) : null;
+    if (raw) {
+      open = RAW_CLOSE[raw[3]] + raw[2] + raw[1];
+      i += raw[0].length;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") open = ch;
+    i++;
   }
   return open;
 }
@@ -226,11 +251,17 @@ function rLines(lines: string[], out: DocPara[]) {
     const line = raw.replace(/\s+$/, "");
     const inString = quote !== null;
     quote = openQuote(raw, quote);
-    if (inString) {
-      if (line.trim()) out.push({ text: line, heading: false });
+    // Inside a string, the line is part of its literal, kept exactly (blank lines and spaces too).
+    if (inString && out.length) {
+      out[out.length - 1].text += `\n${raw}`;
       continue;
     }
     if (!line.trim()) continue;
+    if (quote !== null && !inString) {
+      // This code line opens a string that goes on: its spaces inside the string are kept.
+      out.push({ text: raw.replace(/^\s+/, ""), heading: false });
+      continue;
+    }
     const section = line.trim().match(R_SECTION);
     if (section && section[1]) out.push({ text: section[1], heading: true });
     else if (/^\s*#'?/.test(line)) {
@@ -263,7 +294,8 @@ export function readRMarkdown(content: string): FileResult {
   for (const raw of text.split("\n")) {
     const fence = raw.match(/^\s*(`{3,}|~{3,})/)?.[1];
     if (chunk) {
-      if (fence && fence[0] === opened[0] && fence.length >= opened.length && /^\s*[`~]+\s*$/.test(raw)) {
+      const close = raw.trim();
+      if (fence && close.length >= opened.length && [...close].every((c) => c === opened[0])) {
         rLines(chunk, paras);
         chunk = null;
       } else chunk.push(raw);

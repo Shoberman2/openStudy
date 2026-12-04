@@ -4,6 +4,7 @@ import { dropDuplicates } from "./dedupe";
 import { fileKind, readRMarkdown, readRScript, readTextFile } from "./formats";
 import { commitPages } from "./imports";
 import { emptyLibrary } from "./library";
+import { saveForLater, savedPages } from "./triage";
 import type { Page } from "./types";
 
 const SEP = "==========";
@@ -155,29 +156,68 @@ describe("Kindle clippings: review round 1 cases (spec 25)", () => {
     expect(dropDuplicates([], pages).fresh).toHaveLength(2);
   });
 
-  it("an extended highlight imported later replaces the shorter one in the inbox, and the shorter one never comes back", () => {
+  it("an extended highlight imported later makes the inbox one longer in place, and the shorter one never comes back", () => {
     const short = entry(DUNE, at("12-15"), "The first segment.");
     const lib = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(short)), "a"), { hash: "old" }).lib;
-    expect(lib.pages.map((p) => p.text)).toEqual(["The first segment."]);
+    expect(lib.pages.map((p) => [p.id, p.kindleLocation])).toEqual([["a0", [12, 15]]]);
     const grown = short + entry(DUNE, at("12-27"), "The first segment. The rest of the sentence.");
     const r = commitPages(lib, saved(clippingsToPages(parseKindleClippings(grown)), "b"), { hash: "new" });
-    expect(r.lib.pages.map((p) => p.text)).toEqual(["The first segment. The rest of the sentence."]);
-    expect(r.added).toHaveLength(1);
+    // The same page (same id), now holding the longer text and its location.
+    expect(r.lib.pages.map((p) => [p.id, p.text, p.kindleLocation])).toEqual([["a0", "The first segment. The rest of the sentence.", [12, 27]]]);
+    expect(r).toMatchObject({ added: [], extended: 1 });
     // The old file again: its shorter highlight is held by the saved one, so it is a duplicate.
-    const again = commitPages(r.lib, saved(clippingsToPages(parseKindleClippings(short)), "c"), { hash: "old" });
+    const again = commitPages(r.lib, saved(clippingsToPages(parseKindleClippings(short)), "c"), { hash: "old2" });
     expect(again.lib.pages.map((p) => p.text)).toEqual(["The first segment. The rest of the sentence."]);
-    // A highlight already filed into a set is left where it is.
+    // A highlight already filed into a set is left as it is; the longer one is a new inbox page.
     const filed = { ...lib, pages: lib.pages.map((p) => ({ ...p, projectId: "set1" })) };
-    expect(commitPages(filed, saved(clippingsToPages(parseKindleClippings(grown)), "d"), { hash: "new" }).lib.pages).toHaveLength(2);
+    expect(commitPages(filed, saved(clippingsToPages(parseKindleClippings(grown)), "d"), { hash: "new" }).lib.pages.map((p) => p.text)).toEqual([
+      "The first segment.",
+      "The first segment. The rest of the sentence.",
+    ]);
   });
 
-  it("10,000 highlights from one book, with or without locations, are read and checked in well under a second each", () => {
+  it("a highlight saved for later stays saved for later when it is extended", () => {
+    const short = entry(DUNE, at("12-15"), "The first segment.");
+    const lib = saveForLater(commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(short)), "a"), { hash: "old" }).lib, ["a0"]);
+    const r = commitPages(lib, saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("12-27"), "The first segment. The rest of the sentence."))), "b"), { hash: "new" });
+    expect(savedPages(r.lib).map((p) => [p.id, p.text])).toEqual([["a0", "The first segment. The rest of the sentence."]]);
+  });
+
+  it("a highlight elsewhere in the book that starts with the same words is a new highlight, and nothing is deleted", () => {
+    const lib = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("110-110"), "Correct."))), "a"), { hash: "one" }).lib;
+    const r = commitPages(lib, saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("9200-9204"), "Correct. The next answer is different."))), "b"), { hash: "two" });
+    expect(r.lib.pages.map((p) => p.text)).toEqual(["Correct.", "Correct. The next answer is different."]);
+  });
+
+  it("a highlight extended at both ends takes the place of the shorter one", () => {
+    const lib = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("100-104"), "The actual result is here."))), "a"), { hash: "one" }).lib;
+    const r = commitPages(lib, saved(clippingsToPages(parseKindleClippings(entry(DUNE, at("99-106"), "Her notes say: The actual result is here. See appendix."))), "b"), { hash: "two" });
+    expect(r.lib.pages.map((p) => [p.id, p.text])).toEqual([["a0", "Her notes say: The actual result is here. See appendix."]]);
+  });
+
+  it("long notes that differ only in an operator, and a note that repeats its highlight, are all kept", () => {
+    const note = (loc: string, text: string) => entry(DUNE, `- Your Note on page 8 | Location ${loc} | Added on Monday, 3 June 2024`, text);
+    const notes = clippingsToPages(parseKindleClippings(note("90", "The result is TRUE when a < b") + note("91", "The result is TRUE when a > b")));
+    expect(dropDuplicates([], notes).fresh).toHaveLength(2);
+    expect(dropDuplicates(notes.slice(0, 1), notes.slice(1)).fresh).toHaveLength(1);
+    const both = clippingsToPages(parseKindleClippings(entry(DUNE, at("50-50"), "Check the scale.") + note("50", "Check the scale.")));
+    expect(both.map((p) => p.verbatim)).toEqual([true, false]);
+    expect(dropDuplicates([], both).fresh).toHaveLength(2);
+  });
+
+  it("a Markdown list line that names a location without a number is not a Kindle line", () => {
+    const md = "# Study setup\n- Topic | Research location\n## Methods\nRead chapter two.";
+    expect(isKindleClippings(md)).toBe(false);
+    expect(readTextFile("notes.md", md).pages.every((p) => !p.verbatim)).toBe(true);
+  });
+
+  it("10,000 highlights from one book with shared wording, with or without locations, are read and checked in well under a second each", () => {
     const many = (withLoc: boolean) =>
       Array.from({ length: 10_000 }, (_, i) =>
         entry(
           "A Long Book (Reader, Ann)",
           withLoc ? at(`${i * 10}-${i * 10 + 4}`) : `- Your Highlight on page ${1 + Math.floor(i / 20)} | Added on Monday, 3 June 2024 08:15:02`,
-          `Highlight number ${i} says something worth keeping about chapter ${i % 40}.`,
+          `The answer to question ${i} is in the appendix.`,
         ),
       ).join("");
     for (const withLoc of [true, false]) {
@@ -263,6 +303,14 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(text).not.toContain("# A comment");
   });
 
+  it("a raw string's lines and a string's blank lines and spaces are kept exactly", () => {
+    const script = ['x <- r"(say "hello', "# This is literal text ----", ')"', 'y <- "one', "", "  two  ", 'three"', "# Real section ----", "z <- 1"].join("\n");
+    const r = readRScript(script);
+    expect(r.pages.map((p) => p.heading)).toEqual([undefined, "Real section"]);
+    expect(r.pages[0].text).toContain('x <- r"(say "hello\n# This is literal text ----\n)"');
+    expect(r.pages[0].text).toContain('y <- "one\n\n  two  \nthree"');
+  });
+
   it("a chunk opened with four backticks closes only on four or more, so a shorter fence inside it is kept", () => {
     const qmd = ["# Strings", "", "````{r}", 'md <- "', "```", 'inside"', "````", "", "After the chunk."].join("\n");
     const text = readRMarkdown(qmd).pages.map((p) => p.text).join("\n");
@@ -270,5 +318,10 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(text).toContain('inside"');
     expect(text).toContain("After the chunk.");
     expect(text).not.toContain("````");
+    // A line of backticks with another character after them does not close it either.
+    const mixed = ["````{r}", 'md <- "', "````~", 'inside"', "````", "", "After."].join("\n");
+    const t2 = readRMarkdown(mixed).pages.map((p) => p.text).join("\n");
+    expect(t2).toContain("````~");
+    expect(t2).toContain('inside"');
   });
 });

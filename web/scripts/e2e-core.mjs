@@ -837,7 +837,8 @@ async function kindleJourney() {
     const titles = await k.locator("input").evaluateAll((els) => els.map((e) => e.value));
     check("Sort groups Kindle highlights by their book", titles.includes("Atomic Habits") && titles.includes("Dune"), titles.filter(Boolean).join(", "));
     const sizes = await k.locator('[data-testid="sort-group"]').evaluateAll((els) => Object.fromEntries(els.map((s) => [s.querySelector("input")?.value ?? "", s.querySelectorAll("li").length])));
-    check("an extended Kindle highlight replaces the shorter one in the inbox", sizes.Dune === 2, JSON.stringify(sizes));
+    const extendedText = await k.evaluate(() => document.body.innerText.includes("Fear is the mind-killer. Fear is the little"));
+    check("an extended Kindle highlight makes the inbox page longer in place", sizes.Dune === 2 && extendedText, JSON.stringify(sizes));
     check("an R Markdown file is named by its front matter title", titles.includes("Design Study") && !titles.includes("Introduction"), titles.filter(Boolean).join(", "));
   } catch (e) {
     check("Kindle and R journey finished", false, String(e).split("\n")[0]);
