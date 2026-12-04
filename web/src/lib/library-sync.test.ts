@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bringInto } from "@/engine/backup";
 import { applyDelta, diffLibrary, type LibraryDelta } from "@/engine/delta";
 import { emptyLibrary, logEvent } from "@/engine/library";
 import type { Library, Page } from "@/engine/types";
@@ -47,7 +48,7 @@ function world(initial: Library = emptyLibrary()) {
       journal.clear();
     },
   };
-  const tab = () => {
+  const tab = (emit: (lib: Library) => void = () => undefined) => {
     let mine: (() => void) | null = null;
     const channel: LibraryChannel = {
       post: () => {
@@ -59,7 +60,7 @@ function world(initial: Library = emptyLibrary()) {
         return () => void listeners.delete(cb);
       },
     };
-    const sync = new LibrarySync(storage, () => undefined);
+    const sync = new LibrarySync(storage, emit);
     return { sync, load: () => sync.load(channel) };
   };
   return {
@@ -771,6 +772,80 @@ describe("commitChange (spec 23)", () => {
     void a.sync.replace(emptyLibrary());
     await expect(a.sync.commitChange(file("A"), since)).rejects.toThrow(CHANGE_STOPPED);
     await a.sync.settle();
+    expect(w.stored().pages).toEqual([]);
+  });
+});
+
+describe("bringing in the account's copy (spec 29)", () => {
+  const copy = { ...emptyLibrary(), pages: [page("p1", "Old words from the account."), page("p2", "From another device.")] };
+
+  it("never replaces another tab's newer edit of a page the account's copy also has", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    const since = b.sync.resetEpoch;
+    // Tab A brings the copy in and edits a page; tab B has not heard of either yet.
+    await a.sync.commitChange((s) => bringInto(s, copy, "first").lib, a.sync.resetEpoch);
+    a.sync.update((l) => ({ ...l, pages: l.pages.map((p) => (p.id === "p1" ? { ...p, text: "Edited in tab A." } : p)) }));
+    await a.sync.settle();
+    let added = null as null | ReturnType<typeof bringInto>["added"];
+    await b.sync.commitChange((s) => {
+      const r = bringInto(s, copy, "first");
+      added = r.added;
+      return r.lib;
+    }, since);
+    await b.sync.settle();
+    expect(added).toEqual({ projects: 0, pages: 0, lessons: 0, cards: 0 });
+    expect(w.stored().pages.find((p) => p.id === "p1")?.text).toBe("Edited in tab A.");
+    expect(b.sync.latest.pages.find((p) => p.id === "p1")?.text).toBe("Edited in tab A.");
+  });
+
+  it("reads what every tab stored for a save without writing or showing a change", async () => {
+    const w = world();
+    let shown = 0;
+    const a = w.tab(() => shown++);
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    b.sync.update((l) => ({ ...l, pages: [page("p5", "Saved in tab B.")] }));
+    await b.sync.settle();
+    a.sync.update((l) => ({ ...l, pages: [...l.pages, page("p6", "Typed in tab A.")] }));
+    await tick();
+    await tick();
+    const before = shown;
+    const writes = w.log.length;
+    const read = await a.sync.readStored(a.sync.resetEpoch);
+    await tick();
+    expect(read.pages.map((p) => p.id).sort()).toEqual(["p5", "p6"]);
+    expect(shown).toBe(before);
+    expect(w.log.slice(writes).filter((l) => l === "fold" || l === "reset")).toEqual([]);
+  });
+
+  it("stops a save's read after another tab's Reset, before this tab has heard of it", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p9", "Not saved to the account yet.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    const since = a.sync.resetEpoch;
+    await b.sync.replace(emptyLibrary());
+    await expect(a.sync.readStored(since)).rejects.toThrow(CHANGE_STOPPED);
+    await tick();
+    await tick();
+    expect(a.sync.latest.pages).toEqual([]);
+  });
+
+  it("brings in nothing after a Reset made while the copy was being read", async () => {
+    const w = world({ ...emptyLibrary(), pages: [page("p9", "Kept until the Reset.")] });
+    const a = w.tab();
+    const b = w.tab();
+    await a.load();
+    await b.load();
+    const since = a.sync.resetEpoch;
+    await b.sync.replace(emptyLibrary());
+    await expect(a.sync.commitChange((s) => bringInto(s, copy, "again").lib, since)).rejects.toThrow(CHANGE_STOPPED);
     expect(w.stored().pages).toEqual([]);
   });
 });
