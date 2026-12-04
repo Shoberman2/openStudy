@@ -203,10 +203,33 @@ export function readTextFile(name: string, content: string): FileResult {
 /** An RStudio section line: "# Load data ----", "## Models ====", "#### Plots ####". */
 const R_SECTION = /^#+\s*(.*?)\s*(?:-{4,}|={4,}|#{4,})\s*$/;
 
-/** Lines of R code and comments: a comment line is text without its "#", code is kept as written. */
+/** The quote still open at the end of `line` (R strings can span lines), given the one open at its start. */
+function openQuote(line: string, open: string | null): string | null {
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (open) {
+      if (ch === "\\") i++;
+      else if (ch === open) open = null;
+    } else if (ch === "#") break;
+    else if (ch === '"' || ch === "'" || ch === "`") open = ch;
+  }
+  return open;
+}
+
+/**
+ * Lines of R code and comments: a comment line is text without its "#", code is kept as written, and
+ * a line inside a string that spans lines is code, even when it starts with "#".
+ */
 function rLines(lines: string[], out: DocPara[]) {
+  let quote: string | null = null;
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, "");
+    const inString = quote !== null;
+    quote = openQuote(raw, quote);
+    if (inString) {
+      if (line.trim()) out.push({ text: line, heading: false });
+      continue;
+    }
     if (!line.trim()) continue;
     const section = line.trim().match(R_SECTION);
     if (section && section[1]) out.push({ text: section[1], heading: true });
@@ -235,10 +258,12 @@ export function readRMarkdown(content: string): FileResult {
   }
   const paras: DocPara[] = [];
   let chunk: string[] | null = null;
+  // A chunk closes only on a fence of the same character, at least as long as the one that opened it.
+  let opened = "";
   for (const raw of text.split("\n")) {
-    const fence = /^\s*(`{3,}|~{3,})/.test(raw);
+    const fence = raw.match(/^\s*(`{3,}|~{3,})/)?.[1];
     if (chunk) {
-      if (fence) {
+      if (fence && fence[0] === opened[0] && fence.length >= opened.length && /^\s*[`~]+\s*$/.test(raw)) {
         rLines(chunk, paras);
         chunk = null;
       } else chunk.push(raw);
@@ -246,6 +271,7 @@ export function readRMarkdown(content: string): FileResult {
     }
     if (fence) {
       chunk = [];
+      opened = fence;
       continue;
     }
     const line = raw.trim();

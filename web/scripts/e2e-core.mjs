@@ -777,7 +777,12 @@ async function kindleJourney() {
     clip("Atomic Habits (Clear, James)", "- Your Note on page 27 | Location 350 | Added on Monday, 3 June 2024 08:16:00", "Systems over goals: build the routine first.") +
     clip("Atomic Habits (Clear, James)", "- Your Bookmark on page 30 | Location 400 | Added on Monday, 3 June 2024 08:17:00", "") +
     clip("Dune (Frank Herbert)", "- Your Highlight on page 8 | Location 90-90 | Added on Tuesday, 4 June 2024 21:00:00", "Fear is the mind-killer.");
-  const MORE = CLIPS + clip("Dune (Frank Herbert)", "- Your Highlight on page 9 | Location 95-95 | Added on Tuesday, 4 June 2024 21:05:00", "I will face my fear.");
+  // Again, with the Dune highlight extended and one new highlight.
+  const MORE =
+    CLIPS +
+    clip("Dune (Frank Herbert)", "- Your Highlight on page 8 | Location 90-92 | Added on Tuesday, 4 June 2024 21:04:00", "Fear is the mind-killer. Fear is the little-death that brings total obliteration.") +
+    clip("Dune (Frank Herbert)", "- Your Highlight on page 9 | Location 95-95 | Added on Tuesday, 4 June 2024 21:05:00", "I will face my fear.");
+  const RMD = ["---", 'title: "Design Study"', "output: html_document", "---", "", "# Introduction", "", "A study design names its outcome before any data are collected.", "", "```{r}", "# sample size", "n <- 120", "```"].join("\n");
   const R_SCRIPT = ["# Load the survey ----", "# Keep complete rows only.", "df <- na.omit(read.csv('survey.csv'))", "", "# Fit the model ----", "# Income explained by age.", "fit <- lm(income ~ age, data = df)", "summary(fit)"].join("\n");
   try {
     await k.goto(`${BASE}/app`);
@@ -793,8 +798,9 @@ async function kindleJourney() {
     await k.locator('input[type="file"]').setInputFiles([
       { name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(CLIPS) },
       { name: "survey-model.R", mimeType: "text/plain", buffer: Buffer.from(R_SCRIPT) },
+      { name: "design.Rmd", mimeType: "text/plain", buffer: Buffer.from(RMD) },
     ]);
-    await k.getByText(/Added \d+ pages? from 2 files/).first().waitFor({ timeout: 20_000 });
+    await k.getByText(/Added \d+ pages? from 3 files/).first().waitFor({ timeout: 20_000 });
     // Everything stored (the library and any journal entries not folded yet), as text.
     const stored = await k.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
@@ -824,12 +830,15 @@ async function kindleJourney() {
     );
     check("an R script's comments are read as text, not headings", stored.includes('"heading":"Load the survey"') && stored.includes("Keep complete rows only.") && !stored.includes("# Keep complete rows"));
     await k.locator('input[type="file"]').setInputFiles({ name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(MORE) });
-    await k.getByText(/Added 1 page from 1 file/).first().waitFor({ timeout: 20_000 });
-    check("importing the clippings again adds only the new highlight", true);
+    await k.getByText(/Added 2 pages from 1 file/).first().waitFor({ timeout: 20_000 });
+    check("importing the clippings again adds only the extended and the new highlight", true);
     await k.goto(`${BASE}/app/sort`);
     await k.getByRole("button", { name: /^Create (study set|all)/ }).first().waitFor({ timeout: 15_000 });
     const titles = await k.locator("input").evaluateAll((els) => els.map((e) => e.value));
     check("Sort groups Kindle highlights by their book", titles.includes("Atomic Habits") && titles.includes("Dune"), titles.filter(Boolean).join(", "));
+    const sizes = await k.locator('[data-testid="sort-group"]').evaluateAll((els) => Object.fromEntries(els.map((s) => [s.querySelector("input")?.value ?? "", s.querySelectorAll("li").length])));
+    check("an extended Kindle highlight replaces the shorter one in the inbox", sizes.Dune === 2, JSON.stringify(sizes));
+    check("an R Markdown file is named by its front matter title", titles.includes("Design Study") && !titles.includes("Introduction"), titles.filter(Boolean).join(", "));
   } catch (e) {
     check("Kindle and R journey finished", false, String(e).split("\n")[0]);
   } finally {

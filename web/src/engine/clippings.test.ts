@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { clippingsToPages, isKindleClippings, parseKindleClippings } from "./clippings";
 import { dropDuplicates } from "./dedupe";
 import { fileKind, readRMarkdown, readRScript, readTextFile } from "./formats";
+import { commitPages } from "./imports";
+import { emptyLibrary } from "./library";
+import type { Page } from "./types";
 
 const SEP = "==========";
 const entry = (head: string, meta: string, body: string) => `${head}\r\n${meta}\r\n\r\n${body}\r\n${SEP}\r\n`;
@@ -40,7 +43,7 @@ describe("Kindle My Clippings.txt (spec 25)", () => {
     ]);
     expect(pages[0]).toMatchObject({ kind: "note", suggestedTitle: "Atomic Habits", suggestedAuthor: "James Clear", verbatim: true, pageNumber: 27, sourceIndex: 1 });
     // A note is the reader's own words, not a quote to learn word for word.
-    expect(pages[1].verbatim).toBeUndefined();
+    expect(pages[1].verbatim).toBe(false);
     expect(pages[2]).toMatchObject({ suggestedTitle: "Thinking, Fast and Slow", suggestedAuthor: "Daniel Kahneman" });
   });
 
@@ -78,6 +81,117 @@ describe("Kindle My Clippings.txt (spec 25)", () => {
     expect(c.map((x) => x.type)).toEqual(["highlight", "note", "bookmark"]);
     expect(c[0]).toMatchObject({ author: "Franz Kafka", page: 5, location: [70, 72] });
     expect(clippingsToPages(c)).toHaveLength(2);
+  });
+});
+
+describe("Kindle clippings: review round 1 cases (spec 25)", () => {
+  const DUNE = "Dune (Frank Herbert)";
+  const at = (loc: string) => `- Your Highlight on page 8 | Location ${loc} | Added on Monday, 3 June 2024 08:15:02`;
+  const saved = (drafts: ReturnType<typeof clippingsToPages>, prefix: string): Page[] =>
+    drafts.map((d, i) => ({ ...d, id: `${prefix}${i}`, projectId: null, createdAt: "2024-06-03T08:00:00.000Z" }) as Page);
+
+  it("reads a French Kindle's 'emplacement', so a note follows its highlight", () => {
+    const book = "Le Petit Prince (Saint-Exupéry, Antoine de)";
+    const fr =
+      entry(book, "- Votre surlignement sur la page 12 | emplacement 12-15 | Ajouté le lundi 3 juin 2024 08:15:02", "On ne voit bien qu'avec le cœur.") +
+      entry(book, "- Votre surlignement sur la page 14 | emplacement 30-35 | Ajouté le lundi 3 juin 2024 08:16:02", "L'essentiel est invisible pour les yeux.") +
+      entry(book, "- Votre note sur la page 12 | emplacement 14 | Ajouté le lundi 3 juin 2024 08:17:02", "La phrase la plus connue.");
+    const c = parseKindleClippings(fr);
+    expect(c.map((x) => x.location)).toEqual([
+      [12, 15],
+      [30, 35],
+      [14, 14],
+    ]);
+    expect(c[0].author).toBe("Antoine de Saint-Exupéry");
+    expect(clippingsToPages(c).map((p) => p.text)).toEqual(["On ne voit bien qu'avec le cœur.", "La phrase la plus connue.", "L'essentiel est invisible pour les yeux."]);
+  });
+
+  it("a Markdown list line with a '|' is not a Kindle entry, so the file keeps all its text", () => {
+    const md = "Chapter one\n- Pros | Cons\n==========\nChapter two\nMore text here.";
+    expect(isKindleClippings(md)).toBe(false);
+    expect(readTextFile("notes.txt", md).pages.map((p) => p.text).join("\n")).toContain("More text here.");
+  });
+
+  it("an export cut off before its last separator is still read as clippings", () => {
+    const cut = `${DUNE}\n${at("90-90")}\n\nFear is the mind-killer.\n`;
+    expect(isKindleClippings(cut)).toBe(true);
+    expect(readTextFile("My Clippings.txt", cut).pages.map((p) => p.text)).toEqual(["Fear is the mind-killer."]);
+  });
+
+  it("a line of ten '=' inside a note stays in the note", () => {
+    const c = parseKindleClippings(entry(DUNE, "- Your Note on page 8 | Location 90 | Added on Monday, 3 June 2024", "Before\n==========\nAfter") + entry(DUNE, at("95-95"), "I will face my fear."));
+    expect(c.map((x) => x.text)).toEqual(["Before\n==========\nAfter", "I will face my fear."]);
+  });
+
+  it("a parenthesis naming an edition stays in the title; authors split by ';' are each turned round", () => {
+    const c = parseKindleClippings(
+      entry("Dune (Illustrated Edition)", at("1-2"), "One.") +
+        entry("Dune (Deluxe Edition) (Frank Herbert)", at("3-4"), "Two.") +
+        entry("Freakonomics (Levitt, Steven D.;Dubner, Stephen J.)", at("5-6"), "Three.") +
+        entry("Selected Dialogues (Plato;Aristotle)", at("7-8"), "Four."),
+    );
+    expect(c.map((x) => [x.title, x.author])).toEqual([
+      ["Dune (Illustrated Edition)", undefined],
+      ["Dune (Deluxe Edition)", "Frank Herbert"],
+      ["Freakonomics", "Steven D. Levitt, Stephen J. Dubner"],
+      ["Selected Dialogues", "Plato, Aristotle"],
+    ]);
+  });
+
+  it("keeps the same sentence from two books, and two notes that differ only in punctuation", () => {
+    const same = "This is the same sentence in two different books.";
+    const two = clippingsToPages(parseKindleClippings(entry("First Book (Ann Lee)", at("1-2"), same) + entry("Second Book (Bo Kim)", at("1-2"), same)));
+    expect(dropDuplicates([], two).fresh).toHaveLength(2);
+    expect(dropDuplicates(two.slice(0, 1), two.slice(1)).fresh).toHaveLength(1);
+    const note = (loc: string, text: string) => entry(DUNE, `- Your Note on page 8 | Location ${loc} | Added on Monday, 3 June 2024`, text);
+    const notes = clippingsToPages(parseKindleClippings(note("90", "a <- b") + note("91", "a > b")));
+    expect(dropDuplicates([], notes).fresh.map((p) => p.text)).toEqual(["a <- b", "a > b"]);
+    expect(dropDuplicates(notes.slice(0, 1), notes.slice(1)).fresh).toHaveLength(1);
+  });
+
+  it("books with one title and different authors keep their own highlights", () => {
+    const pages = clippingsToPages(parseKindleClippings(entry("Collected Poems (Brown, Jane)", at("1-2"), "Hello.") + entry("Collected Poems (Smith, Alice)", at("1-2"), "Hello.")));
+    expect(pages.map((p) => p.suggestedAuthor)).toEqual(["Jane Brown", "Alice Smith"]);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+  });
+
+  it("an extended highlight imported later replaces the shorter one in the inbox, and the shorter one never comes back", () => {
+    const short = entry(DUNE, at("12-15"), "The first segment.");
+    const lib = commitPages(emptyLibrary(), saved(clippingsToPages(parseKindleClippings(short)), "a"), { hash: "old" }).lib;
+    expect(lib.pages.map((p) => p.text)).toEqual(["The first segment."]);
+    const grown = short + entry(DUNE, at("12-27"), "The first segment. The rest of the sentence.");
+    const r = commitPages(lib, saved(clippingsToPages(parseKindleClippings(grown)), "b"), { hash: "new" });
+    expect(r.lib.pages.map((p) => p.text)).toEqual(["The first segment. The rest of the sentence."]);
+    expect(r.added).toHaveLength(1);
+    // The old file again: its shorter highlight is held by the saved one, so it is a duplicate.
+    const again = commitPages(r.lib, saved(clippingsToPages(parseKindleClippings(short)), "c"), { hash: "old" });
+    expect(again.lib.pages.map((p) => p.text)).toEqual(["The first segment. The rest of the sentence."]);
+    // A highlight already filed into a set is left where it is.
+    const filed = { ...lib, pages: lib.pages.map((p) => ({ ...p, projectId: "set1" })) };
+    expect(commitPages(filed, saved(clippingsToPages(parseKindleClippings(grown)), "d"), { hash: "new" }).lib.pages).toHaveLength(2);
+  });
+
+  it("10,000 highlights from one book, with or without locations, are read and checked in well under a second each", () => {
+    const many = (withLoc: boolean) =>
+      Array.from({ length: 10_000 }, (_, i) =>
+        entry(
+          "A Long Book (Reader, Ann)",
+          withLoc ? at(`${i * 10}-${i * 10 + 4}`) : `- Your Highlight on page ${1 + Math.floor(i / 20)} | Added on Monday, 3 June 2024 08:15:02`,
+          `Highlight number ${i} says something worth keeping about chapter ${i % 40}.`,
+        ),
+      ).join("");
+    for (const withLoc of [true, false]) {
+      const text = many(withLoc);
+      const t0 = performance.now();
+      const pages = clippingsToPages(parseKindleClippings(text));
+      const t1 = performance.now();
+      const { fresh } = dropDuplicates(saved(pages.slice(0, 5_000), "x"), saved(pages, "y"));
+      const t2 = performance.now();
+      expect(pages).toHaveLength(10_000);
+      expect(fresh).toHaveLength(5_000);
+      expect(t1 - t0).toBeLessThan(1_000);
+      expect(t2 - t1).toBeLessThan(1_000);
+    }
   });
 });
 
@@ -138,5 +252,23 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(r.pages[0].text).not.toContain("output: html_document");
     expect(r.pages[1].text).toContain("Plot the residuals against the fitted values.");
     expect(readTextFile("week3.qmd", rmd).sourceTitle).toBe("Week 3: Regression");
+  });
+
+  it("a line inside a string that spans lines stays code, even when it starts with '#'", () => {
+    const script = ['msg <- "first line', "  # keep this line  ", 'last line"', "# A comment after the string.", "print(msg)"].join("\n");
+    const text = readRScript(script).pages.map((p) => p.text).join("\n");
+    expect(text).toContain("  # keep this line");
+    expect(text).toContain('last line"');
+    expect(text).toContain("A comment after the string.");
+    expect(text).not.toContain("# A comment");
+  });
+
+  it("a chunk opened with four backticks closes only on four or more, so a shorter fence inside it is kept", () => {
+    const qmd = ["# Strings", "", "````{r}", 'md <- "', "```", 'inside"', "````", "", "After the chunk."].join("\n");
+    const text = readRMarkdown(qmd).pages.map((p) => p.text).join("\n");
+    expect(text).toContain("```");
+    expect(text).toContain('inside"');
+    expect(text).toContain("After the chunk.");
+    expect(text).not.toContain("````");
   });
 });

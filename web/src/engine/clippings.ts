@@ -13,22 +13,46 @@ export type Clipping = {
 };
 
 const SEPARATOR = /^={10}\s*$/m;
-const META = /^-\s/;
 const BOM = /﻿/g;
+// The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on ...", or the
+// same in German, French, Spanish, Italian or Portuguese. It always has a "|" and says when it was
+// added or where it is, so a Markdown list line such as "- Pros | Cons" is not one.
+const ADDED = /\|\s*(?:added|hinzugef[uü]gt|ajout[ée]|a[nñ]adido|agregado|aggiunto|adicionado)/i;
+const LOC_WORD = /(?:location|loc\.|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement)/i;
+const isMeta = (line: string) => /^-\s/.test(line) && line.includes("|") && (ADDED.test(line) || LOC_WORD.test(line));
 
-/** Looks like a Kindle clippings file: entries separated by ten equals signs, each with a "- Your ..." line. */
+const normalize = (raw: string) => raw.replace(BOM, "").replace(/\r\n?/g, "\n");
+/** Entries in order; a file cut off before its last separator still has its entries. */
+const blocksOf = (text: string) => text.split(SEPARATOR);
+const entryLines = (block: string) => {
+  const lines = block.split("\n");
+  while (lines.length && !lines[0].trim()) lines.shift();
+  return lines;
+};
+
+/** Looks like a Kindle clippings file: its first entry is a title, then a Kindle "- Your ... | ..." line. */
 export function isKindleClippings(text: string): boolean {
-  if (!SEPARATOR.test(text)) return false;
-  const first = text.replace(BOM, "").replace(/\r\n?/g, "\n").split(/^={10}\s*$/m)[0];
-  const lines = first.split("\n").map((l) => l.trim()).filter(Boolean);
-  return lines.length >= 2 && META.test(lines[1]) && /\|/.test(lines[1]);
+  const first = blocksOf(normalize(text)).find((b) => b.trim());
+  if (!first) return false;
+  const lines = entryLines(first);
+  return lines.length >= 2 && !!lines[0].trim() && isMeta(lines[1].trim());
 }
 
-/** "Clear, James" -> "James Clear"; anything else is kept as written. */
+/** "Clear, James" -> "James Clear"; several authors ("A;B") are each read that way; anything else is kept. */
 function authorName(raw: string): string {
-  const parts = raw.split(",").map((s) => s.trim());
-  return parts.length === 2 && parts[0] && parts[1] && !/\s/.test(parts[0]) ? `${parts[1]} ${parts[0]}` : raw.trim();
+  const one = (a: string) => {
+    const parts = a.split(",").map((s) => s.trim());
+    return parts.length === 2 && parts[0] && parts[1] && !/\s/.test(parts[0]) ? `${parts[1]} ${parts[0]}` : a.trim();
+  };
+  return raw
+    .split(";")
+    .map(one)
+    .filter(Boolean)
+    .join(", ");
 }
+
+/** A parenthesis that names an edition or a series is part of the title, not its author. */
+const EDITION = /\b(?:edition|ed\.|illustrated|annotated|unabridged|abridged|revised|expanded|deluxe|anniversary|reprint|translated|translation|classics?|kindle|vol(?:ume)?\.?\s*\d+|book\s+\d+|part\s+\d+|series)\b/i;
 
 function kindOf(meta: string): Clipping["type"] {
   // English first; the other words are what Kindles in German, French, Spanish, Italian and Portuguese write.
@@ -39,7 +63,7 @@ function kindOf(meta: string): Clipping["type"] {
 
 /** "345-48" is Kindle shorthand for 345 to 348. */
 function locationOf(meta: string): [number, number] | undefined {
-  const m = meta.match(/(?:location|loc\.?|position|posici[oó]n|posizione|posi[cç][aã]o)\s*(\d+)(?:\s*-\s*(\d+))?/i);
+  const m = meta.match(/(?:location|loc\.?|\bpos\.|position|posici[oó]n|posizione|posi[cç][aã]o|emplacement)\s*(\d+)(?:\s*-\s*(\d+))?/i);
   if (!m) return undefined;
   const start = Number(m[1]);
   let end = m[2] ? Number(m[2]) : start;
@@ -48,12 +72,16 @@ function locationOf(meta: string): [number, number] | undefined {
 }
 
 export function parseKindleClippings(raw: string): Clipping[] {
-  const text = raw.replace(BOM, "").replace(/\r\n?/g, "\n");
   const out: Clipping[] = [];
-  for (const block of text.split(/^={10}\s*$/m)) {
-    const lines = block.split("\n");
-    while (lines.length && !lines[0].trim()) lines.shift();
-    if (lines.length < 2 || !META.test(lines[1].trim())) continue;
+  for (const block of blocksOf(normalize(raw))) {
+    const lines = entryLines(block);
+    if (lines.length < 2 || !isMeta(lines[1].trim())) {
+      // A line of ten "=" inside a note splits it: the rest belongs to the entry before.
+      const prev = out[out.length - 1];
+      const rest = block.trim();
+      if (prev && rest) prev.text = `${prev.text}\n==========\n${rest}`.trim();
+      continue;
+    }
     const head = lines[0].trim();
     const meta = lines[1].trim();
     const body = lines
@@ -62,10 +90,11 @@ export function parseKindleClippings(raw: string): Clipping[] {
       .replace(/[ \t]+\n/g, "\n")
       .trim();
     const m = head.match(/^(.*\S)\s*\(([^()]*)\)\s*$/);
+    const byline = m && m[2].trim() && !EDITION.test(m[2]) ? m : null;
     const page = meta.match(/\b(?:page|seite|p[aá]gina|pagina)\s+(\d+)/i);
     out.push({
-      title: (m ? m[1] : head).trim(),
-      author: m && m[2].trim() ? authorName(m[2]) : undefined,
+      title: (byline ? byline[1] : head).trim(),
+      author: byline ? authorName(byline[2]) : undefined,
       type: kindOf(meta),
       page: page ? Number(page[1]) : undefined,
       location: locationOf(meta),
@@ -77,50 +106,100 @@ export function parseKindleClippings(raw: string): Clipping[] {
 
 const overlaps = (a?: [number, number], b?: [number, number]) => !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+/** Two books are the same only with the same title and author. */
+const bookOf = (c: Clipping) => `${c.title}\u0000${c.author ?? ""}`;
+// Locations are bucketed so a highlight is compared only with highlights near it (a file can hold
+// thousands; comparing each with all of them took seconds).
+const BUCKET = 64;
+const bucketsOf = (loc: [number, number]) => {
+  const out: number[] = [];
+  for (let b = Math.floor(loc[0] / BUCKET); b <= Math.floor(loc[1] / BUCKET); b++) out.push(b);
+  return out;
+};
+/** A book's highlights by exact text, by location bucket, and (with no location, as in a PDF) by page. */
+type BookIndex = { exact: Map<string, number>; near: Map<number, number[]>; byPage: Map<number, number[]> };
+const addTo = (m: Map<number, number[]>, k: number, i: number) => {
+  const list = m.get(k);
+  if (!list) m.set(k, [i]);
+  else if (!list.includes(i)) list.push(i);
+};
 
 /**
  * Pages for the clippings: one per highlight (exact wording, so it can be learned as a quote) and one
- * per note (the reader's own words), titled by book. Bookmarks and empty entries are left out. A
- * highlight that was extended or re-made keeps only its longest version, and a note follows the
- * highlight at its location.
+ * per note (the reader's own words, never a quote), titled by book. Bookmarks and empty entries are
+ * left out. A highlight that was extended or re-made keeps only its longest version, and a note
+ * follows the highlight at its location.
  */
 export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
   const highlights: Clipping[] = [];
+  const squashed: string[] = [];
+  const books = new Map<string, BookIndex>();
   const notes: Clipping[] = [];
+  const noteKeys = new Set<string>();
   for (const c of clippings) {
     if (c.type === "bookmark" || !c.text) continue;
+    const book = bookOf(c);
+    const t = squash(c.text);
     if (c.type === "note") {
-      if (!notes.some((n) => n.title === c.title && squash(n.text) === squash(c.text) && n.location?.[0] === c.location?.[0])) notes.push(c);
+      const key = `${book}\u0000${t}\u0000${c.location?.[0] ?? ""}`;
+      if (!noteKeys.has(key)) {
+        noteKeys.add(key);
+        notes.push(c);
+      }
       continue;
     }
-    const t = squash(c.text);
-    const i = highlights.findIndex((h) => {
-      if (h.title !== c.title) return false;
-      const k = squash(h.text);
-      if (k === t) return true;
-      // Extended (one holds the other) where the locations overlap, or with no locations to compare.
-      return (k.includes(t) || t.includes(k)) && (overlaps(h.location, c.location) || (!h.location && !c.location));
-    });
-    if (i < 0) highlights.push(c);
-    else if (squash(c.text).length > squash(highlights[i].text).length) highlights[i] = c;
+    let idx = books.get(book);
+    if (!idx) books.set(book, (idx = { exact: new Map(), near: new Map(), byPage: new Map() }));
+    const page = c.page ?? -1;
+    let i = idx.exact.get(t);
+    if (i === undefined) {
+      // Extended (one holds the other) where the locations overlap, or with no locations, on one page.
+      const candidates = c.location ? [...new Set(bucketsOf(c.location).flatMap((b) => idx!.near.get(b) ?? []))] : (idx.byPage.get(page) ?? []);
+      i = candidates.find((j) => {
+        const h = highlights[j];
+        const k = squashed[j];
+        return (k.includes(t) || t.includes(k)) && (overlaps(h.location, c.location) || (!h.location && !c.location && (h.page ?? -1) === page));
+      });
+    }
+    if (i === undefined) {
+      i = highlights.push(c) - 1;
+      squashed.push(t);
+    } else if (t.length > squashed[i].length) {
+      idx.exact.delete(squashed[i]);
+      highlights[i] = c;
+      squashed[i] = t;
+    } else continue;
+    idx.exact.set(t, i);
+    if (c.location) for (const b of bucketsOf(c.location)) addTo(idx.near, b, i);
+    else addTo(idx.byPage, page, i);
+  }
+  // Each note goes after the first highlight of its book whose locations hold it.
+  const after = new Map<number, Clipping[]>();
+  const loose: Clipping[] = [];
+  for (const n of notes) {
+    const idx = books.get(bookOf(n));
+    const at = n.location?.[0];
+    const host =
+      idx && at !== undefined
+        ? (idx.near.get(Math.floor(at / BUCKET)) ?? [])
+            .filter((j) => {
+              const loc = highlights[j].location;
+              return !!loc && at >= loc[0] && at <= loc[1];
+            })
+            .sort((a, b) => a - b)[0]
+        : undefined;
+    if (host === undefined) loose.push(n);
+    else after.set(host, [...(after.get(host) ?? []), n]);
   }
   const ordered: Clipping[] = [];
-  const placed = new Set<Clipping>();
-  for (const h of highlights) {
-    ordered.push(h);
-    for (const n of notes)
-      if (!placed.has(n) && n.title === h.title && n.location && h.location && n.location[0] >= h.location[0] && n.location[0] <= h.location[1]) {
-        ordered.push(n);
-        placed.add(n);
-      }
-  }
-  for (const n of notes) if (!placed.has(n)) ordered.push(n);
+  highlights.forEach((h, i) => ordered.push(h, ...(after.get(i) ?? [])));
+  ordered.push(...loose);
   return ordered.map((c, i) => ({
     kind: "note",
     text: c.text,
     suggestedTitle: c.title,
     suggestedAuthor: c.author,
-    verbatim: c.type === "highlight" ? true : undefined,
+    verbatim: c.type === "highlight",
     pageNumber: c.page,
     sourceIndex: i + 1,
   }));

@@ -227,7 +227,8 @@ export class Importer {
         }
         case "text": {
           const r = readTextFile(job.file.name, await job.file.text());
-          await this.save(job, r.pages);
+          // An R Markdown or Quarto file's front matter title names it (spec 25).
+          await this.save(job, r.pages, r.sourceTitle);
           break;
         }
         default:

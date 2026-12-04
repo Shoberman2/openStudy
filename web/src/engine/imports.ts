@@ -50,8 +50,11 @@ export function commitPages(lib: Library, pages: Page[], src: ImportSource = {},
   const priorSet = new Set(prior);
   const savedAt = new Set(lib.pages.filter((p) => priorSet.has(p.id) && p.sourceIndex !== undefined).map((p) => p.sourceIndex));
   const incoming = text.filter((p) => p.sourceIndex === undefined || !savedAt.has(p.sourceIndex));
-  const { fresh, duplicates } = dropDuplicates(lib.pages, incoming);
-  let next: Library = fresh.length ? { ...lib, pages: [...lib.pages, ...fresh] } : lib;
+  const { fresh, duplicates, superseded } = dropDuplicates(lib.pages, incoming);
+  // An inbox highlight that a new one extends goes; the longer version takes its place (spec 25).
+  const gone = new Set(superseded);
+  const kept = gone.size ? lib.pages.filter((p) => !gone.has(p.id)) : lib.pages;
+  let next: Library = fresh.length || gone.size ? { ...lib, pages: [...kept, ...fresh] } : lib;
   const pageIds = [...new Set([...prior, ...fresh.map((p) => p.id)])];
   if (hash && (pageIds.length || rec)) {
     const imports = { ...(next.webStudy?.imports ?? {}) };
