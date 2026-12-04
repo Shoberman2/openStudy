@@ -892,3 +892,13 @@ Built by Claude (2026-12-04). Spencer's choices (card, 2026-12-04): Vercel AI Ga
 - **Model access**: production sets `OPENSTUDY_AI_GATEWAY=1` and no `ANTHROPIC_API_KEY`. The server calls `anthropic/claude-opus-5.5` through the gateway with the Anthropic SDK. Its credential is an AI Gateway API key when the deployment has one (`AI_GATEWAY_API_KEY`), else the project's OIDC token, which Vercel passes to each function call in the `x-vercel-oidc-token` header. The server reads it from that call's request context (`getContext` in `@vercel/oidc`) every time, never keeping or refreshing it, since it rotates; locally, `vercel env pull` writes it as `VERCEL_OIDC_TOKEN`. (The server read only `VERCEL_OIDC_TOKEN`, which Vercel sets for builds, not for function calls, so a deployment could never reach the gateway.) A call with no credential has AI off: `/api/health` says `ai: false` and an AI request is answered `no_ai` before any action is counted. A call Vercel made counts as deployed even when the deployment's system variables are not exposed (it carries the OIDC context), so without the account server it refuses AI (`ai_paused`, spec 30) instead of running without limits.
 - **Cost**: the gateway charges Anthropic's list prices ($4 and $20 per million tokens) with no markup, so spec 30's holds, stops and cost figures stay as they are. Gateway calls have no server-side fallbacks.
 - **Measure**: spec 30's decision rule runs from the day AI is switched on.
+
+## 41. v35 (iOS): light by default, dark as a choice
+
+Built by Claude (2026-12-04), the tenth step of bringing the iPhone app up to the web: spec 17.2's "Dark mode is a choice" on the iPhone.
+
+- **Opens light**: the app is light even when the iPhone is in dark mode (`UIUserInterfaceStyle` Light in Info.plist, so the launch screen, keyboards and system sheets are light too). It followed the iPhone's setting before.
+- **Settings, Appearance** (first section): Light or Dark, kept on this device under the web's key (`openstudy.theme`, `@AppStorage`). Dark applies to every window at once, sheets and full-screen covers included (`Design/Appearance.swift`). A learner who chose Dark sees the light launch screen for a moment before the app.
+- **Readable in dark**: a selected tile or word chip uses the lighter text blue in dark mode (`Palette.blueText`, 6.4:1 on its fill; it was 2.7:1).
+- **Not in this step**: the rest of 17.2 (Home's "Today", the study set screen, onboarding, session and end screen changes, flat buttons, "study set" and "topic" wording).
+- **Measure**: no new events. This step brings the iPhone to the web's rule and Spencer's house style (apps open light); what it teaches comes once learners use the iPhone build (TestFlight).

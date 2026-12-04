@@ -5,6 +5,7 @@ import Combine
 struct OpenStudyApp: App {
     @StateObject private var store: Store
     @StateObject private var importer = Importer()
+    @AppStorage(Appearance.key) private var theme = "light"
 
     init() {
         #if DEBUG
@@ -21,7 +22,10 @@ struct OpenStudyApp: App {
                 .environmentObject(store)
                 .environmentObject(importer)
                 .tint(Palette.blue)
+                .preferredColorScheme(theme == "dark" ? .dark : .light)
+                .onChange(of: theme) { _, t in Appearance.apply(t) }
                 .onAppear {
+                    Appearance.apply(theme)
                     importer.store = store
                     #if DEBUG
                     DebugLaunch.apply(store: store, importer: importer)
