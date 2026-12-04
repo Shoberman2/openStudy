@@ -152,6 +152,12 @@ describe("starter bite (spec 23)", () => {
     expect(bites.every((b) => b.includes("p40"))).toBe(true);
     expect(late.ids).toEqual(bites[1]);
     bites.length = 0;
+    // A lesson with no cards (Smart Organize can return one) is not a topic: the bite keeps growing.
+    const empty = await buildStarter(ids, new Set(), async (b) => (bites.push(b), { result: { lessons: b.includes("p13") ? [draft("p13")] : [{ title: "Empty", summary: "", cards: [] }], quotes: [] } }));
+    expect(bites.map((b) => b.length)).toEqual([12, 24]);
+    expect(empty.result.lessons).toHaveLength(1);
+    expect(restrictBuild({ lessons: [{ title: "Empty", summary: "", cards: [] }, draft("p1")], quotes: [] }, new Set(ids), true).lessons.map((l) => l.title)).toEqual(["T"]);
+    bites.length = 0;
     const none = await buildStarter(ids, new Set(), async (b) => (bites.push(b), { result: { lessons: [], quotes: [] } }));
     expect(bites.map((b) => b.length)).toEqual([12, 24, 40]);
     expect(none.ids).toEqual(ids);

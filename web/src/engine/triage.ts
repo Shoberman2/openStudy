@@ -212,7 +212,7 @@ export function freeToFile(lib: Library, pageIds: string[], starter: string[]): 
 /** A build keeps only what came from pages it may use; with part of the bite gone, drafts with no page go too. */
 export function restrictBuild(result: BuildResult, keep: Set<string>, whole: boolean): BuildResult {
   const ok = (id?: string) => (id ? keep.has(id) : whole);
-  if (whole && result.lessons.every((l) => l.cards.every((c) => ok(c.pageId)) && (l.pictures ?? []).every((p) => ok(p.pageId))) && result.quotes.every((q) => ok(q.pageId)))
+  if (whole && result.lessons.every((l) => isTopic(l) && l.cards.every((c) => ok(c.pageId)) && (l.pictures ?? []).every((p) => ok(p.pageId))) && result.quotes.every((q) => ok(q.pageId)))
     return result;
   return {
     lessons: result.lessons
@@ -221,6 +221,9 @@ export function restrictBuild(result: BuildResult, keep: Set<string>, whole: boo
     quotes: result.quotes.filter((q) => ok(q.pageId)),
   };
 }
+
+/** A lesson draft that makes a topic: one with cards or pictures to study (an empty one is dropped). */
+export const isTopic = (l: BuildResult["lessons"][number]) => l.cards.length > 0 || (l.pictures?.length ?? 0) > 0;
 
 /**
  * Builds a set's starter bite (spec 23). A bite whose pages give no topic doubles, starred pages still
@@ -236,7 +239,7 @@ export async function buildStarter<R extends { result: BuildResult }>(
   for (let n = limit; ; n *= 2) {
     const ids = starterPageIds(pageIds, starredPages, n);
     const r = await build(ids);
-    if (r.result.lessons.length || ids.length >= pageIds.length) return { ...r, ids };
+    if (r.result.lessons.some(isTopic) || ids.length >= pageIds.length) return { ...r, ids };
   }
 }
 

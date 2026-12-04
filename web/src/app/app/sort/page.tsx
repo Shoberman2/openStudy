@@ -41,6 +41,7 @@ import {
   nameGroupPages,
   sortablePages,
   buildStarter,
+  isTopic,
   pagesGained,
   triageGroups,
   type Triage,
@@ -369,7 +370,7 @@ export default function SortPage() {
         if (!free || (target.match && !l.projects.some((p) => p.id === target.match!.id))) return l;
         const built = restrictBuild(result, free.bite, free.whole);
         // Every page the topics came from was filed or deleted meanwhile: a set with no topics would open empty.
-        if (!built.lessons.length && result.lessons.length) return l;
+        if (!built.lessons.length && result.lessons.some(isTopic)) return l;
         const quotes = opts.quotes.filter((q) => (q.pageId ? free.bite.has(q.pageId) : free.whole));
         let next: Library;
         if (target.match) {
