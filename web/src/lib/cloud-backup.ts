@@ -153,7 +153,7 @@ export function AccountBackup() {
       // The first sign-in on this device brings in what the account's copy has.
       if (!readState(userId).linked) {
         const read = await store.read();
-        if (read) cached.current = { userId, ...read };
+        if (read) cached.current = { userId, version: read.version, copy: read.library };
         if (!alive) return;
         if (!readState(userId).linked) {
           writeState(userId, { linked: true });
