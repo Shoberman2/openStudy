@@ -4,21 +4,19 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Exercise } from "@/engine/exercises";
-import { logEvent } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
 import { buildFromCards, buildPracticeTest, scoreTest, type TestResult } from "@/engine/session";
 import type { Grade } from "@/engine/types";
-import { applyGrades, finishPractice } from "@/lib/actions";
+import { applyGrades, finishPractice, finishTest } from "@/lib/actions";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
-import { recordStreakDay, streakOf } from "@/engine/streak";
+import { streakOf } from "@/engine/streak";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { Ring } from "@/components/ui/basics";
 import { SessionPlayer, type AttemptInfo, type SessionSummary } from "@/components/exercise/SessionPlayer";
 import { TestPlayer, type TestAnswer } from "@/components/exercise/TestPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
-import { addXP } from "@/engine/xp";
 
 function TestPageSession() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -53,12 +51,8 @@ function TestPageSession() {
         xp += memoryPoint({ ex: a.ex, verdict: a.verdict, first: true }, seen);
         for (const id of a.ex.cardIds) seen.add(id);
       }
-      update((l) => {
-        if (l.webStudy?.resetId !== began.current) return l;
-        let next = applyGrades(l, grades);
-        next = recordStreakDay({ ...next, stats: addXP(next.stats, xp) });
-        return logEvent(next, "test_done", { projectId, accuracy: Math.round(r.accuracy * 100) / 100, weakLessons: r.weakLessons.join(","), questions: r.total });
-      });
+      const props = { projectId, accuracy: Math.round(r.accuracy * 100) / 100, weakLessons: r.weakLessons.join(","), questions: r.total };
+      update((l) => (l.webStudy?.resetId !== began.current ? l : finishTest(l, grades, xp, props)));
       setResult(r);
     },
     [lib.cards, projectId, update],

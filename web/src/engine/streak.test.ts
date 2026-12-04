@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { memoryPoint } from "../lib/drill-log";
 import { applyDelta, diffLibrary, restrictDelta, touchedBy } from "./delta";
-import { finishLesson, finishPractice } from "../lib/actions";
+import { finishLesson, finishPractice, finishTest } from "../lib/actions";
 import type { Exercise } from "./exercises";
 import { emptyLibrary, exportLibrary, mergeLibrary, normalizeLibrary, weekStats } from "./library";
 import { untilNextCheck } from "../lib/use-local-day";
@@ -64,6 +64,16 @@ describe("kind streak (spec 27)", () => {
   it("moves across a month end", () => {
     expect(shiftDay("2026-03-01", -1)).toBe("2026-02-28");
     expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01");
+  });
+
+  it("a Practice Test finished at midnight makes one streak day, with its XP on that day", () => {
+    const end = new Date(2026, 9, 4, 23, 59, 59, 999);
+    const lib = finishTest(emptyLibrary(), {}, 1, { projectId: "p", questions: 1 }, end);
+    expect(Object.keys(lib.stats.dayXP)).toEqual([iso(4)]);
+    expect(lib.stats.dayXP[iso(4)]).toBe(1);
+    expect(Object.keys(lib.webStudy?.streakDays ?? {})).toEqual([iso(4)]);
+    expect(streakOf(lib, at(5))).toMatchObject({ current: 1, longest: 1 });
+    expect(lib.events.at(-1)).toMatchObject({ name: "test_done", t: end.toISOString() });
   });
 
   it("the longest streak counts a day recorded ahead of the local date, so a time zone never lowers it", () => {
