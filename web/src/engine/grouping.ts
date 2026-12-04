@@ -136,7 +136,8 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
       continue;
     }
     if (k === "unsorted") add("unsorted", p.id, UNSORTED);
-    else if (k) add("t:" + k, p.id, p.suggestedTitle!.trim(), p.suggestedAuthor);
+    // A renamed Apple Note keeps the author its title named.
+    else if (k) add("t:" + k, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
     else rest.push(p);
   }
 

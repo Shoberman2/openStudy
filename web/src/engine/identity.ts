@@ -55,7 +55,16 @@ function normalizeAuthor(raw?: string | null): string {
   return raw ? normalizeLookup(raw.replace(/^\s*by\s+/i, "")) : "";
 }
 
-/** "James Clear" vs "Clear, James" vs "J. Clear". */
+/** With one surname shared, the first given names agree (or one is the other's initial, or one has none). */
+function givenNamesFit(na: string, nb: string, surname: string): boolean {
+  const ga = na.split(" ").filter((t) => t !== surname);
+  const gb = nb.split(" ").filter((t) => t !== surname);
+  if (!ga.length || !gb.length) return true;
+  const [x, y] = [ga[0], gb[0]];
+  return x === y || (x.length === 1 && y.startsWith(x)) || (y.length === 1 && x.startsWith(y));
+}
+
+/** "James Clear" vs "Clear, James" vs "J. Clear"; "Alice Smith" and "Mary Smith" are different people. */
 export function sameAuthor(a?: string | null, b?: string | null): boolean {
   const na = normalizeAuthor(a);
   const nb = normalizeAuthor(b);
@@ -65,7 +74,8 @@ export function sameAuthor(a?: string | null, b?: string | null): boolean {
   const tb = nb.split(" ").filter((t) => t.length > 1);
   const lastA = ta[ta.length - 1];
   const lastB = tb[tb.length - 1];
-  if ((lastA && tb.includes(lastA)) || (lastB && ta.includes(lastB))) return true;
+  const shared = lastA && tb.includes(lastA) ? lastA : lastB && ta.includes(lastB) ? lastB : undefined;
+  if (shared && givenNamesFit(na, nb, shared)) return true;
   return similarity(na, nb) >= 0.85;
 }
 

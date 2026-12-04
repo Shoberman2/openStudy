@@ -275,6 +275,19 @@ describe("sure sets stay apart when their sources disagree (spec 23)", () => {
       note("2", "The Study Guide by Alice Smith", "The nucleus holds the DNA of the cell."),
     ]);
     expect(one).toMatchObject([{ strength: "strong" }]);
+    // Same surname, different people.
+    const smiths = triageOf([
+      note("1", "The Study Guide by Alice Smith", "Cells have membranes that control what enters."),
+      note("2", "The Study Guide by Mary Smith", "The nucleus holds the DNA of the cell."),
+    ]);
+    expect(smiths).toMatchObject([{ strength: "uncertain", reason: "mixed" }]);
+  });
+
+  it("a renamed Apple Note keeps the author its title named, so it never joins another author's set", () => {
+    const alice = page("1", { kind: "note", noteId: "N1", sourceName: "Reference Notes by Alice Smith", suggestedTitle: "The Study Guide" }, "Cells have membranes that control what enters.");
+    const [g] = groupPages([alice]);
+    expect(g.author).toBe("Alice Smith");
+    expect(triageOf([alice], [{ title: "The Study Guide", author: "Bob Jones" }])).toMatchObject([{ strength: "uncertain", reason: "author" }]);
   });
 
   it("a photo pile the learner named on Sort is judged by that name at once, not after a reload", () => {
