@@ -194,7 +194,10 @@ struct SessionView: View {
         if case .flash(let g) = a { flashGrade = g }
         let grades = state.submit(result, seconds: seconds, flashGrade: flashGrade)
         store.grade(grades)
-        if launch.isTest {
+        let autoAdvance = ex.kind == .flash || ex.kind == .explain || ex.kind == .picture || launch.isTest
+        if autoAdvance && !launch.isTest && state.index + 1 >= state.queue.count {
+            // This tap ends the drill: the end screen gives the one haptic (its success, or a moment's tap).
+        } else if launch.isTest {
             Haptics.tap()
         } else if result.passes {
             Haptics.success()
@@ -206,7 +209,7 @@ struct SessionView: View {
             Haptics.error()
             if !reduceMotion { withAnimation(.linear(duration: 0.4)) { shake += 1 } }
         }
-        if ex.kind == .flash || ex.kind == .explain || ex.kind == .picture || launch.isTest {
+        if autoAdvance {
             // Self graded, or a practice test (no feedback until the end).
             next()
             return

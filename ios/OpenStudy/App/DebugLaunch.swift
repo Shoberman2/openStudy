@@ -8,6 +8,7 @@ import UIKit
 ///   -exercise <kind>      first exercise of the lesson is this kind (mc, tf, bank, type, match, flash, apply, q-bank1, picture ...)
 ///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
 ///   -autoanswer correct|wrong   answer the first exercise and show the feedback panel
+///   -milestone            the demo studied the 6 days before today but not today, so finishing a drill makes 7 (spec 33)
 ///   -seedScreenshots      render Apple Books style pages and run them through Vision OCR + the import pipeline
 ///   DEBUG_SIGN_IN_EMAIL, DEBUG_SIGN_IN_PASSWORD (environment): sign in at launch (UI tests; typing in the
 ///                         form brings up iOS's Save Password sheet, which a test cannot dismiss)
@@ -20,6 +21,7 @@ enum DebugLaunch {
     static var demo: Bool { args.contains("-demo") }
     static var screen: String? { value("-screen") }
     static var autoAnswer: String? { value("-autoanswer") }
+    static var milestone: Bool { args.contains("-milestone") }
     static var exerciseKind: ExerciseKind? { value("-exercise").flatMap(ExerciseKind.init(rawValue:)) }
 
     @MainActor static func makeStore() -> Store {
@@ -53,9 +55,9 @@ enum DebugLaunch {
             lib.cards[i].srs = Srs(state: "review", ease: 2.5, interval: 1, due: ISO.string(now.addingTimeInterval(-3600)), reps: 1, lapses: 0)
         }
         let cal = Calendar.current
-        for d in 1...5 {
+        for d in 1...(milestone ? 6 : 5) {
             let day = DayKey.of(cal.date(byAdding: .day, value: -d, to: now)!)
-            lib.stats.dayXP[day] = [22, 18, 31, 20, 25][d - 1]
+            lib.stats.dayXP[day] = [22, 18, 31, 20, 25, 14][d - 1]
             lib.events.append(LibraryEvent(t: ISO.string(cal.date(byAdding: .day, value: -d, to: now)!), name: "session_done", props: ["accuracy": 0.86, "seconds": 190, "xp": 22]))
         }
         lib.stats.xp = 342
@@ -63,7 +65,7 @@ enum DebugLaunch {
         lib.stats.longestStreak = 9
         lib.stats.lastActiveDay = DayKey.of(cal.date(byAdding: .day, value: -1, to: now)!)
         lib.stats.freezes = 1
-        ProgressEngine.award(12, to: &lib.stats, now: now)
+        if !milestone { ProgressEngine.award(12, to: &lib.stats, now: now) }
         lib.log("session_start", ["lessonKind": "theme", "level": 2, "projectId": "smpcarnegi"], now: now)
         return lib
     }

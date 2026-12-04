@@ -13,6 +13,12 @@ const VALUE_KEYS = new Set([
   "accuracy", "seconds", "xp", "questions", "yes", "ok", "smart", "grounded", "groups", "books", "classes", "others", "words",
   "offered", "chosen", "concepts",
 ]);
+/** Keys that may hold only a number (spec 33: the streak a drill reached). */
+const NUMBER_KEYS = new Set(["streak"]);
+/** Keys that may hold only one of a few words (spec 33: the iPhone's `celebration_shown`). */
+const WORD_KEYS: Record<string, readonly string[]> = {
+  celebration: ["remembered", "streak", "topic"],
+};
 const DAY = 86_400_000;
 
 export type CleanEvent = { t: string; name: string; props: Record<string, string | number | boolean> };
@@ -22,7 +28,11 @@ export function cleanProps(props: unknown): Record<string, string | number | boo
   const out: Record<string, string | number | boolean> = {};
   if (!props || typeof props !== "object") return out;
   for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
-    if (STRING_KEYS.has(k) && typeof v === "string") out[k] = v.slice(0, 60);
+    if (Object.hasOwn(WORD_KEYS, k)) {
+      if (typeof v === "string" && WORD_KEYS[k].includes(v)) out[k] = v;
+    } else if (NUMBER_KEYS.has(k)) {
+      if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+    } else if (STRING_KEYS.has(k) && typeof v === "string") out[k] = v.slice(0, 60);
     else if (STRING_KEYS.has(k) && typeof v === "number" && Number.isFinite(v)) out[k] = v;
     else if (VALUE_KEYS.has(k) && ((typeof v === "number" && Number.isFinite(v)) || typeof v === "boolean")) out[k] = v;
   }

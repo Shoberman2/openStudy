@@ -38,6 +38,8 @@ struct SessionSummary: Equatable {
     var streak: StreakInfo
     /// The lesson's level after it (lessons only).
     var level: Int?
+    /// The one moment this drill reached (spec 28).
+    var celebration: Celebration?
     var isPractice: Bool
     var test: TestResult?
     var projectId: String?
@@ -515,10 +517,16 @@ final class Store: ObservableObject {
         } else if launch.lessonId == nil && launch.title == "Practice" {
             lib.log("review_done", ["count": .number(Double(state.total))], now: now)
         }
+        let celebration = launch.isTest ? nil : CelebrationEngine.forDrill(before: library, after: lib, lessonId: launch.lessonId, now: now)
+        if let c = celebration {
+            var props: [String: JSONValue] = ["celebration": .string(CelebrationEngine.kind(c))]
+            if case .streak(let days) = c { props["streak"] = .number(Double(days)) }
+            lib.log("celebration_shown", props, now: now)
+        }
         library = lib
         let level = launch.lessonId.flatMap { lid in lib.lessons.first { $0.id == lid }?.level }
         return SessionSummary(xp: xp, accuracy: test?.accuracy ?? state.accuracy, seconds: seconds, streak: streak, level: level,
-                              isPractice: launch.lessonId == nil, test: test, projectId: launch.projectId)
+                              celebration: celebration, isPractice: launch.lessonId == nil, test: test, projectId: launch.projectId)
     }
 
     // MARK: Library file
