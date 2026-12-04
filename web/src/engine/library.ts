@@ -3,7 +3,7 @@ import type { BuildResult, QuoteDraft } from "./builder";
 import { categorize } from "./categories";
 import { defDraft, WORDS_PER_LESSON, wordEntries, wordLessonTitle } from "./classbuilder";
 import { cleanEvent, isIsoTime } from "./pilot";
-import { shiftDay, streakDays } from "./streak";
+import { shiftDay, streakDays, streakOf } from "./streak";
 import { newSrs } from "./srs";
 import { normalizeForDedupe } from "./text";
 import {
@@ -220,10 +220,12 @@ export function mergeLibrary(lib: Library, incoming: Library): Library {
     stats: {
       xp: Math.max(lib.stats.xp, incoming.stats.xp),
       streak: later(lib.stats.lastActiveDay, incoming.stats.lastActiveDay) === lib.stats.lastActiveDay ? lib.stats.streak : incoming.stats.streak,
-      longestStreak: Math.max(lib.stats.longestStreak, incoming.stats.longestStreak),
+      // The longest streak either side has shown is kept, even when a merged-in day moves a free repair (spec 27).
+      longestStreak: Math.max(streakOf(lib).longest, streakOf(incoming).longest),
       lastActiveDay: later(lib.stats.lastActiveDay, incoming.stats.lastActiveDay),
       freezes: Math.max(lib.stats.freezes, incoming.stats.freezes),
       dayXP,
+      ...(lib.stats.recentXP ? { recentXP: lib.stats.recentXP } : {}),
     },
     projects: merge(lib.projects, incoming.projects),
     pages: merge(lib.pages, incoming.pages),
@@ -243,8 +245,12 @@ export function exportLibrary(lib: Library): Library {
   // build (spec 23): without them a restored set could never reach those pages.
   const { webStudy: local, ...portable } = lib;
   const unbuilt = local?.unbuilt;
+  // The XP gain ids only keep two tabs in step (spec 27); a backup has the totals.
+  const { recentXP: _gains, ...stats } = lib.stats;
+  void _gains;
   return {
     ...portable,
+    stats,
     ...(unbuilt && Object.keys(unbuilt).length ? { webStudy: { schema: 1 as const, unbuilt } } : {}),
     pages: lib.pages.map((p) => {
       const copy = { ...p };

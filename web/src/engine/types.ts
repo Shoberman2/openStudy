@@ -27,7 +27,12 @@ export type Stats = {
   lastActiveDay?: string;
   freezes: number;
   dayXP: Record<string, number>;
+  /** The latest XP gains, oldest first (spec 27): two tabs' XP adds up, and a change applied twice counts once. */
+  recentXP?: XPGain[];
 };
+
+/** XP earned by one finished drill, with its own id. */
+export type XPGain = { id: string; day: string; xp: number };
 
 export type ProjectColor = "blue" | "red" | "yellow" | "green" | "ink";
 export const PROJECT_COLORS: ProjectColor[] = ["blue", "red", "yellow", "green", "ink"];

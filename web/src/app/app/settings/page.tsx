@@ -8,6 +8,7 @@ import { localDay } from "@/engine/util";
 import { smartOrganizeOn } from "@/lib/ai";
 import { setSharingUsage, sharingUsage } from "@/lib/events";
 import { useLibrary } from "@/lib/store";
+import { useLocalDay } from "@/lib/use-local-day";
 import { useThemeSetting } from "@/lib/theme";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 
@@ -57,6 +58,7 @@ const noSubscribe = () => () => {};
 export default function SettingsPage() {
   const { lib, ready, update, replace } = useLibrary();
   const router = useRouter();
+  const now = useLocalDay();
   const [smart, setSmart] = useState<boolean | null>(null);
   const [msg, setMsg] = useState("");
   const [theme, setTheme] = useThemeSetting();
@@ -71,7 +73,7 @@ export default function SettingsPage() {
 
   const p = lib.profile;
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? (arr.length > 1 ? arr.filter((x) => x !== v) : arr) : [...arr, v]);
-  const week = weekStats(lib);
+  const week = weekStats(lib, now);
 
   const doExport = () => {
     const blob = new Blob([JSON.stringify(exportLibrary(lib), null, 2)], { type: "application/json" });
