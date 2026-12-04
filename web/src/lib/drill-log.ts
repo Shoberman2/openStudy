@@ -200,11 +200,10 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
   }, []);
 
   /** Ends the drill and returns its XP from memory (0 when no drill was started). */
-  const finish = useCallback((): number => {
+  const finish = useCallback((now: Date = new Date()): number => {
     const t = track.current;
     if (!t) return 0;
     track.current = null;
-    const now = new Date();
     update((l) => {
       if (l.webStudy?.resetId !== t.resetId) return l;
       // The streak as this drill leaves it (the page records the day with the rest of the finish).
