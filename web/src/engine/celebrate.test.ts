@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { celebrationFor, celebrationWords, drillCelebration, rememberedCards, streakMilestone } from "./celebrate";
-import { cleanEvent } from "./pilot";
+import { cleanEvent, openRun, startPilot } from "./pilot";
 import { recordStreakDay } from "./streak";
 import { withCelebration } from "../lib/actions";
 import { emptyLibrary } from "./library";
@@ -57,7 +57,7 @@ describe("celebration words and the finished drill (spec 28)", () => {
     const lesson = { id: "l", projectId: "p", title: "Being Liked", summary: "", kind: "theme" as const, order: 0, level: 1, sessions: 1 };
     const before: Library = { ...emptyLibrary(), lessons: [lesson] };
     const up = recordStreakDay({ ...before, lessons: [{ ...lesson, level: 2, sessions: 2 }] }, at);
-    const o = { rememberedBefore: new Set<string>(), cardIds: [], lessonId: "l", now: at };
+    const o = { rememberedBefore: new Set<string>(), cardIds: [], lessonId: "l", now: at, session: "s", run: "" };
     expect(drillCelebration(before, up, o)).toEqual({ kind: "topic", level: 2 });
     const top = { ...before, lessons: [{ ...lesson, level: 5 }] };
     expect(drillCelebration(top, recordStreakDay(top, at), o)).toBeNull();
@@ -65,6 +65,31 @@ describe("celebration words and the finished drill (spec 28)", () => {
     const out = withCelebration(before, up, o);
     expect(out.lib).toBe(up);
     expect(out.celebration).toEqual({ kind: "topic", level: 2 });
+  });
+
+  it("an idea counts only when this drill's own answers made it Remembered", () => {
+    const before = withProofs([recall("2026-10-02", "s1")]);
+    // Another tab's review (s2) made it Remembered while this drill (s3) ran; this drill added no proof.
+    const after = withProofs([recall("2026-10-02", "s1"), recall("2026-10-09", "s2")]);
+    const o = { rememberedBefore: rememberedCards(before, ["c1"], now), cardIds: ["c1"], now };
+    expect(drillCelebration(before, after, { ...o, session: "s3" })).toBeNull();
+    // The drill whose answer it was does celebrate it.
+    expect(drillCelebration(before, after, { ...o, session: "s2" })).toMatchObject({ kind: "remembered" });
+    // A drill that records no proof (the review of misses) never celebrates an idea.
+    expect(drillCelebration(before, after, { ...o, session: "" })).toBeNull();
+  });
+
+  it("the moment is logged only to the pilot run the drill began in", () => {
+    const at = new Date(2026, 9, 12, 12);
+    const lesson = { id: "l", projectId: "p", title: "Being Liked", summary: "", kind: "theme" as const, order: 0, level: 1, sessions: 1 };
+    // The drill began outside a run; the run was joined in another tab before it finished.
+    const before: Library = startPilot({ ...emptyLibrary(), lessons: [lesson] }, at, "r1");
+    const up = recordStreakDay({ ...before, lessons: [{ ...lesson, level: 2, sessions: 2 }] }, at);
+    const o = { rememberedBefore: new Set<string>(), cardIds: [], lessonId: "l", now: at, session: "s" };
+    expect(withCelebration(before, up, { ...o, run: "" }).lib).toBe(up);
+    expect(openRun(up)?.id).toBe("r1");
+    const logged = withCelebration(before, up, { ...o, run: "r1" }).lib;
+    expect(Object.values(logged.webStudy?.pilot ?? {}).some((e) => (e as { name?: string }).name === "celebration_shown")).toBe(true);
   });
 
   it("the pilot log keeps the moment's kind and number, nothing else", () => {

@@ -52,6 +52,13 @@ export function rememberedCards(lib: Library, cardIds: Iterable<string>, now: Da
   return out;
 }
 
+/** The library without one session's proof attempts (spec 26): what it would be had that drill not run. */
+function withoutSession(lib: Library, session: string): Library {
+  const proofs = lib.webStudy?.proofs;
+  if (!proofs) return lib;
+  return { ...lib, webStudy: { ...lib.webStudy!, proofs: Object.fromEntries(Object.entries(proofs).filter(([, a]) => a.session !== session)) } };
+}
+
 /** The milestone this drill reached, if any: the streak crossed it with today's first drill. */
 export function streakMilestone(before: Streak, after: Streak): number | undefined {
   if (before.studiedToday) return undefined;
@@ -71,9 +78,15 @@ export function celebrationFor(o: {
   streakAfter: Streak;
   level?: number;
   now?: Date;
+  /**
+   * The drill's proof session (spec 26): an idea counts only when this session's answers made it
+   * Remembered, not another tab's. "" for a drill that records no proof.
+   */
+  session?: string;
 }): Celebration | null {
   const now = o.now ?? new Date();
-  const fresh = [...rememberedCards(o.after, o.cardIds, now)].filter((id) => !o.rememberedBefore.has(id));
+  const elsewhere = o.session === undefined ? new Set<string>() : rememberedCards(withoutSession(o.after, o.session), o.cardIds, now);
+  const fresh = [...rememberedCards(o.after, o.cardIds, now)].filter((id) => !o.rememberedBefore.has(id) && !elsewhere.has(id));
   if (fresh.length) {
     const byId = new Map(o.after.cards.map((c) => [c.id, c]));
     return { kind: "remembered", cards: fresh.map((id) => byId.get(id)!).filter(Boolean) };
@@ -90,7 +103,7 @@ export function celebrationFor(o: {
 export function drillCelebration(
   before: Library,
   after: Library,
-  o: { rememberedBefore: ReadonlySet<string>; cardIds: Iterable<string>; lessonId?: string; now?: Date },
+  o: { rememberedBefore: ReadonlySet<string>; cardIds: Iterable<string>; lessonId?: string; now?: Date; session: string },
 ): Celebration | null {
   const now = o.now ?? new Date();
   const was = o.lessonId ? before.lessons.find((l) => l.id === o.lessonId)?.level : undefined;
@@ -103,5 +116,6 @@ export function drillCelebration(
     streakAfter: streakOf(after, now),
     level: was !== undefined && is !== undefined && is > was ? is : undefined,
     now,
+    session: o.session,
   });
 }

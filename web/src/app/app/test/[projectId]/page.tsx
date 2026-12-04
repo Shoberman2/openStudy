@@ -9,6 +9,7 @@ import { buildFromCards, buildPracticeTest, scoreTest, type TestResult } from "@
 import type { Grade } from "@/engine/types";
 import { applyGrades, finishPractice, finishTest, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
+import { openRun } from "@/engine/pilot";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
@@ -61,7 +62,9 @@ function TestPageSession() {
 
   const [reviewDone, setReviewDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
   // The review's cards, and those already remembered when it began (spec 28).
-  const reviewCards = useRef<{ ids: string[]; remembered: Set<string> }>({ ids: [], remembered: new Set() });
+  // The review records no proof of recall (spec 26), so it celebrates no idea as Remembered; its moment
+  // goes to the pilot run it began in.
+  const reviewCards = useRef<{ ids: string[]; remembered: Set<string>; run: string }>({ ids: [], remembered: new Set(), run: "" });
   // XP from memory in the review of misses (spec 27).
   const missXP = useRef({ xp: 0, seen: new Set<string>() });
   const onMissAttempt = useCallback((a: AttemptInfo) => {
@@ -77,7 +80,7 @@ function TestPageSession() {
       let celebration: Celebration | null = null;
       update((l) => {
         if (l.webStudy?.resetId !== began.current) return l;
-        const out = withCelebration(l, finishPractice(l, s, review?.length ?? 0, xp, now), { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids, now });
+        const out = withCelebration(l, finishPractice(l, s, review?.length ?? 0, xp, now), { rememberedBefore: reviewCards.current.remembered, cardIds: reviewCards.current.ids, now, session: "", run: reviewCards.current.run });
         celebration = out.celebration;
         return out.lib;
       });
@@ -166,7 +169,7 @@ function TestPageSession() {
                 onClick={() => {
                   const ex = buildFromCards(missed, lib.cards.filter((c) => c.projectId === project.id), Math.random, { projectType: project.type });
                   const ids = ex.flatMap((e) => e.cardIds);
-                  reviewCards.current = { ids, remembered: rememberedCards(lib, ids) };
+                  reviewCards.current = { ids, remembered: rememberedCards(lib, ids), run: openRun(lib)?.id ?? "" };
                   setReview(ex);
                 }}
               >

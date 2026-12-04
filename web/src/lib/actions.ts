@@ -47,16 +47,19 @@ export function finishTest(lib: Library, grades: Record<string, Grade>, xp: numb
   return logEvent(next, "test_done", props, now);
 }
 
-/** A finished drill's moment (spec 28), logged to an open pilot run as `celebration_shown`. */
+/**
+ * A finished drill's moment (spec 28), logged as `celebration_shown` to the pilot run the drill began
+ * in (`run`, "" for none), never to one joined later.
+ */
 export function withCelebration(
   before: Library,
   after: Library,
-  o: { rememberedBefore: ReadonlySet<string>; cardIds: Iterable<string>; lessonId?: string; now?: Date },
+  o: { rememberedBefore: ReadonlySet<string>; cardIds: Iterable<string>; lessonId?: string; now?: Date; session: string; run: string },
 ): { lib: Library; celebration: Celebration | null } {
   const celebration = drillCelebration(before, after, o);
   if (!celebration) return { lib: after, celebration };
   const detail = celebration.kind === "streak" ? { streak: celebration.days } : celebration.kind === "remembered" ? { count: celebration.cards.length } : {};
-  return { lib: appendPilotEvent(after, "celebration_shown", { celebration: celebration.kind, ...detail }, o.now), celebration };
+  return { lib: appendPilotEvent(after, "celebration_shown", { celebration: celebration.kind, ...detail }, o.now, undefined, o.run), celebration };
 }
 
 /** Builder input, in page order when the screenshots carry page numbers (spec 10.5). */

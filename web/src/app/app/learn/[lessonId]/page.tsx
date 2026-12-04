@@ -78,11 +78,11 @@ function LearnPageSession() {
     (s: SessionSummary) => {
       // One clock read for the pilot log, the finish and its moment, so midnight cannot split them.
       const now = new Date();
-      const xp = drill.finish(now);
+      const { xp, session, run } = drill.finish(now);
       let celebration: Celebration | null = null;
       update((l) => {
         if (l.webStudy?.resetId !== began.current) return l;
-        const out = withCelebration(l, finishLesson(l, lessonId, s, xp, now), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, lessonId, now });
+        const out = withCelebration(l, finishLesson(l, lessonId, s, xp, now), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, lessonId, now, session, run });
         celebration = out.celebration;
         return out.lib;
       });
