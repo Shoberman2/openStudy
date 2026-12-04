@@ -63,10 +63,12 @@ function PracticePageSession() {
     (s: SessionSummary) => {
       const count = new Set(exercises?.flatMap((e) => e.cardIds)).size;
       const xp = drill.finish();
+      // One clock read for the finish and its moment, so midnight cannot split them.
+      const now = new Date();
       let celebration: Celebration | null = null;
       update((l) => {
         if (l.webStudy?.resetId !== began.current) return l;
-        const out = withCelebration(l, finishPractice(l, s, count, xp), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids });
+        const out = withCelebration(l, finishPractice(l, s, count, xp, now), { rememberedBefore: drillCards.current.remembered, cardIds: drillCards.current.ids, now });
         celebration = out.celebration;
         return out.lib;
       });
