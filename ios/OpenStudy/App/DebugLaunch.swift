@@ -110,10 +110,23 @@ enum DebugLaunch {
             } else if let k = exerciseKind {
                 var rng = SystemRandomNumberGenerator()
                 lesson.level = k.isQuote ? 4 : 4
-                var ex = SessionBuilder.build(lesson: lesson, cards: store.library.cards(of: lesson.id), projectCards: store.library.cards(ofProject: lesson.projectId), profile: store.library.profile, rng: &rng)
+                var ex = SessionBuilder.build(lesson: lesson, cards: store.library.cards(of: lesson.id), projectCards: store.library.cards(ofProject: lesson.projectId), profile: store.library.profile,
+                                              drill: SessionBuilder.usesDrillRules(store.library.project(lesson.projectId)), rng: &rng)
                 let cards = store.library.cards(of: lesson.id)
-                if k == .match, cards.count >= 4 {
-                    ex.insert(SessionBuilder.makeMatch(Array(cards.prefix(4)), rng: &rng), at: 0)
+                let drill = SessionBuilder.usesDrillRules(store.library.project(lesson.projectId))
+                let setDefs = store.library.cards(ofProject: lesson.projectId).filter(\.isDefinition)
+                if k == .match, setDefs.count >= 4 {
+                    // The lesson's card first, then the set's other definitions.
+                    let four = (cards.filter(\.isDefinition) + setDefs).reduce(into: [Card]()) { out, c in if out.count < 4 && !out.contains(c) { out.append(c) } }
+                    ex.insert(SessionBuilder.makeMatch(four, fullDefinitions: drill, rng: &rng), at: 0)
+                } else if k == .match {
+                    // Fewer than four definitions in the set: four of the lesson's cards, as before; none without four.
+                    if cards.count >= 4 { ex.insert(SessionBuilder.makeMatch(Array(cards.prefix(4)), fullDefinitions: drill, rng: &rng), at: 0) }
+                } else if k == .mc, drill, let c = cards.first(where: { $0.id == value("-cardId") ?? codeCard?.id }), c.isDefinition,
+                          let e = SessionBuilder.drillMC(c, pool: store.library.cards(ofProject: lesson.projectId), blanks: .init(pool: store.library.cards(ofProject: lesson.projectId)),
+                                                         defs: store.library.cards(ofProject: lesson.projectId).filter(\.isDefinition), rng: &rng) {
+                    // A class asks a definition's term among other terms (spec 38).
+                    ex.insert(e, at: 0)
                 } else if let c = cards.first(where: { $0.id == value("-cardId") ?? codeCard?.id }) ?? cards.first {
                     ex.insert(SessionBuilder.make(k, card: c, extraWords: store.library.cards.flatMap { SessionBuilder.longWords($0.statement) }, defs: store.library.cards(ofProject: lesson.projectId).filter(\.isDefinition), rng: &rng), at: 0)
                 }

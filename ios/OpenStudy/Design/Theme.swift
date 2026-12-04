@@ -77,6 +77,15 @@ enum Typo {
     static let small = Font.system(size: 14, weight: .semibold, design: .rounded)
     static let tiny = Font.system(size: 12, weight: .bold, design: .rounded)
     static func serif(_ size: CGFloat = 19, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight, design: .serif) }
+    /// Code (spec 16): monospaced, so every character of head(df) or %>% reads as written.
+    static func code(_ size: CGFloat = 17, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight, design: .monospaced) }
+}
+
+extension View {
+    /// Monospaced when the text is code, otherwise the font around it.
+    @ViewBuilder func codeFont(_ text: String, size: CGFloat = 17, weight: Font.Weight = .medium) -> some View {
+        if AnswerChecker.isCode(text) { self.font(Typo.code(size, weight)) } else { self }
+    }
 }
 
 enum Motion {

@@ -147,4 +147,33 @@ final class StoreProofTests: XCTestCase {
         store.recordAnswer(l.exercises[0], result: .correct, seenBefore: [])
         XCTAssertEqual(store.proofLog, ProofLog())
     }
+
+    /// "Review your misses" takes a definition's wrong answers from the test's own set (spec 38): a class set's
+    /// only definition is typed from memory, not picked among another set's definitions.
+    func testReviewOfMissesUsesItsOwnSetsDefinitions() {
+        let (store, card) = makeStore()
+        store.library.projects[0].type = "class"
+        let other = Project(title: "Chemistry", color: .allCases[1], type: "class")
+        let lesson = Lesson(projectId: other.id, title: "Water", summary: "", order: 0)
+        store.library.projects.append(other)
+        store.library.lessons.append(lesson)
+        store.library.cards += [("Osmosis", "Water crossing a membrane"), ("Diffusion", "Particles spreading out")].map {
+            Card(lessonId: lesson.id, projectId: other.id, kind: "fact", statement: "\($0.0): \($0.1).", term: $0.0, definition: $0.1)
+        }
+        store.startMisses([card.id], projectId: card.projectId)
+        XCTAssertEqual(store.session?.exercises.map(\.kind), [.termType])
+    }
+
+    /// A miss with nothing a class set can ask builds no review, so the results offer none (spec 38, as on the web).
+    func testAMissWithNothingToAskBuildsNoReview() {
+        let (store, card) = makeStore()
+        store.library.projects[0].type = "class"
+        let code = Card(lessonId: card.lessonId, projectId: card.projectId, kind: "fact", statement: "Run head(df) to see the first rows.",
+                        cloze: "head(df)")
+        store.library.cards.append(code)
+        XCTAssertEqual(store.missesExercises([code.id]), [])
+        store.startMisses([code.id], projectId: code.projectId)
+        XCTAssertNil(store.session)
+        XCTAssertFalse(store.missesExercises([card.id]).isEmpty)
+    }
 }

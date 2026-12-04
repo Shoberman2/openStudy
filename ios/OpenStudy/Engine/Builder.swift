@@ -293,8 +293,10 @@ public enum WebText {
         let key: (Unicode.Scalar) -> UInt32 = caseSensitive ? { $0.value } : simpleFold
         let wk = w.map(key)
         var offset = 0
+        // An empty term (an empty wrong answer in a saved card) is tried at the end of the text too, as the
+        // web's pattern is, so the offset never reads past the last character.
         for i in 0...(t.count - w.count) {
-            defer { offset += t[i].utf16.count }
+            defer { if i < t.count { offset += t[i].utf16.count } }
             if i > 0 && isLetterOrNumber(t[i - 1]) { continue }
             if i + w.count < t.count && isLetterOrNumber(t[i + w.count]) { continue }
             var same = true
@@ -330,6 +332,13 @@ public enum WebText {
             rep = WebText.upperFirstUnit(rep)
         }
         return ns.replacingCharacters(in: r, with: rep)
+    }
+
+    /// JavaScript's `s.charAt(0).toLowerCase() + s.slice(1)`.
+    static func lowerFirstUnit(_ s: String) -> String {
+        let ns = s as NSString
+        guard ns.length > 0, !UTF16.isLeadSurrogate(ns.character(at: 0)), !UTF16.isTrailSurrogate(ns.character(at: 0)) else { return s }
+        return ns.substring(to: 1).lowercased() + ns.substring(from: 1)
     }
 
     /// JavaScript's `s.charAt(0).toUpperCase() + s.slice(1)`.

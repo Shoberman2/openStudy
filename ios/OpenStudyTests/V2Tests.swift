@@ -157,15 +157,17 @@ final class V2Tests: XCTestCase {
         let lib = try sampleLibrary()
         var lesson = lib.lessons.first { $0.id == "lb1" }!
         var rng = SeededRNG(seed: 3)
-        let ex0 = SessionBuilder.build(lesson: lesson, cards: lib.cards, projectCards: lib.cards(ofProject: "smpbio101"), profile: lib.profile, isClass: true, rng: &rng)
-        XCTAssertTrue(ex0.allSatisfy { [.defMc, .mc, .match, .tf].contains($0.kind) }, "\(ex0.map(\.kind))")
+        let ex0 = SessionBuilder.build(lesson: lesson, cards: lib.cards, projectCards: lib.cards(ofProject: "smpbio101"), profile: lib.profile, drill: true, rng: &rng)
+        // Level 0 recognizes, plus one recall of a definition already recognized (spec 38) and class fill-ins.
+        XCTAssertTrue(ex0.allSatisfy { [.defMc, .mc, .match, .tf, .termType, .bank].contains($0.kind) }, "\(ex0.map(\.kind))")
+        XCTAssertEqual(ex0.filter { $0.kind == .termType }.count, 1)
         for e in ex0 where e.kind == .defMc {
             XCTAssertEqual(e.options.count, 4); XCTAssertTrue(e.options.contains(e.answer))
             XCTAssertEqual(lib.cards.first { $0.id == e.cardId }?.definition, e.answer)
         }
         for e in ex0 where e.kind == .match { XCTAssertTrue(e.pairs.allSatisfy { p in lib.cards.first { $0.id == p.cardId }?.term == p.term }) }
         lesson.level = 3
-        let ex3 = SessionBuilder.build(lesson: lesson, cards: lib.cards, projectCards: lib.cards(ofProject: "smpbio101"), profile: lib.profile, isClass: true, rng: &rng)
+        let ex3 = SessionBuilder.build(lesson: lesson, cards: lib.cards, projectCards: lib.cards(ofProject: "smpbio101"), profile: lib.profile, drill: true, rng: &rng)
         XCTAssertTrue(ex3.allSatisfy { [.termType, .type, .bank, .explain, .defMc, .mc, .tf].contains($0.kind) }, "\(ex3.map(\.kind))")
         XCTAssertTrue(ex3.contains { $0.kind == .termType })
         for e in ex3 where e.kind == .termType { XCTAssertEqual(lib.cards.first { $0.id == e.cardId }?.term, e.answer) }
@@ -256,7 +258,10 @@ final class V2Tests: XCTestCase {
         let p = lib.project("smpbio101")!
         var rng = SeededRNG(seed: 9)
         let ex = PracticeTest.build(project: p, lib: lib, rng: &rng)
-        XCTAssertEqual(ex.count, 12, "all cards when fewer than 20")
+        // Every card when fewer than 20, except class cards with nothing of their own to ask (spec 38): the web skips
+        // the same two, "pre-existing" and "ATP", whose wrong answers don't read like them.
+        XCTAssertEqual(ex.count, 10)
+        XCTAssertFalse(ex.contains { ["b11", "b12"].contains($0.cardId) })
         XCTAssertTrue(ex.allSatisfy { [.type, .termType, .tf, .mc, .defMc].contains($0.kind) })
         var state = SessionState(exercises: ex, requeue: false)
         var seenLb2 = 0
@@ -266,13 +271,13 @@ final class V2Tests: XCTestCase {
             state.submit(lesson == "lb2" && seenLb2 > 1 ? .wrong : .correct)
             state.advance()
         }
-        XCTAssertEqual(state.queue.count, 12, "no re-queue in tests")
+        XCTAssertEqual(state.queue.count, ex.count, "no re-queue in tests")
         let r = PracticeTest.score(log: state.log, lib: lib, projectId: "smpbio101")
         XCTAssertEqual(r.perLesson.map(\.lessonId), ["lb1", "lb2"])
         XCTAssertEqual(r.perLesson[0].accuracy, 1)
         XCTAssertLessThan(r.perLesson[1].accuracy, 0.7)
         XCTAssertEqual(r.weakLessons, ["lb2"])
-        XCTAssertEqual(r.missedCards.count, 12 - Int((r.accuracy * 12).rounded()))
+        XCTAssertEqual(r.missedCards.count, ex.count - Int((r.accuracy * Double(ex.count)).rounded()))
     }
 
     // MARK: Old data

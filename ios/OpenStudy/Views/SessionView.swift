@@ -25,6 +25,8 @@ struct SessionView: View {
     @State private var answer: Answer?
     @State private var feedback: Feedback?
     @State private var summary: SessionSummary?
+    /// A test's review of misses, built when the results show so the button appears only when it has questions.
+    @State private var misses: [Exercise] = []
     @State private var started = Date()
     @State private var exerciseStarted = Date()
     @State private var confirmQuit = false
@@ -44,9 +46,10 @@ struct SessionView: View {
     var body: some View {
         Group {
             if let summary, let test = summary.test {
-                TestResultView(summary: summary, result: test, onMisses: { ids in
+                TestResultView(summary: summary, result: test, canReview: !misses.isEmpty, onMisses: {
+                    let ex = misses
                     dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { store.startMisses(ids, projectId: summary.projectId) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { store.start(misses: ex, projectId: summary.projectId) }
                 }, onDone: { dismiss() })
                 .transition(.opacity)
             } else if let summary {
@@ -165,7 +168,7 @@ struct SessionView: View {
         case (.mc, .choice(let c)), (.tf, .choice(let c)):
             return c == ex.answer ? .correct : .wrong
         case (_, .words(let ws)):
-            let ok = zip(ws, ex.blanks).allSatisfy { ($0 ?? "").lowercased() == $1.lowercased() }
+            let ok = zip(ws, ex.blanks).allSatisfy { given, blank in ex.blankMatches(given ?? "", blank) }
             return ok ? .correct : .wrong
         case (.apply, .text(let t)):
             return TextKit.wordCount(t) >= 4 ? .correct : .wrong
@@ -229,6 +232,7 @@ struct SessionView: View {
         withAnimation(Motion.slide) { feedback = nil }
         if state.isFinished {
             let s = store.finish(launch, state: state, seconds: Int(Date().timeIntervalSince(started)))
+            if let test = s.test { misses = store.missesExercises(test.missedCards) }
             withAnimation(Motion.slide) { summary = s }
         }
     }
@@ -277,7 +281,9 @@ struct SessionView: View {
     func debugComplete() {
         var i = 0
         while let _ = state.current { state.submit(launch.isTest && i % 3 == 1 ? .wrong : .correct, seconds: 4); state.advance(); i += 1 }
-        summary = store.finish(launch, state: state, seconds: 154)
+        let s = store.finish(launch, state: state, seconds: 154)
+        if let test = s.test { misses = store.missesExercises(test.missedCards) }
+        summary = s
     }
     #endif
 }
@@ -350,7 +356,7 @@ struct FeedbackPanel: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Correct answer:").font(Typo.small).foregroundStyle(tint)
                 Text(correctText(ex))
-                    .font(ex.kind.isQuote || ex.kind == .tf ? Typo.serif(18, .medium) : Typo.bodyBold)
+                    .font(ex.kind.isQuote || ex.kind == .tf ? Typo.serif(18, .medium) : AnswerChecker.isCode(correctText(ex)) ? Typo.code(17, .bold) : Typo.bodyBold)
                     .foregroundStyle(tint)
                     .fixedSize(horizontal: false, vertical: true)
             }

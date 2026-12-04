@@ -195,23 +195,28 @@ extension Library {
 
 public extension SessionBuilder {
     /// "Practice both": cards of two lessons interleaved (A, B, A, B), 10 exercises: every third a concept
-    /// true or false, the rest multiple choice (spec 13.8).
-    static func connection<R: RandomNumberGenerator>(_ a: [Card], _ b: [Card], profile: Profile, rng: inout R) -> [Exercise] {
+    /// true or false, the rest multiple choice (spec 13.8). A class card follows the drill rules (spec 38) and
+    /// is skipped when it has nothing of its own to ask.
+    /// `pool`: the library's cards, for wrong answers and key words, as on the web (the two lessons when empty).
+    static func connection<R: RandomNumberGenerator>(_ a: [Card], _ b: [Card], pool: [Card] = [], profile: Profile, drillProjects: Set<String> = [], rng: inout R) -> [Exercise] {
         let a = a.filter { !$0.isPicture }, b = b.filter { !$0.isPicture }
         var mixed: [Card] = []
         for i in 0..<max(a.count, b.count) {
             if i < a.count { mixed.append(a[i]) }
             if i < b.count { mixed.append(b[i]) }
         }
-        let sequence = Array((mixed + mixed).prefix(10))
-        let all = a + b
+        guard !mixed.isEmpty else { return [] }
+        let all = pool.isEmpty ? a + b : pool.filter { !$0.isPicture }
         let extra = all.flatMap { longWords($0.statement) }
         let defs = all.filter(\.isDefinition)
         let blanks = KeyBlanks(pool: all)
         var out: [Exercise] = []
-        for (i, c) in sequence.enumerated() {
-            if i % 3 == 2, c.isConcept, !(c.distractors ?? []).isEmpty { out.append(make(.tf, card: c, extraWords: extra, rng: &rng)); continue }
-            out.append(cardMC(c, pool: all, index: i, extraWords: extra, defs: defs, blanks: blanks, rng: &rng))
+        for i in 0..<(mixed.count * 2) where out.count < 10 {
+            let c = mixed[i % mixed.count]
+            if let e = reviewedFact(c, pool: all, blanks: blanks, drill: drillProjects.contains(c.projectId), index: i, slot: i % 3 == 2 ? .tf : .m,
+                                    extraWords: extra, defs: defs, rng: &rng) {
+                out.append(e)
+            }
         }
         return out
     }

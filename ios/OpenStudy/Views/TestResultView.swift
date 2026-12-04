@@ -4,7 +4,9 @@ import SwiftUI
 struct TestResultView: View {
     let summary: SessionSummary
     let result: TestResult
-    var onMisses: ([String]) -> Void
+    /// The review of misses has questions to ask (spec 38); without any, only Done shows, as on the web.
+    var canReview: Bool
+    var onMisses: () -> Void
     var onDone: () -> Void
     @State private var shown = 0
 
@@ -45,8 +47,8 @@ struct TestResultView: View {
                 .padding(20)
             }
             VStack(spacing: 10) {
-                if !result.missedCards.isEmpty {
-                    Button("Review your misses (\(result.missedCards.count))") { onMisses(result.missedCards) }.buttonStyle(.chunky)
+                if !result.missedCards.isEmpty && canReview {
+                    Button("Review your misses (\(result.missedCards.count))", action: onMisses).buttonStyle(.chunky)
                     Button("Done", action: onDone).buttonStyle(.chunky(.secondary))
                 } else {
                     Button("Done", action: onDone).buttonStyle(.chunky)

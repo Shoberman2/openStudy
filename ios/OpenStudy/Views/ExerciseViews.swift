@@ -61,7 +61,7 @@ struct MCView: View {
             }
             VStack(spacing: 10) {
                 ForEach(Array(ex.options.enumerated()), id: \.offset) { _, o in
-                    Button { Haptics.tap(); answer = .choice(o) } label: { Text(o).frame(maxWidth: .infinity, alignment: .leading) }
+                    Button { Haptics.tap(); answer = .choice(o) } label: { Text(o).codeFont(o).frame(maxWidth: .infinity, alignment: .leading) }
                         .buttonStyle(TileStyle(state: state(o)))
                         .disabled(locked)
                 }
@@ -142,7 +142,7 @@ struct BankView: View {
             FlowLayout(spacing: 10, lineSpacing: 12, alignment: .center) {
                 ForEach(Array(ex.options.enumerated()), id: \.offset) { i, o in
                     let used = filled.contains(i)
-                    Button { tapOption(i) } label: { Text(o) }
+                    Button { tapOption(i) } label: { Text(o).codeFont(o) }
                         .buttonStyle(ChipStyle(state: used ? .disabled : .normal))
                         .opacity(used ? 0.35 : 1)
                         .disabled(used || locked)
@@ -164,7 +164,7 @@ struct BankView: View {
 
     @ViewBuilder func blank(_ k: Int) -> some View {
         if k < filled.count, let oi = filled[k] {
-            Button { if !locked { filled[k] = nil; sync() } } label: { Text(ex.options[oi]) }
+            Button { if !locked { filled[k] = nil; sync() } } label: { Text(ex.options[oi]).codeFont(ex.options[oi]) }
                 .buttonStyle(ChipStyle(state: chipState(k, oi)))
         } else {
             VStack(spacing: 0) {
@@ -177,7 +177,8 @@ struct BankView: View {
 
     func chipState(_ k: Int, _ oi: Int) -> TileState {
         guard locked else { return .selected }
-        return ex.options[oi].lowercased() == ex.blanks[k].lowercased() ? .correct : .wrong
+        // The same check as the answer, so a wrong code chip ("head(DF)" for "head(df)") never turns green.
+        return ex.blankMatches(ex.options[oi], ex.blanks[k]) ? .correct : .wrong
     }
 
     func tapOption(_ i: Int) {
@@ -234,8 +235,10 @@ struct TypeView: View {
             default:
                 PromptText(text: ex.body)
             }
-            TextField(placeholder, text: $text, axis: .vertical)
-                .font(ex.kind == .type || ex.kind == .termType ? Typo.rounded(19, .semibold) : Typo.serif(19))
+            // Code is typed in a monospaced font; its hint stays in the regular one so it reads as words.
+            TextField(placeholder, text: $text, prompt: codeField ? Text(placeholder).font(Typo.rounded(19, .semibold)) : nil, axis: .vertical)
+                .font(codeField ? Typo.code(19)
+                      : ex.kind == .type || ex.kind == .termType ? Typo.rounded(19, .semibold) : Typo.serif(19))
                 .lineLimit(ex.kind == .type || ex.kind == .termType ? 1...3 : 3...8)
                 .textInputAutocapitalization(ex.kind == .type || ex.kind == .termType ? .never : .sentences)
                 .autocorrectionDisabled(ex.kind != .apply)
@@ -255,11 +258,13 @@ struct TypeView: View {
         return SessionView.evaluate(ex, a).passes ? Palette.green : Palette.red
     }
 
+    var codeField: Bool { AnswerChecker.isCode(ex.answer) && (ex.kind == .type || ex.kind == .termType) }
+
     var placeholder: String {
         switch ex.kind {
         case .apply: return "Write one way you would use this"
         case .qLetters, .qRecall: return "Type the full quote"
-        case .termType: return "The term"
+        case .termType: return AnswerChecker.isCode(ex.answer) ? "The code" : "The term"
         default: return "Your answer"
         }
     }
@@ -312,7 +317,10 @@ struct MatchView: View {
     var onDone: (Answer) -> Void
     @State private var left: Int?
     @State private var right: Int?
-    @State private var matched = Set<String>()   // terms matched
+    // Matched tiles by position, and the pairs they made: two clues can read the same (spec 38).
+    @State private var matchedLeft = Set<Int>()
+    @State private var matchedRight = Set<Int>()
+    @State private var matchedPairs = Set<Int>()
     @State private var wrongPair: (Int, Int)?
     @State private var mistakes = 0
 
@@ -320,9 +328,13 @@ struct MatchView: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 10) {
                 ForEach(Array(ex.options.enumerated()), id: \.offset) { i, term in
-                    Button { tapLeft(i) } label: { Text(term).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity) }
+                    // Code wraps onto a few lines rather than shrinking out of reading size.
+                    Button { tapLeft(i) } label: {
+                        Text(term).codeFont(term, size: 15).lineLimit(AnswerChecker.isCode(term) ? 4 : 1)
+                            .minimumScaleFactor(AnswerChecker.isCode(term) ? 0.85 : 0.6).frame(maxWidth: .infinity)
+                    }
                         .buttonStyle(TileStyle(state: leftState(i, term), minHeight: 96, alignment: .center))
-                        .disabled(matched.contains(term) || locked)
+                        .disabled(matchedLeft.contains(i) || locked)
                 }
             }
             .frame(width: 128)
@@ -332,22 +344,19 @@ struct MatchView: View {
                         Text(s).font(Typo.serif(14)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(TileStyle(state: rightState(i, s), minHeight: 96))
-                    .disabled(isMatched(statement: s) || locked)
+                    .disabled(matchedRight.contains(i) || locked)
                 }
             }
         }
     }
 
-    func term(for statement: String) -> String? { ex.pairs.first { $0.statement == statement }?.term }
-    func isMatched(statement: String) -> Bool { term(for: statement).map(matched.contains) ?? false }
-
     func leftState(_ i: Int, _ t: String) -> TileState {
-        if matched.contains(t) { return .correct }
+        if matchedLeft.contains(i) { return .correct }
         if wrongPair?.0 == i { return .wrong }
         return left == i ? .selected : .normal
     }
     func rightState(_ i: Int, _ s: String) -> TileState {
-        if isMatched(statement: s) { return .correct }
+        if matchedRight.contains(i) { return .correct }
         if wrongPair?.1 == i { return .wrong }
         return right == i ? .selected : .normal
     }
@@ -357,11 +366,11 @@ struct MatchView: View {
 
     func resolve() {
         guard let l = left, let r = right else { return }
-        let t = ex.options[l]
-        if term(for: ex.chunks[r]) == t {
-            withAnimation(Motion.quick) { _ = matched.insert(t) }
+        let t = ex.options[l], s = ex.chunks[r]
+        if let p = ex.pairs.indices.first(where: { !matchedPairs.contains($0) && ex.pairs[$0].term == t && ex.pairs[$0].statement == s }) {
+            withAnimation(Motion.quick) { matchedPairs.insert(p); matchedLeft.insert(l); matchedRight.insert(r) }
             left = nil; right = nil
-            if matched.count == ex.pairs.count {
+            if matchedPairs.count == ex.pairs.count {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onDone(.match(mistakes: mistakes)) }
             }
         } else {
@@ -420,7 +429,7 @@ struct DefMCView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(ex.body)
-                .font(Typo.rounded(28, .heavy))
+                .font(AnswerChecker.isCode(ex.body) ? Typo.code(26, .bold) : Typo.rounded(28, .heavy))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 10) {
