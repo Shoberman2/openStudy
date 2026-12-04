@@ -10,7 +10,7 @@ import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscription
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { bringInFromAccount, useBackupStatus } from "@/lib/cloud-backup";
-import { sendEvents, signedOutAt } from "@/lib/events";
+import { sendEvents, signedOutNow } from "@/lib/events";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -52,8 +52,8 @@ export default function ProfilePage() {
     // Usage events not sent yet go first, with the account that made them (at most 3 seconds); any
     // still waiting then go without an account, never with the next one.
     await Promise.race([sendEvents(lib.events), new Promise((r) => setTimeout(r, 3000))]);
-    signedOutAt(lib.events);
     await signOut();
+    signedOutNow();
     setMsg("");
     reload();
   };

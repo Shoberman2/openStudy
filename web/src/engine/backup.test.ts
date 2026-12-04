@@ -215,6 +215,27 @@ describe("saveCopy (spec 29)", () => {
     expect(m.row.library.pages[0].text).toBe("edited on the laptop");
   });
 
+  it("sees a save another tab made while this one waited, and sends nothing over a newer copy", async () => {
+    const { m, store } = memoryStore({ library: lib({ pages: [page("a", "first words")] }), version: 1 });
+    const edited = lib({ pages: [page("a", "edited here")] });
+    // This tab began with the last save from before the edit; another tab then saved the edit as
+    // version 2, and a laptop saved its own edit as version 3.
+    let last: { version: number; mine: string } = { version: 1, mine: "before the edit" };
+    let reads = 0;
+    const library = async () => {
+      if (++reads === 1) {
+        const other = await saveCopy(memoryStore({ library: m.row!.library, version: 1 }).store, edited, null);
+        if (other.kind !== "saved") throw new Error(other.kind);
+        last = { version: 2, mine: other.save.mine };
+        m.row = { library: lib({ pages: [page("a", "edited on the laptop")] }), version: 3 };
+      }
+      return edited;
+    };
+    expect(await saveCopy(store, library, () => last)).toEqual({ kind: "same" });
+    expect(m.writes).toBe(0);
+    expect(m.row?.library.pages[0].text).toBe("edited on the laptop");
+  });
+
   it("gives up after three saves that each lost to another device", async () => {
     const { m, store } = memoryStore({ library: emptyLibrary(), version: 1 });
     m.beforeWrite = () => {

@@ -44,12 +44,11 @@ export function setSharingUsage(on: boolean) {
 }
 
 /**
- * Signing out (spec 29): the events logged until now that are not sent yet go without an account from
- * here on, so they never count for the next account signed in on this device.
+ * Signed out (spec 29): events logged until now, in any tab, that are not sent yet go without an
+ * account from here on, so they never count for the next account signed in on this device.
  */
-export function signedOutAt(events: LibEvent[]) {
-  const last = events[events.length - 1]?.t;
-  if (last) write(ANON_KEY, last);
+export function signedOutNow() {
+  write(ANON_KEY, new Date().toISOString());
 }
 
 let inflight: Promise<void> | null = null;
@@ -76,6 +75,8 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
     if (!(await accountsUp())) return;
     let cursor = read(CURSOR_KEY);
     for (;;) {
+      // Turning sharing off stops a send between batches.
+      if (!sharingUsage()) return;
       let batch = pendingEvents(events, cursor);
       if (!batch.length) return;
       // Events from before a sign-out go on their own and without a token.

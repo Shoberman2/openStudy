@@ -194,13 +194,13 @@ export function AccountBackup() {
       // The library as stored, with every tab's changes, read again on each try (spec 29). After a
       // Reset in any tab the read stops the save: the cleared library is saved after it, never what was before.
       const since = resetEpoch();
-      const r = await saveCopy(store, () => readStored(since), readState(userId).last ?? null, c);
+      const r = await saveCopy(store, () => readStored(since), () => readState(userId).last ?? null, c);
       if (r.kind === "saved") {
         cached.current = { userId, version: r.save.version, copy: r.copy };
-        // Another tab may have recorded a newer save while this answer was on its way: keep the newest.
+        // Another tab may have recorded a newer save, or a newer outcome, while this answer was on its
+        // way: then this older one changes nothing.
         const prev = readState(userId).last;
-        const newest = !prev || r.save.version > prev.version;
-        writeState(userId, { ...(newest ? { last: r.save } : {}), savedAt: new Date().toISOString(), status: "saved" });
+        if (!prev || r.save.version > prev.version) writeState(userId, { last: r.save, savedAt: new Date().toISOString(), status: "saved" });
         if (alive && !readState(userId).logged) {
           writeState(userId, { logged: true });
           update((l) => logEvent(l, "library_saved", { kind: "first" }));

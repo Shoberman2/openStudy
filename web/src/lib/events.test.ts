@@ -23,9 +23,11 @@ vi.stubGlobal(
   }),
 );
 
-const { sendEvents, signedOutAt } = await import("./events");
+const { sendEvents, setSharingUsage, signedOutNow } = await import("./events");
+const { pendingEvents } = await import("@/engine/events");
 
-const at = (i: number) => new Date(Date.UTC(2026, 11, 4, 12, 0, i)).toISOString();
+const start = Date.now() - 10 * 60_000;
+const at = (i: number) => new Date(start + i * 1000).toISOString();
 const events = (from: number, n: number): LibEvent[] => Array.from({ length: n }, (_, i) => ({ t: at(from + i), name: `e${from + i}` }));
 
 describe("sendEvents (spec 12.3, 29)", () => {
@@ -60,12 +62,33 @@ describe("sendEvents (spec 12.3, 29)", () => {
 
   it("never sends events from before a sign-out with the next account", async () => {
     const before = events(0, 3);
-    signedOutAt(before);
+    signedOutNow();
     token = "account-b";
-    await sendEvents([...before, ...events(3, 2)]);
+    const after = [{ t: new Date(Date.now() + 1000).toISOString(), name: "later" }];
+    await sendEvents([...before, ...after]);
     expect(sent).toEqual([
       { auth: null, names: ["e0", "e1", "e2"] },
-      { auth: "Bearer account-b", names: ["e3", "e4"] },
+      { auth: "Bearer account-b", names: ["later"] },
     ]);
+  });
+
+  it("stops between batches once sharing is turned off", async () => {
+    let release!: () => void;
+    hold = new Promise((r) => (release = r));
+    const run = sendEvents(events(0, 201));
+    await new Promise((r) => setTimeout(r, 5));
+    setSharingUsage(false);
+    hold = null;
+    release();
+    await run;
+    expect(sent.map((s) => s.names.length)).toEqual([200]);
+  });
+
+  it("never ends a full batch inside a run of events logged at the same moment", () => {
+    const list = [...events(0, 199), { t: at(500), name: "a" }, { t: at(500), name: "b" }, { t: at(501), name: "c" }];
+    const first = pendingEvents(list, null);
+    expect(first).toHaveLength(199);
+    const next = pendingEvents(list, first[first.length - 1].t);
+    expect(next.map((e) => e.name)).toEqual(["a", "b", "c"]);
   });
 });

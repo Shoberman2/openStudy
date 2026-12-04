@@ -44,9 +44,17 @@ export function cleanEvents(raw: unknown, now: Date = new Date()): CleanEvent[] 
   return out;
 }
 
-/** Client side: the next batch after `cursor` (the `t` of the last event sent). */
+/**
+ * Client side: the next batch after `cursor` (the `t` of the last event sent). The cursor is a time, so
+ * a full batch never ends inside a run of events logged at the same moment; the next batch would skip
+ * the rest of the run.
+ */
 export function pendingEvents(events: LibEvent[], cursor: string | null): LibEvent[] {
-  return events.filter((e) => !cursor || e.t > cursor).slice(0, MAX_BATCH);
+  const after = events.filter((e) => !cursor || e.t > cursor);
+  if (after.length <= MAX_BATCH) return after;
+  let n = MAX_BATCH;
+  while (n > 1 && after[n].t === after[n - 1].t) n--;
+  return after.slice(0, after[n].t === after[n - 1].t ? MAX_BATCH : n);
 }
 
 /** File type group for the `types` prop of a files import. */

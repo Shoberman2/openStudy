@@ -99,7 +99,8 @@ export type SaveResult = { kind: "saved"; save: LastSave; copy: Library } | { ki
 
 /**
  * Saves the library to the account (spec 29), keeping what only the account's copy has. Nothing is sent
- * when the library has not changed since this device's last save, whatever other devices saved since.
+ * when the library has not changed since this device's last save (`last`, read again at each check),
+ * whatever other devices saved since.
  * A save never replaces a copy it did not read: when another device or tab saved in between, it reads
  * that copy and tries again, up to `tries` times. `cached` is the copy this tab saved last, so an
  * unchanged copy is not read again.
@@ -111,13 +112,16 @@ export type SaveResult = { kind: "saved"; save: LastSave; copy: Library } | { ki
 export async function saveCopy(
   store: AccountStore,
   library: Library | (() => Promise<Library>),
-  last: LastSave | null,
+  last: LastSave | null | (() => LastSave | null),
   cached: { version: number; copy: Library } | null = null,
   tries = 3,
 ): Promise<SaveResult> {
   const read = typeof library === "function" ? library : async () => library;
+  // Read again at each check: another tab on this device may have saved meanwhile.
+  const lastSave = typeof last === "function" ? last : () => last;
   const mineOf = (lib: Library) => fingerprint(JSON.stringify(accountCopy(lib, null)));
-  if (last && mineOf(await read()) === last.mine) return { kind: "same" };
+  const unchanged = (mine: string) => mine === lastSave()?.mine;
+  if (unchanged(mineOf(await read()))) return { kind: "same" };
   for (let i = 0; i < tries; i++) {
     let at = await store.version();
     let base: Library | null = null;
@@ -131,8 +135,8 @@ export async function saveCopy(
     }
     const lib = await read();
     const mine = mineOf(lib);
-    // An edit undone while the copy was read leaves what this device last saved: nothing to send.
-    if (last && mine === last.mine) return { kind: "same" };
+    // An edit undone, or saved by another tab, while the copy was read: nothing to send.
+    if (unchanged(mine)) return { kind: "same" };
     const copy = accountCopy(lib, base);
     if (new TextEncoder().encode(JSON.stringify(copy)).length > ACCOUNT_COPY_LIMIT) return { kind: "too_large" };
     if (await store.write(copy, at)) return { kind: "saved", save: { version: (at ?? 0) + 1, mine }, copy };
