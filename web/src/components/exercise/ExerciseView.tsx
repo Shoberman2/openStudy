@@ -372,7 +372,7 @@ function MatchPairs({ ex, result, onSubmit }: P<"match">) {
 }
 
 // ---------- Flashcard ----------
-function Flash({ ex, result, onSubmit, compact, image }: P<"flash">) {
+function Flash({ ex, result, onSubmit, compact, image, onReveal }: P<"flash">) {
   const [shown, setShown] = useState(false);
   return (
     <div className="space-y-5">
@@ -384,7 +384,7 @@ function Flash({ ex, result, onSubmit, compact, image }: P<"flash">) {
           <div className="anim-fade mt-5 border-t-2 border-line pt-4">
             <p className="text-[22px] font-black text-blue">{ex.back}</p>
             {ex.detail && <p className="serif mt-2 text-[17px] text-muted">{ex.detail}</p>}
-            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" />
+            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" onOpen={onReveal} />
           </div>
         )}
       </div>
@@ -552,7 +552,7 @@ function Explain({ ex, result, onSubmit, compact, image, onReveal }: P<"explain"
                 {t}
               </p>
             ))}
-            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" />
+            <SourceThumb imageKey={image?.key} pageNumber={image?.pageNumber} className="mt-4" onOpen={onReveal} />
           </div>
           <p className="font-extrabold">How close were you?</p>
           <div className="grid grid-cols-3 gap-2">

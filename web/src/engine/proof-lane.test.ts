@@ -56,6 +56,11 @@ describe("the proof lane in a review (spec 26)", () => {
     expect(q("The label reads share=25 percent. What percentage is printed?", "25%")).toBe(true);
     expect(q("The change was -25 percent. What was the change?", "-25%")).toBe(true);
     expect(q("The label reads result-30 percent. What percentage is off?", "25%")).toBe(false);
+    // A sign right after a colon, an equals sign or a letter stays with its number (review round 5).
+    expect(q("The report reads change:-25 percent. What was the signed change?", "-25%")).toBe(true);
+    expect(q("The report reads change=−25 percent. What was the signed change?", "-25%")).toBe(true);
+    expect(q("The report reads delta-25 percent. What was the signed change?", "-25%")).toBe(true);
+    expect(q("The report reads change:-30 percent. What was the signed change?", "-25%")).toBe(false);
   });
 
   it("an answer counts toward proof only on the due date the drill read, while it is still the card's (review round 4)", () => {

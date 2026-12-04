@@ -49,6 +49,11 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
   const [attempt, setAttempt] = useState(0);
   const ex = current(state);
   const full = mode === "full";
+  // A picture exercise shows its whole page, so every card of the drill from that page is helped from
+  // then on, as if the source were opened (spec 26).
+  useEffect(() => {
+    if (ex?.type === "picture") onSource?.(ex);
+  }, [ex, onSource]);
 
   const check = useCallback(
     (a?: Answer) => {
@@ -166,7 +171,7 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
     <Feedback result={result} source={ex.type === "picture" ? null : source} onSource={() => {
         setSourceOpen(true);
         onSource?.(ex);
-      }} onContinue={next} full={full} />
+      }} onSeen={() => onSource?.(ex)} onContinue={next} full={full} />
   ) : (
     <div className={full ? "bg-paper" : ""}>
       <div className={full ? "mx-auto flex w-full max-w-[640px] justify-end px-4 py-4 sm:py-6" : "px-5 pb-5 sm:px-6"}>
@@ -225,7 +230,8 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
   );
 }
 
-function Feedback({ result, source, onSource, onContinue, full }: { result: CheckResult; source: Source | null; onSource: () => void; onContinue: () => void; full: boolean }) {
+/** `onSeen`: the page image was opened full size, which shows the page like the source sheet does. */
+function Feedback({ result, source, onSource, onSeen, onContinue, full }: { result: CheckResult; source: Source | null; onSource: () => void; onSeen: () => void; onContinue: () => void; full: boolean }) {
   const ok = result.verdict !== "wrong";
   const tone = ok ? "green" : "red";
   return (
@@ -255,7 +261,7 @@ function Feedback({ result, source, onSource, onContinue, full }: { result: Chec
             ))}
           </p>
         )}
-        {source?.image && <SourceThumb imageKey={source.image} pageNumber={source.pageNumber} className="mt-3" />}
+        {source?.image && <SourceThumb imageKey={source.image} pageNumber={source.pageNumber} className="mt-3" onOpen={onSeen} />}
         <div className={`mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center ${source ? "sm:justify-between" : "sm:justify-end"}`}>
           {source && (
             <button onClick={onSource} className={`flex items-center gap-2 text-left text-[15px] font-bold ${ok ? "text-green" : "text-red"} hover:underline`}>

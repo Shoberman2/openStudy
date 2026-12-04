@@ -301,15 +301,21 @@ function gradedFrom(text: string, answer: string): boolean {
   // the first split keeps a minus sign ("-25 percent").
   const splits = [/[\s—–/()[\]{}"“”]+/, /[^\p{L}\p{N}%$€£¥.,'’]+/u];
   const want = answer.split(/\s+/).filter(Boolean).length + 3;
+  const tidy = (s: string) => s.replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
+  // Every number, signed as written whatever is before it ("change:-25 percent"), with the words after it.
+  for (const m of text.matchAll(/[-−+]?\d[\d,]*(?:\.\d+)?/g)) {
+    const words = text.slice(m.index).replace(/^−/, "-").split(/\s+/).filter(Boolean).slice(0, want);
+    for (let n = 1; n <= words.length; n++) {
+      const span = tidy(words.slice(0, n).join(" "));
+      if (span && (checkTyped(span, answer) === "correct" || checkTyped(span.replace(/^[-+]/, ""), answer) === "correct")) return true;
+    }
+  }
   for (const split of splits) {
     const words = text.split(split).filter(Boolean);
     const longest = Math.min(words.length, want);
     for (let n = 1; n <= longest; n++)
       for (let i = 0; i + n <= words.length; i++) {
-        const span = words
-          .slice(i, i + n)
-          .join(" ")
-          .replace(/^[("'“‘]+|[)"'”’,.;:!?]+$/g, "");
+        const span = tidy(words.slice(i, i + n).join(" "));
         if (span && checkTyped(span, answer) === "correct") return true;
       }
   }
