@@ -3,7 +3,7 @@
 // The device-only study log for one drill (spec 23): pilot events while a pilot run is open, and
 // study days always. A study day needs a finished drill on your own material with at least one
 // first try at a typed-from-memory answer on a card that was new or due when the drill began.
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Exercise } from "@/engine/exercises";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
 import { isDue } from "@/engine/srs";
@@ -57,10 +57,18 @@ export function takeShortlistHandoff(lessonId: string): string | undefined {
 
 export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
   const track = useRef<Track | null>(null);
+  // A screen left while its questions were still being written never showed a drill, so its late start is not one.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const start = useCallback(
     (exercises: Exercise[], lib: Library, opts: { kind: "lesson" | "review" | "connection"; shortlist?: string; cards?: Card[] }) => {
-      if (!exercises.length) return;
+      if (!exercises.length || !mounted.current) return;
       const now = new Date();
       const byId = new Map((opts.cards ?? lib.cards).map((c) => [c.id, c]));
       const sampleProjects = new Set(lib.projects.filter((p) => p.sample).map((p) => p.id));
