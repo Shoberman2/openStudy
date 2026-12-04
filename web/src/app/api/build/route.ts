@@ -1,8 +1,7 @@
 import { isVerbatim } from "@/engine/ask";
 import { normalizeAnswer } from "@/engine/text";
-import { aiEnabled, aiFailed, DEFAULT_MAX_TOKENS, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, callWorstCents, noAi, structuredCall } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
-import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -93,10 +92,14 @@ export async function POST(req: Request) {
   const sys = system(!!body.wantQuotes, body.profile?.goals ?? [], body.project?.type);
   const users: string[] = [];
   for (let i = 0; i < pages.length; i += CHUNK) users.push(JSON.stringify({ project, pages: pages.slice(i, i + CHUNK) }));
-  const ai = await beginAi(req, users.reduce((sum, user) => sum + worstCents(sys + user, DEFAULT_MAX_TOKENS), 0));
+  const ai = await beginAi(req, users.reduce((sum, user) => sum + callWorstCents({ system: sys, user, schema }), 0));
   if (ai instanceof Response) return ai;
   try {
-    const results = await Promise.all(users.map((user) => structuredCall<BuildOut>({ meter: ai.meter, system: sys, user, schema })));
+    // Every chunk finishes before the action ends, so a failed chunk never ends it while others still run.
+    const settled = await Promise.allSettled(users.map((user) => structuredCall<BuildOut>({ meter: ai.meter, system: sys, user, schema })));
+    const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) throw failed.reason;
+    const results = settled.map((r) => (r as PromiseFulfilledResult<BuildOut>).value);
     // Merge lessons by title across chunks.
     const byTitle = new Map<string, LessonOut>();
     for (const r of results)

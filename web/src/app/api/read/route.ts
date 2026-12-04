@@ -1,6 +1,5 @@
-import { aiClient, aiEnabled, aiFailed, modelParams, noAi, RefusalError } from "@/lib/server/claude";
+import { aiClient, aiEnabled, aiFailed, callWorstCents, modelParams, noAi, RefusalError } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
-import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +35,7 @@ export async function POST(req: Request) {
   }
   const mediaType = (MEDIA.includes(body.mediaType as Media) ? body.mediaType : "image/jpeg") as Media;
   if (!body.image || body.image.length > 8_000_000) return Response.json({ error: "bad_request" }, { status: 400 });
-  const ai = await beginAi(req, worstCents(SYSTEM + ASK, 16000, 1));
+  const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user: ASK, schema, maxTokens: 16000, images: 1 }));
   if (ai instanceof Response) return ai;
   try {
     const msg = await aiClient()

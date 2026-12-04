@@ -1,6 +1,5 @@
-import { aiEnabled, aiFailed, DEFAULT_MAX_TOKENS, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, callWorstCents, noAi, structuredCall } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
-import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +52,7 @@ export async function POST(req: Request) {
   const categories = (body.categories ?? []).filter((c) => typeof c === "string").slice(0, 60);
   if (!pages.length) return Response.json({ groups: [] });
   const user = JSON.stringify({ categories, pages });
-  const ai = await beginAi(req, worstCents(SYSTEM + user, DEFAULT_MAX_TOKENS));
+  const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user, schema }));
   if (ai instanceof Response) return ai;
   try {
     const out = await structuredCall<SortOut>({ meter: ai.meter, system: SYSTEM, user, schema });

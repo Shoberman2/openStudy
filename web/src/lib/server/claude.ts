@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import type { Meter } from "./ai-cost";
+import { worstCents, type Meter } from "./ai-cost";
 
 export const MODEL = "claude-opus-5-5";
 const GATEWAY_MODEL = "anthropic/claude-opus-5.5";
@@ -28,9 +28,11 @@ export function modelParams() {
 
 let client: Anthropic | null = null;
 export function aiClient(): Anthropic {
+  // No automatic retries (spec 30): an attempt whose answer was lost may still be billed, and each
+  // action holds the cost of one attempt. A failed call falls back to the offline engine instead.
   // The OIDC token rotates, so a gateway client is made per call; a direct key client is reused.
-  if (!process.env.ANTHROPIC_API_KEY) return new Anthropic({ apiKey: null, authToken: gatewayToken(), baseURL: "https://ai-gateway.vercel.sh" });
-  if (!client) client = new Anthropic();
+  if (!process.env.ANTHROPIC_API_KEY) return new Anthropic({ apiKey: null, authToken: gatewayToken(), baseURL: "https://ai-gateway.vercel.sh", maxRetries: 0 });
+  if (!client) client = new Anthropic({ maxRetries: 0 });
   return client;
 }
 
@@ -38,6 +40,15 @@ export class RefusalError extends Error {}
 
 /** The output limit of a call that sets none. */
 export const DEFAULT_MAX_TOKENS = 32000;
+
+/**
+ * The most one call with these options can cost, in cents (spec 30): everything it sends, including
+ * the schema, its whole output limit, and a fallback model's attempt when the direct API's server-side
+ * fallbacks are on.
+ */
+export function callWorstCents(opts: { system: string; user: string; schema: Record<string, unknown>; maxTokens?: number; images?: number }): number {
+  return worstCents(opts.system + opts.user + JSON.stringify(opts.schema), opts.maxTokens ?? DEFAULT_MAX_TOKENS, opts.images ?? 0, !!process.env.ANTHROPIC_API_KEY);
+}
 
 /**
  * One structured-output call. Effort low, server-side fallbacks on refusal.

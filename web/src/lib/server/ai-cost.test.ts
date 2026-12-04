@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costCents, dailyCapCents, DEFAULT_DAILY_CENTS, IMAGE_TOKENS, meter, worstCents } from "./ai-cost";
+import { centsUp, costCents, dailyCapCents, DEFAULT_DAILY_CENTS, meter, worstCents } from "./ai-cost";
 
 describe("AI cost (spec 30)", () => {
   it("prices a call from its token counts at Claude Opus 5.5 rates", () => {
@@ -28,15 +28,39 @@ describe("AI cost (spec 30)", () => {
     expect(m.cents()).toBeCloseTo(8, 4);
   });
 
-  it("holds the most a call can cost: all its output, and more input tokens than the text has", () => {
-    // 2,000 bytes of English at 1 token per 2 bytes = 1,000 tokens = 0.4 cents; 8,000 out = 16 cents.
-    expect(worstCents("a".repeat(2_000), 8_000)).toBeCloseTo(16.4, 6);
-    // Bytes, not characters: 1,000 Chinese characters are 3,000 bytes, so 1,500 tokens.
-    expect(worstCents("学".repeat(1_000), 0)).toBeCloseTo(0.6, 6);
-    // Each image adds its allowance.
-    expect(worstCents("", 0, 1)).toBeCloseTo((IMAGE_TOKENS * 4) / 10_000, 6);
-    // The hold is never below what the same call really costs at its limits.
-    expect(worstCents("a".repeat(4_000), 1_000)).toBeGreaterThan(costCents({ input_tokens: 1_000, output_tokens: 1_000 }));
+  it("holds the most a call can cost: all its output, a token per byte of input, the framing and any fallback", () => {
+    // 2,000 bytes + 2,000 framing tokens at $4 per million = 1.6 cents; 8,000 out at $20 per million = 16 cents.
+    expect(worstCents("a".repeat(2_000), 8_000)).toBeCloseTo(17.6, 6);
+    // Bytes, not characters: 1,000 Chinese characters are 3,000 bytes.
+    expect(worstCents("学".repeat(1_000), 0)).toBeCloseTo(2, 6);
+    // An image adds 10,000 tokens.
+    expect(worstCents("", 0, 1)).toBeCloseTo(4.8, 6);
+    // With fallbacks on, a second attempt at the fallback model's prices ($5 and $25 per million).
+    expect(worstCents("", 1_000, 0, true)).toBeCloseTo(2.8 + 3.5, 6);
+    // Never below what the same call really costs at its limits.
+    expect(worstCents("a".repeat(4_000), 1_000)).toBeGreaterThan(costCents({ input_tokens: 4_000, output_tokens: 1_000 }));
+  });
+
+  it("prices every attempt of a call that fell back, each at its model's prices", () => {
+    const usage = {
+      input_tokens: 10_000,
+      output_tokens: 2_000,
+      iterations: [
+        { type: "message", model: "claude-opus-5-5", input_tokens: 10_000, output_tokens: 0 },
+        { type: "fallback_message", model: "claude-opus-5", input_tokens: 10_000, output_tokens: 2_000 },
+      ],
+    };
+    // 4 cents for the refused attempt, then 5 + 5 cents for the fallback.
+    expect(costCents(usage)).toBeCloseTo(14, 6);
+  });
+
+  it("rounds cents up to 4 places, so nothing is recorded as less than it cost", () => {
+    expect(centsUp(8)).toBe(8);
+    expect(centsUp(0.1 + 0.2)).toBe(0.3);
+    expect(centsUp(0.00012345)).toBe(0.0002);
+    const m = meter();
+    m.add({ cache_read_input_tokens: 1 });
+    expect(m.cents()).toBe(0.0001);
   });
 
   it("reads the site's daily stop from the environment, in cents", () => {

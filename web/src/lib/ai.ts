@@ -37,8 +37,10 @@ export async function aiAccess(): Promise<"on" | "sign_in" | "off"> {
 }
 
 // After the server says no (spec 30), this tab stops asking: until the next day (UTC) once the
-// account used its AI for the day, ten minutes when the site paused AI.
+// account used its AI for the day, ten minutes when the site paused AI. A shorter pause never
+// shortens a longer one.
 let quietUntil = 0;
+const quietFor = (until: number) => void (quietUntil = Math.max(quietUntil, until));
 const nextUtcDay = () => {
   const d = new Date();
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
@@ -74,8 +76,8 @@ async function post<T>(url: string, body: unknown): Promise<T | null> {
     const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
     if (!r.ok) {
       const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
-      if (why === "ai_limit") quietUntil = nextUtcDay();
-      else if (why === "ai_paused") quietUntil = Date.now() + 10 * 60_000;
+      if (why === "ai_limit") quietFor(nextUtcDay());
+      else if (why === "ai_paused") quietFor(Date.now() + 10 * 60_000);
       return null;
     }
     return (await r.json()) as T;
@@ -218,7 +220,8 @@ export async function askNotes(question: string, pages: { id: string; title: str
     return { smart: false, grounded: passages.length > 0, passages, fallback };
   };
   const top = retrieve(question, pages);
-  if (!top.length || !(await smartOrganizeOn())) return offline();
+  // Not asked at all (no model, signed out, or this tab is waiting after a limit): the offline answer, as with AI off.
+  if (!top.length || Date.now() < quietUntil || (await aiAccess()) !== "on") return offline();
   const r = await post<{ answer: string; grounded: boolean; citations: { pageId: string; quote: string }[] }>("/api/ask", {
     question,
     pages: top.map(({ page }) => ({ id: page.id, title: page.title, text: page.text.slice(0, 3000) })),

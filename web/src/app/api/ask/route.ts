@@ -1,7 +1,6 @@
 import { isVerbatim } from "@/engine/ask";
-import { aiEnabled, aiFailed, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, callWorstCents, noAi, structuredCall } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
-import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +49,7 @@ export async function POST(req: Request) {
   });
   if (!question || !pages.length) return Response.json({ answer: "", grounded: false, citations: [] });
   const user = JSON.stringify({ question, pages });
-  const ai = await beginAi(req, worstCents(SYSTEM + user, 8000));
+  const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user, schema, maxTokens: 8000 }));
   if (ai instanceof Response) return ai;
   try {
     const r = await structuredCall<AskOut>({ meter: ai.meter, system: SYSTEM, user, schema, maxTokens: 8000 });

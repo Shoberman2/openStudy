@@ -1,7 +1,6 @@
 // Concept questions for one lesson's cards (spec 13.6). Same writing rules as /api/build (13.2).
-import { aiEnabled, aiFailed, noAi, structuredCall } from "@/lib/server/claude";
+import { aiEnabled, aiFailed, callWorstCents, noAi, structuredCall } from "@/lib/server/claude";
 import { beginAi } from "@/lib/server/ai-guard";
-import { worstCents } from "@/lib/server/ai-cost";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +54,7 @@ export async function POST(req: Request) {
   const pageIds = new Set(cards.flatMap((c) => (c.pageId ? [c.pageId] : [])));
   const pages = (body.pages ?? []).filter((p) => pageIds.has(String(p.id))).map((p) => ({ id: String(p.id), text: String(p.text ?? "").slice(0, 1200) }));
   const user = JSON.stringify({ project: { title: body.project?.title, type: body.project?.type }, lesson: body.lesson?.title, pages, cards });
-  const ai = await beginAi(req, worstCents(SYSTEM + user, 8000));
+  const ai = await beginAi(req, callWorstCents({ system: SYSTEM, user, schema, maxTokens: 8000 }));
   if (ai instanceof Response) return ai;
   try {
     const out = await structuredCall<Out>({

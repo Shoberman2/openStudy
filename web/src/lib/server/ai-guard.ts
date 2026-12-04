@@ -2,13 +2,27 @@ import "server-only";
 // AI limits (spec 30): AI needs a signed-in account, each account has a number of AI actions a day, and
 // the site starts no action whose most possible cost would take its spending for the day (UTC) past the
 // daily stop. Every model call's cost is recorded from its token counts.
-import { ACCOUNT_CENTS_PER_DAY, AI_ACTIONS_PER_DAY, dailyCapCents, meter, type Meter } from "./ai-cost";
-import { adminClient, billingEnabled, userFromRequest } from "./billing";
+import { ACCOUNT_CENTS_PER_DAY, AI_ACTIONS_PER_DAY, centsUp, dailyCapCents, meter, type Meter } from "./ai-cost";
+import { adminClient, billingEnabled } from "./billing";
 import { aiEnabled, noAi } from "./claude";
 
 export type AiAction = { meter: Meter; end: () => Promise<void> };
 
 const refuse = (error: string, status: number) => Response.json({ error }, { status });
+
+/** The signed-in user, null without a valid token, or "down" when the account server cannot say. */
+async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
+  const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
+  if (!m) return null;
+  try {
+    const { data, error } = await adminClient().auth.getUser(m[1]);
+    if (!error) return data.user;
+    // 4xx: the token is wrong or expired. Anything else (no answer, 5xx) is the account server.
+    return error.status && error.status >= 400 && error.status < 500 ? null : "down";
+  } catch {
+    return "down";
+  }
+}
 
 /**
  * Starts one AI action, or the response that refuses it: `no_ai` (503) when this server has no model,
@@ -26,11 +40,12 @@ export async function beginAi(req: Request, worst: number): Promise<AiAction | R
     if (process.env.VERCEL_ENV) return refuse("ai_paused", 503);
     return { meter: m, end: async () => {} };
   }
-  const user = await userFromRequest(req).catch(() => null);
+  const user = await signedIn(req);
+  if (user === "down") return refuse("ai_paused", 503);
   if (!user) return refuse("sign_in", 401);
   const day = new Date().toISOString().slice(0, 10);
-  // The database keeps 4 decimal places, so the same amount is released at the end.
-  const reserve = Math.round(Math.max(0, worst) * 10_000) / 10_000;
+  // Rounded up to the database's 4 decimal places, so the same amount is released at the end.
+  const reserve = centsUp(Math.max(0, worst));
   const { data, error } = await adminClient().rpc("ai_begin", {
     p_user: user.id,
     p_day: day,
