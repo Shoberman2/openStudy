@@ -11,13 +11,17 @@ const STRING_KEYS = new Set([
 const VALUE_KEYS = new Set([
   "level", "dailyGoalXP", "count", "pages", "lessons", "projects", "files", "skipped", "duplicates", "checked", "found",
   "accuracy", "seconds", "xp", "questions", "yes", "ok", "smart", "grounded", "groups", "books", "classes", "others", "words",
-  "offered", "chosen", "concepts",
+  "offered", "chosen", "concepts", "assisted",
 ]);
 /** Keys that may hold only a number (spec 33: the streak a drill reached). */
-const NUMBER_KEYS = new Set(["streak"]);
+const NUMBER_KEYS = new Set(["streak", "exposed_days"]);
 /** Keys that may hold only one of a few words (spec 33: the iPhone's `celebration_shown`). */
 const WORD_KEYS: Record<string, readonly string[]> = {
   celebration: ["remembered", "streak", "topic"],
+  // The iPhone's `proof_attempted` (spec 36): how a typed answer from memory was asked and checked.
+  mode: ["type", "term-type"],
+  due: ["new", "due", "early"],
+  verdict: ["correct", "close", "wrong"],
 };
 const DAY = 86_400_000;
 

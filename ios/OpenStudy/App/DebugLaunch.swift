@@ -23,6 +23,8 @@ enum DebugLaunch {
     static var autoAnswer: String? { value("-autoanswer") }
     static var milestone: Bool { args.contains("-milestone") }
     static var exerciseKind: ExerciseKind? { value("-exercise").flatMap(ExerciseKind.init(rawValue:)) }
+    static var proofDemo: Bool { args.contains("-proofDemo") }
+    static var autoContinue: Bool { args.contains("-autocontinue") }
 
     @MainActor static func makeStore() -> Store {
         let wantsFresh = demo || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
@@ -83,6 +85,7 @@ enum DebugLaunch {
             Task { await DebugFixtures.seedFiles(store: store, importer: importer) }
             return
         }
+        if proofDemo { seedProof(store: store, onlyOne: screen == "remembered") }
         guard let screen else { return }
         let lessonId = value("-lessonId") ?? (exerciseKind?.isQuote == true ? "lcq" : "lc1")
         switch screen {
@@ -113,9 +116,42 @@ enum DebugLaunch {
             } else {
                 store.start(lesson: lesson)
             }
-        case "practice": _ = store.startPractice()
+        case "practice", "remembered": _ = store.startPractice()
+        case "evidence": store.path = [.project("smpbio101")]; UserDefaults.standard.set(true, forKey: "debug.evidence")
         default: break
         }
+    }
+
+    /// Proof of recall to look at (spec 36): BIO 101 as your own set, first studied 12 days ago. In The Cell,
+    /// one idea Remembered, one typed from memory on one day and due now, the rest not yet; in Membranes, two
+    /// ideas Remembered. Only The Cell is due (`onlyOne`: only the idea typed once, so Practice can earn it).
+    @MainActor static func seedProof(store: Store, onlyOne: Bool) {
+        let now = Date(), day = 86_400.0
+        guard let p = store.library.projects.firstIndex(where: { $0.id == "smpbio101" }) else { return }
+        store.library.projects[p].sample = false
+        store.library.projects[p].focusAsked = true
+        func plain(_ c: Card) -> Bool { c.isDefinition && !LessonBuilder.containsTerm(c.definition!, c.term!) }
+        let cell = store.library.cards.filter { $0.lessonId == "lb1" && plain($0) }
+        let membranes = store.library.cards.filter { $0.lessonId == "lb2" && plain($0) }
+        guard cell.count >= 3, membranes.count >= 2 else { return }
+        let remembered = [cell[0].id, membranes[0].id, membranes[1].id], once = cell[1].id
+        func srs(_ due: Date) -> Srs { Srs(state: "review", ease: 2.5, interval: 3, due: ISO.string(due), reps: 2, lapses: 0) }
+        for i in store.library.cards.indices {
+            let c = store.library.cards[i]
+            let due = c.lessonId == "lb1" && !remembered.contains(c.id) && (!onlyOne || c.id == once)
+            store.library.cards[i].srs = srs(due ? now - 3600 : now + 4 * day)
+        }
+        var log = ProofLog()
+        let studied = store.library.cards.filter { $0.lessonId == "lb1" || remembered.contains($0.id) }
+        Mastery.markExposed(studied.map(\.id), in: &log, now: now - 12 * day)
+        func typed(_ card: String, _ ago: Double) {
+            let at = now - ago * day
+            Mastery.record(ProofAttempt(card: card, session: IDGen.make(), at: ISO.string(at), day: Mastery.day(at), dueAt: ISO.string(at - 3600),
+                                        assisted: false, verdict: "correct", began: ISO.string(at - 60)), in: &log, now: now)
+        }
+        for id in remembered { typed(id, 10); typed(id, 3) }
+        typed(once, 10)
+        store.debugSetProofs(log)
     }
 
     /// A rendered diagram photo plus its picture card in the lesson (spec 11.2), for `-exercise picture`.

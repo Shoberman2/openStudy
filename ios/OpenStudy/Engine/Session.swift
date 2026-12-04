@@ -483,7 +483,9 @@ public enum SessionBuilder {
         return res
     }
 
-    public static func practice<R: RandomNumberGenerator>(cards: [Card], profile: Profile, now: Date = Date(), rng: inout R) -> [Exercise] {
+    /// `recall`: cards studied since proof of recall began (spec 36), asked from memory where a typed form
+    /// exists: a definition as "type the term", a fact as its key word typed into a blank.
+    public static func practice<R: RandomNumberGenerator>(cards: [Card], profile: Profile, recall: Set<String> = [], now: Date = Date(), rng: inout R) -> [Exercise] {
         let dueAll = cards.filter { isDue($0, now: now) }.sorted { $0.srs.dueDate < $1.srs.dueDate }
         let duePictures = dueAll.filter(\.isPicture)
         let due = dueAll.filter { !$0.isPicture }
@@ -505,6 +507,14 @@ public enum SessionBuilder {
         for c in picked {
             if c.isQuote {
                 out.append(make(Bool.random(using: &rng) ? .qBank3 : .qLetters, card: c, extraWords: extra, rng: &rng))
+                continue
+            }
+            if recall.contains(c.id) {
+                if c.isDefinition { out.append(make(.termType, card: c, extraWords: extra, rng: &rng)); continue }
+                // Proof lane: the key word typed from memory, or a plain question when the card has none (web parity).
+                out.append(blanks.word(c) != nil
+                    ? make(.type, card: blanks.withBlank(c), extraWords: extra, rng: &rng)
+                    : cardMC(c, pool: factPool, index: out.count, extraWords: extra, blanks: blanks, rng: &rng))
                 continue
             }
             // Mostly multiple choice, some fill-ins on key words, a few true or false (spec 13.8).

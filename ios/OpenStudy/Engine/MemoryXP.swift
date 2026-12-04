@@ -28,28 +28,7 @@ public enum MemoryXP {
         ([ex.attribution ?? ""] + TextKit.words(ex.hint ?? "").filter { $0 != "\u{2026}" }).joined(separator: " ")
     }
 
-    /// The answer is on screen before it is typed, so typing it is not recall (spec 26): printed in the
-    /// question as the grader reads it, or a quote's opening words are shown.
-    public static func answerShown(_ ex: Exercise) -> Bool {
-        switch ex.kind {
-        case .qRecall: return true
-        case .type, .termType: return printedIn(ex.body, ex.answer)
-        default: return false
-        }
-    }
-
-    /// The answer is printed in the question: a run of the question's words that the grader would mark
-    /// correct (the iPhone's grader, spec 5.3, compares words lowercased, without punctuation or a leading
-    /// "the", "a" or "an"), or the answer as a whole term, with or without that article ("queue" in
-    /// "the queue's rule").
-    static func printedIn(_ text: String, _ answer: String) -> Bool {
-        let a = AnswerChecker.normalize(answer)
-        guard !a.isEmpty else { return false }
-        let q = AnswerChecker.quoteWords(text).joined(separator: " ")
-        if " \(q) ".contains(" \(a) ") { return true }
-        let whole = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        var words = TextKit.words(whole)
-        while let f = words.first, ["the", "a", "an"].contains(f.lowercased()), words.count > 1 { words.removeFirst() }
-        return [whole, words.joined(separator: " ")].contains { !$0.isEmpty && LessonBuilder.containsTerm(text, $0) }
-    }
+    /// The answer is on screen before it is typed, so typing it is not recall (spec 26): the web's check,
+    /// shared with proof of recall (spec 36).
+    public static func answerShown(_ ex: Exercise) -> Bool { Shown.answerShown(ex) }
 }

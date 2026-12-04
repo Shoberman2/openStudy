@@ -1,0 +1,117 @@
+import XCTest
+@testable import OpenStudy
+
+/// Proof of recall through the app's own Store (spec 36): a drill's first exposures, its first answers
+/// recorded before their grades, and the end screen's "Ideas Remembered".
+@MainActor
+final class StoreProofTests: XCTestCase {
+    let day: TimeInterval = 86_400
+
+    func makeStore() -> (Store, Card) {
+        let store = Store(persist: false)
+        var lib = Library()
+        lib.profile.onboarded = true
+        let project = Project(title: "Biology", color: .allCases[0])
+        lib.projects = [project]
+        let lesson = Lesson(projectId: project.id, title: "Cells", summary: "", order: 0)
+        lib.lessons = [lesson]
+        let card = Card(lessonId: lesson.id, projectId: project.id, kind: "fact", statement: "The nucleus holds the cell's DNA.",
+                        term: "Nucleus", definition: "The part of a cell that holds its DNA")
+        lib.cards = [card]
+        store.library = lib
+        return (store, card)
+    }
+
+    func launch(_ store: Store, _ card: Card, kind: ExerciseKind = .termType, misses: Bool = false, test: Bool = false) -> SessionLaunch {
+        var rng = SystemRandomNumberGenerator()
+        let c = store.library.cards.first { $0.id == card.id }!
+        let ex = SessionBuilder.make(kind, card: c, extraWords: [], rng: &rng)
+        var l = SessionLaunch(lessonId: nil, projectId: c.projectId, exercises: [ex], title: "Practice", isTest: test)
+        l.recordsProof = !misses
+        return l
+    }
+
+    func setDue(_ store: Store, _ card: Card, _ due: Date) {
+        let i = store.library.cards.firstIndex { $0.id == card.id }!
+        store.library.cards[i].srs = Srs(state: "review", ease: 2.5, interval: 3, due: ISO.string(due), reps: 2, lapses: 0)
+    }
+
+    func testTwoDueDaysFromMemoryAWeekApartEndInIdeasRemembered() {
+        let (store, card) = makeStore()
+        let now = Date()
+        // First studied nine days ago: first sight, no credit.
+        let first = launch(store, card)
+        store.beginDrill(first, now: now - 9 * day)
+        store.recordAnswer(first.exercises[0], result: .correct, seenBefore: [], now: now - 9 * day)
+        XCTAssertNotNil(store.proofLog.exposures[card.id])
+        XCTAssertEqual(Mastery.cardStatus(card, log: store.proofLog, now: now).recallDays, [])
+        // Due eight days ago, typed from memory then: one day toward Remembered.
+        setDue(store, card, now - 8 * day - 3600)
+        let second = launch(store, card)
+        store.beginDrill(second, now: now - 8 * day)
+        store.recordAnswer(second.exercises[0], result: .correct, seenBefore: [], now: now - 8 * day)
+        XCTAssertEqual(Mastery.cardStatus(card, log: store.proofLog, now: now).recallDays.count, 1)
+        // Due again now: this drill's answer makes it Remembered, and the end screen says so.
+        setDue(store, card, now - 3600)
+        let third = launch(store, card)
+        store.beginDrill(third, now: now)
+        var state = SessionState(exercises: third.exercises)
+        store.recordAnswer(third.exercises[0], result: .correct, seenBefore: state.seen, now: now)
+        store.grade(state.submit(.correct))
+        state.advance()
+        let summary = store.finish(third, state: state, seconds: 30)
+        XCTAssertEqual(summary.celebration, .remembered(count: 1))
+        XCTAssertEqual(Mastery.cardStatus(store.library.cards[0], log: store.proofLog).stage, .remembered)
+        let shown = store.library.events.last { $0.name == "celebration_shown" }
+        XCTAssertEqual(shown?.props?["celebration"], .string("remembered"))
+        XCTAssertEqual(shown?.props?["count"], .number(1))
+        let attempted = store.library.events.filter { $0.name == "proof_attempted" }
+        XCTAssertEqual(attempted.count, 3)
+        XCTAssertEqual(attempted.last?.props?["mode"], .string("term-type"))
+        XCTAssertEqual(attempted.last?.props?["due"], .string("due"))
+        XCTAssertEqual(attempted.last?.props?["assisted"], .bool(false))
+        XCTAssertEqual(attempted.last?.props?["verdict"], .string("correct"))
+        XCTAssertEqual(attempted.last?.props?["exposed_days"], .number(9))
+        // A second drill later the same day: Remembered already, nothing to celebrate again.
+        let fourth = launch(store, card)
+        store.beginDrill(fourth, now: now + 60)
+        var again = SessionState(exercises: fourth.exercises)
+        store.recordAnswer(fourth.exercises[0], result: .correct, seenBefore: again.seen, now: now + 60)
+        again.submit(.correct); again.advance()
+        XCTAssertNotEqual(store.finish(fourth, state: again, seconds: 20).celebration, .remembered(count: 1))
+    }
+
+    func testAPracticeTestAndTheReviewOfMissesRecordNothing() {
+        let (store, card) = makeStore()
+        for l in [launch(store, card, test: true), launch(store, card, misses: true)] {
+            store.beginDrill(l)
+            store.recordAnswer(l.exercises[0], result: .correct, seenBefore: [])
+        }
+        XCTAssertEqual(store.proofLog, ProofLog())
+        XCTAssertFalse(store.library.events.contains { $0.name == "proof_attempted" })
+    }
+
+    func testAnAnswerAfterTheCardWasSeenOrChosenIsHelped() {
+        let (store, card) = makeStore()
+        setDue(store, card, Date() - 3600)
+        let l = launch(store, card)
+        store.beginDrill(l)
+        store.recordAnswer(l.exercises[0], result: .correct, seenBefore: [card.id])
+        XCTAssertEqual(store.proofLog.proofs.values.first?.assisted, true)
+        let chosen = launch(store, card, kind: .mc)
+        store.beginDrill(chosen)
+        store.recordAnswer(chosen.exercises[0], result: .correct, seenBefore: [])
+        XCTAssertEqual(store.proofLog.proofs.values.filter { $0.chosen == true }.count, 1)
+        // A chosen answer is not a typed one: no usage event for it.
+        XCTAssertEqual(store.library.events.filter { $0.name == "proof_attempted" }.count, 1)
+    }
+
+    func testResetClearsProofAndEndsTheDrill() {
+        let (store, card) = makeStore()
+        let l = launch(store, card)
+        store.beginDrill(l)
+        store.reset()
+        store.recordAnswer(l.exercises[0], result: .correct, seenBefore: [])
+        XCTAssertEqual(store.proofLog, ProofLog())
+    }
+}

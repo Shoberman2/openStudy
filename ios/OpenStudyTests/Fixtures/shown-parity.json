@@ -1,0 +1,512 @@
+[
+ {
+  "kind": "type",
+  "text": "A label reads 25 percent. What percentage is printed?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "A label reads (25 percent), so what percentage is printed?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "A label reads 30 percent. What percentage is off?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The trip was about 1500 kilometers. How far is it?",
+  "answer": "1,500 km",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The label reads result—25 percent. What percentage is printed?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "Speed/25 percent of the limit. What share?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The label reads result—30 percent. What percentage is off?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The label reads result-25 percent. What percentage is printed?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The label reads result:25 percent. What percentage is printed?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The label reads share=25 percent. What percentage is printed?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The change was -25 percent. What was the change?",
+  "answer": "-25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The label reads result-30 percent. What percentage is off?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The report reads change:-25 percent. What was the signed change?",
+  "answer": "-25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The report reads change=−25 percent. What was the signed change?",
+  "answer": "-25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The report reads delta-25 percent. What was the signed change?",
+  "answer": "-25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The report reads change:-30 percent. What was the signed change?",
+  "answer": "-25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Last month the report read change:-25 percent. What was the signed change this month?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Last month the report read -25 percent. What is it this month?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "How many bytes does an IPv4 address occupy?",
+  "answer": "4 bytes",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Sample A had a contamination rate of .25%. What was the rate for sample B?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Sample A had a contamination rate of .25%. What was its rate?",
+  "answer": "0.25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The IPv4 header is 20 bytes. How long is it?",
+  "answer": "20 bytes",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The city has a population of 1.5 million—how many people live there?",
+  "answer": "1,500,000 people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "At what percentage of its maximum is the red channel of normalized RGB(1,0,0)?",
+  "answer": "100%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The city has 1,500,000 people. How many live there?",
+  "answer": "1.5 million people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The score was 25%, then it rose. What was it?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The report calls it a 1.5-million-person metro area. How many people live there?",
+  "answer": "1,500,000 people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "How long is the USB cable for the 3D printer?",
+  "answer": "3 meters",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "How long is the USB cable for the 3-D printer?",
+  "answer": "3 meters",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Who finished 3rd in the race, and how many rounds did it take?",
+  "answer": "3 rounds",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The 3-meter cable reaches the desk. How long is it?",
+  "answer": "3 meters",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The cable is 3m long. How long is it?",
+  "answer": "3 meters",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The run was 25km. How far was it?",
+  "answer": "25 km",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "A 10-year-old tree. How old is it?",
+  "answer": "10 years",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The bag weighs 5kg. How heavy is it?",
+  "answer": "5 kilograms",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "A 5-kilogram bag. How heavy is it?",
+  "answer": "5 kg",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The city has 1.5m people. How many live there?",
+  "answer": "1,500,000 people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The city has 20k people. How many live there?",
+  "answer": "20,000 people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The change was minus 25 percent. What was it?",
+  "answer": "-25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The census counted 1.49m residents. About how many people live in the city?",
+  "answer": "1,500,000 people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The census counted 1,490,000 residents. About how many people live in the city?",
+  "answer": "1,500,000 people",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The census counted 1.2m residents ten years ago. How many live there now?",
+  "answer": "1,500,000 people",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Which tax rate applies in the 2nd bracket?",
+  "answer": "2%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The tolerance was ±5%. What is the lower deviation from target?",
+  "answer": "-5%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The change was –5%. What was the change?",
+  "answer": "-5%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "In R, \"head(df)\" shows the first six rows. What call previews the data frame?",
+  "answer": "head(df)",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "In R, `head(df)` shows the first six rows. What call previews the data frame?",
+  "answer": "head(df)",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "In R, 'tail(df)' shows the last six rows. What call previews the first rows?",
+  "answer": "head(df)",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "A 25kg bag of feed was used in the trial. What percentage of the chicks gained weight?",
+  "answer": "25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "c(1, 2, 3) creates a vector, also written \"c(1,2,3)\" in compact form. Write it compactly.",
+  "answer": "c(1,2,3)",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "What does the R operator `::` look like when you type it?",
+  "answer": "::",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "my_head( df ) is our wrapper for custom previews. What base call shows the first rows?",
+  "answer": "head(df)",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The change was minus 25 percent. What was it last year?",
+  "answer": "-30%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The 3rd lap took 3 minutes. Which lap had 3 meters of rain?",
+  "answer": "3 meters",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "Who finished 3rd? How many meters behind?",
+  "answer": "3 meters",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The tour lasts 25 minutes. How long is it?",
+  "answer": "25 minutes",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The 2024 model has a 3D camera. How many meters can it see?",
+  "answer": "3 meters",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The report reads − 25 percent. What was the signed change?",
+  "answer": "-25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The report reads 100 − 25 percent. What is the discount?",
+  "answer": "25%",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The report reads − 30 percent. What was the signed change?",
+  "answer": "-25%",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "JavaScript uses true. What case-sensitive constant represents the same logical value in R?",
+  "answer": "TRUE",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "In R, TRUE is the logical constant. Which constant is it?",
+  "answer": "TRUE",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "A queue is first in, first ____ (a queue).",
+  "answer": "queue",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "A ____ serves items first in, first out.",
+  "answer": "queue",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The ____ (a QUEUE!) serves first in, first out.",
+  "answer": "Queue",
+  "shown": true
+ },
+ {
+  "kind": "term-type",
+  "text": "Returns the first six rows of head(df)",
+  "answer": "head(df)",
+  "shown": true
+ },
+ {
+  "kind": "term-type",
+  "text": "Like head ( df ), shows the first rows",
+  "answer": "head(df)",
+  "shown": true
+ },
+ {
+  "kind": "term-type",
+  "text": "The powerhouse of the cell, where respiration happens",
+  "answer": "Mitochondria",
+  "shown": false
+ },
+ {
+  "kind": "term-type",
+  "text": "Mitochondria: the powerhouse of the cell",
+  "answer": "mitochondria",
+  "shown": true
+ },
+ {
+  "kind": "term-type",
+  "text": "Organelles (mitochondrion, plural) that make energy",
+  "answer": "mitochondria",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Photosynthesis turns light into ____ energy in plants.",
+  "answer": "chemical",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The Treaty of ____ ended the First World War in 1919.",
+  "answer": "Versailles",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The war began in ____ after the archduke was shot in 1914.",
+  "answer": "1914",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "The war began in ____ after the archduke was shot.",
+  "answer": "1914",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Smile, listen and use their ____: a person's name is the sweetest sound.",
+  "answer": "name",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "Use their ____: a person's own word is the sweetest sound.",
+  "answer": "name",
+  "shown": false
+ },
+ {
+  "kind": "term-type",
+  "text": "A café's cafe-style menu",
+  "answer": "café",
+  "shown": true
+ },
+ {
+  "kind": "term-type",
+  "text": "The rate at which velocity changes over time",
+  "answer": "acceleration",
+  "shown": false
+ },
+ {
+  "kind": "term-type",
+  "text": "Accelerating: the rate at which velocity changes",
+  "answer": "acceleration",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "In Python, ____ prints text to the screen, as in print('hi').",
+  "answer": "print()",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Light travels about 300,000 km per second. How fast is that?",
+  "answer": "300000 km",
+  "shown": true
+ },
+ {
+  "kind": "type",
+  "text": "Water boils at 100 degrees Celsius at sea level. At what temperature?",
+  "answer": "100 °C",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "The cell's ____ holds its DNA.",
+  "answer": "nucleus",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Newton's second law: F = m × ____.",
+  "answer": "a",
+  "shown": false
+ },
+ {
+  "kind": "type",
+  "text": "Newton's second law: force equals mass times a, the ____.",
+  "answer": "acceleration",
+  "shown": false
+ }
+]
