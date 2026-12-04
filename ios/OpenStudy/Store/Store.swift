@@ -99,9 +99,12 @@ final class Store: ObservableObject {
         }
     }
 
-    func saveNow() {
-        guard persist, let data = try? library.encoded() else { return }
-        try? data.write(to: fileURL, options: .atomic)
+    /// Writes the library now. False when it was not written: a demo library kept in memory, or the disk
+    /// refused it.
+    @discardableResult
+    func saveNow() -> Bool {
+        guard persist, let data = try? library.encoded() else { return false }
+        do { try data.write(to: fileURL, options: .atomic); return true } catch { return false }
     }
 
     // MARK: Images
@@ -556,14 +559,16 @@ final class Store: ObservableObject {
         guard before == resets else { return nil }
         switch read {
         case .copy(let userId, let copy):
+            // Signed out meanwhile (here, or by the server): nothing comes in.
+            guard AccountController.shared.isSignedIn(as: userId) else { return nil }
             var lib = library
             let added = lib.bringIn(copy)
             lib.log("library_brought_in", ["kind": .string(first ? "first" : "again"), "pages": .number(Double(added.pages)),
                                            "projects": .number(Double(added.projects)), "lessons": .number(Double(added.lessons)),
                                            "count": .number(Double(added.cards))])
             library = lib
-            saveNow()
-            UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId))
+            // Marked done only once written, so a write the disk refused is tried again at the next launch.
+            if saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
             return added.line
         case .none(let userId):
             UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId))

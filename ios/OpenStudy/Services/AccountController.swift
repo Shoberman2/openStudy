@@ -267,6 +267,10 @@ final class AccountController: ObservableObject {
 
     enum AccountCopy { case copy(userId: String, Library), none(userId: String), signedOut, failed }
 
+    /// This iPhone is still signed in to this account: no sign-out here, no sign-out the server reported
+    /// (a 401), and no other sign-in since.
+    func isSignedIn(as userId: String) -> Bool { Keychain.session?.userId == userId }
+
     /// The library this account saved from the web, read with the account's own token: the table's
     /// row-level security lets only its owner read it. Signed out, or signed in as someone else while
     /// it was read, it is `signedOut`, so another account's library never comes in.

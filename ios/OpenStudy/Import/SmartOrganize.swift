@@ -43,7 +43,7 @@ struct SmartOrganizeClient {
         }
         // Another request may have hit a limit while this one waited for its token.
         guard !gate.quiet() else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: r), let http = resp as? HTTPURLResponse else { return nil }
+        guard let (data, resp) = try? await SameOriginRedirects.session.data(for: r), let http = resp as? HTTPURLResponse else { return nil }
         guard http.statusCode == 200 else {
             if let wait = AIRules.quietSeconds(status: http.statusCode, body: data) { gate.wait(wait) }
             // Turned down (signed out elsewhere): never sent again, and the account is checked again,
@@ -64,7 +64,7 @@ struct SmartOrganizeClient {
     func status() async -> Status {
         struct H: Decodable { var ai: Bool; var account: Bool? }
         guard let r = try? request("api/health", timeout: 8),
-              let (data, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let (data, resp) = try? await SameOriginRedirects.session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
               let h = try? JSONDecoder().decode(H.self, from: data) else { return .off }
         AIGate.shared.setNeedsAccount(base, h.account ?? false)
         guard h.ai else { return .off }
@@ -192,6 +192,18 @@ extension SmartOrganizeClient {
         let body = Body(lesson: LessonDTO(title: lessonTitle), project: ProjectDTO(title: projectTitle, type: projectType), cards: cards, pages: pages)
         guard let r = try? request("api/questions", body: body, timeout: timeout), let resp = await send(r, as: Resp.self) else { return nil }
         return resp.cards
+    }
+}
+
+/// AI requests never follow a redirect to another address (spec 31): the notes, and the account's token,
+/// go only to the server the settings name. A refused redirect comes back as its own answer, a failure.
+final class SameOriginRedirects: NSObject, URLSessionTaskDelegate {
+    static let session = URLSession(configuration: .default, delegate: SameOriginRedirects(), delegateQueue: nil)
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let from = task.originalRequest?.url, let to = request.url, AIRules.sameOrigin(from, to) else { return completionHandler(nil) }
+        completionHandler(request)
     }
 }
 

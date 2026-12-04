@@ -195,6 +195,9 @@ struct SettingsView: View {
     func saveServer() {
         store.objectWillChange.send()
         store.smartServer = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Off until the new address answers, so nothing uses the old one's answer.
+        store.smartOn = false
+        store.smartSignIn = false
         checking = true
         Task {
             await store.refreshSmartStatus()

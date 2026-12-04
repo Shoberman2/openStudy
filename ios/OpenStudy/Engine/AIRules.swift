@@ -19,10 +19,11 @@ enum AIRules {
 
     /// On the account server, AI needs the signed-in account: signed out, nothing is sent and the offline
     /// engine does the work, unless that server runs on this Mac and says it needs no account. Another
-    /// server (the learner's own) never gets the account's token, and is skipped when it says it needs an
-    /// account. `serverNeedsAccount` is the server's last `/api/health` answer, nil when not known.
+    /// server (the learner's own) never gets the account's token, and gets nothing until its
+    /// `/api/health` has said it needs no account. `serverNeedsAccount` is the server's last `/api/health`
+    /// answer, nil when not known yet.
     static func send(accountServer: Bool, local: Bool, serverNeedsAccount: Bool?, token: String?) -> Send {
-        guard accountServer else { return serverNeedsAccount == true ? .skip : .withoutToken }
+        guard accountServer else { return serverNeedsAccount == false ? .withoutToken : .skip }
         if let token { return .withToken(token) }
         return local && serverNeedsAccount == false ? .withoutToken : .skip
     }

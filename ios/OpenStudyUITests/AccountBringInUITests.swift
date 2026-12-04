@@ -3,7 +3,9 @@ import XCTest
 /// Real-account check of spec 31 against a live server: sign in on the iPhone and bring in the library
 /// that account saved on the web. Runs only when a throwaway account is given
 /// (`TEST_RUNNER_PROBE_EMAIL`, `TEST_RUNNER_PROBE_PASSWORD`, `TEST_RUNNER_PROBE_PROJECT`) and the app is
-/// built with `OPENSTUDY_SERVER` set to that server; skipped otherwise.
+/// built with `OPENSTUDY_SERVER` set to that server; skipped otherwise. The app runs with `-demo`, whose
+/// library stays in memory and is never written, so the first bring-in is never marked done and each run
+/// starts as a first sign-in; use a fresh throwaway account per run all the same.
 final class AccountBringInUITests: XCTestCase {
     let env = ProcessInfo.processInfo.environment
 

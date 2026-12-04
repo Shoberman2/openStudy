@@ -22,7 +22,8 @@ final class AIRulesTests: XCTestCase {
 
     func testAnotherServerNeverGetsTheToken() {
         XCTAssertEqual(AIRules.send(accountServer: false, local: false, serverNeedsAccount: false, token: "t"), .withoutToken)
-        XCTAssertEqual(AIRules.send(accountServer: false, local: false, serverNeedsAccount: nil, token: "t"), .withoutToken)
+        // Not checked yet (an address just typed in Settings): nothing is sent.
+        XCTAssertEqual(AIRules.send(accountServer: false, local: false, serverNeedsAccount: nil, token: "t"), .skip)
         XCTAssertEqual(AIRules.send(accountServer: false, local: false, serverNeedsAccount: true, token: "t"), .skip)
     }
 
