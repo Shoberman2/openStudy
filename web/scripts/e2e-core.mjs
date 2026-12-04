@@ -406,6 +406,10 @@ try {
   // blocked network, and real OCR on a screenshot and a scanned PDF.
   await bulkImport();
 
+  // 8f. Pilot log (spec 23), in its own browser profile: join by link, import, shortlist, drill,
+  // download. The download holds counts and opaque ids only, and nothing is uploaded.
+  await pilotJourney();
+
   // 9. Pages that must always load.
   for (const p of ["/app/excerpt", "/app/remember", "/app/plan", "/app/practice", "/app/profile", "/app/settings", "/app/import", "/privacy", "/terms"]) {
     const r = await page.goto(`${BASE}${p}`);
@@ -595,6 +599,138 @@ async function bulkImport() {
     await b.close();
   } finally {
     await bctx.close();
+  }
+}
+
+async function pilotJourney() {
+  const pctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 }, acceptDownloads: true });
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await pctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const p = await pctx.newPage();
+  p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  p.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const sent = [];
+  p.on("request", (r) => {
+    const body = r.postData();
+    if (body) sent.push(body);
+  });
+  const pText = async () => (await p.locator("body").innerText()).replace(/\s+/g, " ");
+  try {
+    await p.goto(`${BASE}/app`);
+    await p.waitForURL(/\/app\/welcome/);
+    await p.getByRole("button", { name: /^Classes/ }).click();
+    await p.getByRole("button", { name: "Continue", exact: true }).click();
+    await p.getByRole("button", { name: /^10 minutes a day/ }).click();
+    await p.getByRole("button", { name: "Continue", exact: true }).click();
+    await p.getByRole("button", { name: /^Upload files/ }).click();
+    await p.waitForURL(/\/app\/import/);
+    check("pilot footer is hidden before joining", (await p.getByTestId("pilot-footer").count()) === 0);
+    await p.goto(`${BASE}/app/import?pilot=join`);
+    await p.getByText("Pilot recording is on").waitFor();
+    check("joining by link turns recording on and clears the link", !new URL(p.url()).search.includes("pilot"));
+    await p.evaluate(() => localStorage.setItem("os-debug", "1"));
+    await p.locator('input[type="file"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
+    await p.getByText(/Added \d+ pages? from 1 file/).first().waitFor({ timeout: 20_000 });
+    await p.getByRole("link", { name: "Sort pages" }).click();
+    const list = p.getByTestId("shortlist");
+    await list.waitFor({ timeout: 15_000 });
+    await list.getByRole("button", { name: "Start this drill" }).click();
+    await p.waitForURL(/\/app\/learn\//, { timeout: 20_000 });
+    await p.getByRole("button", { name: "Check", exact: true }).waitFor({ timeout: 20_000 });
+    let typed = 0;
+    for (let step = 0; step < 80; step++) {
+      const body = await pText();
+      if (/ done /.test(body) && /Accuracy/.test(body) && !(await p.locator('[role="status"]').count())) break;
+      const ex = await p.evaluate(() => window.__osEx);
+      const answer = ex?.answer ?? ex?.target ?? "";
+      if (await p.getByLabel("Your answer").isVisible().catch(() => false)) {
+        await p.getByLabel("Your answer").fill(answer || "x");
+        typed++;
+        await p.getByRole("button", { name: "Check", exact: true }).click();
+      } else if (await p.getByRole("button", { name: "Compare with the source" }).isVisible().catch(() => false)) {
+        await p.getByLabel("Your explanation").fill("I would use this to look at a data set in R for class.");
+        await p.getByRole("button", { name: "Compare with the source" }).click();
+        await p.getByRole("button", { name: "Got it" }).click();
+      } else if (/^.{0,40}Match the pairs/.test(body)) {
+        const tiles = await p.locator("button.tile").all();
+        const half = tiles.length / 2;
+        for (let i = 0; i < half; i++)
+          for (let j = half; j < tiles.length; j++) {
+            if (!(await tiles[i].isEnabled()) || !(await tiles[j].isEnabled())) continue;
+            await tiles[i].click();
+            await tiles[j].click();
+            await p.waitForTimeout(450);
+            if (!(await tiles[i].isEnabled())) break;
+          }
+      } else if (await p.locator("button.chip:not(.is-used)").first().isVisible().catch(() => false)) {
+        const chips = p.locator("button.chip:not(.is-used)");
+        const want = ex?.answers?.[0];
+        const match = want ? chips.filter({ hasText: want }) : chips;
+        await ((await match.count()) ? match.first() : chips.first()).click();
+        const c = p.getByRole("button", { name: "Check", exact: true });
+        if (await c.isEnabled()) await c.click();
+        else continue;
+      } else {
+        const tiles = p.locator("button.tile");
+        const pick = answer ? tiles.filter({ hasText: answer }) : tiles;
+        await ((await pick.count()) ? pick.first() : tiles.first()).click();
+        await p.getByRole("button", { name: "Check", exact: true }).click();
+      }
+      await p.locator('[role="status"]').waitFor({ timeout: 5000 }).catch(() => undefined);
+      await p.getByRole("button", { name: "Continue", exact: true }).click();
+    }
+    check("pilot drill plays to the end with a typed answer", /Accuracy/.test(await pText()) && typed > 0, `${typed} typed`);
+    await p.goto(`${BASE}/app/import`);
+    await p.getByText("Pilot recording is on").waitFor();
+    // Let the last change settle into storage before reading the download.
+    await p.waitForTimeout(500);
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Download pilot data" }).click()]);
+    const { readFile } = await import("node:fs/promises");
+    const raw = await readFile(await dl.path(), "utf8");
+    const data = JSON.parse(raw);
+    const names = data.events.map((e) => e.name);
+    const has = (n) => names.includes(n);
+    check(
+      "pilot download has the capture, shortlist and drill events",
+      ["capture_selected", "capture_finished", "shortlist_shown", "shortlist_started", "drill_started", "first_production_submitted", "drill_finished"].every(has),
+      names.join(","),
+    );
+    const shown = data.events.find((e) => e.name === "shortlist_shown");
+    const drill = data.events.find((e) => e.name === "drill_started");
+    check("the drill is linked to the shortlist that started it", !!shown && drill?.props?.shortlist === shown.props.shortlist && shown.props.count >= 1);
+    check("the shortlist is linked to its import batch", shown?.props?.batch === data.events.find((e) => e.name === "capture_selected")?.props?.batch);
+    const today = Object.keys(data.studyDays);
+    check("a finished drill with a typed answer counts as a study day", today.length === 1 && data.studyDays[today[0]] >= 1, JSON.stringify(data.studyDays));
+    const leaks = ["data frame", "dplyr", "r-basics", "head(df)", "tidyverse", "R Basics"].filter((w) => raw.toLowerCase().includes(w.toLowerCase()));
+    check("the pilot download holds no page text, answers or file names", leaks.length === 0, leaks.join(", "));
+    const uploaded = sent.filter((b) => /capture_selected|drill_started|shortlist_started|pilotRuns/.test(b));
+    check("no pilot data is sent anywhere", uploaded.length === 0, `${uploaded.length} requests`);
+    await p.getByRole("button", { name: "Stop recording" }).click();
+    await p.getByText("Pilot recording is off").waitFor();
+    await p.reload();
+    await p.getByText("Pilot recording is off").waitFor();
+    check("stopping recording sticks after a reload", true);
+    const backup = await p.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const r = indexedDB.open("openstudy");
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      try {
+        return await new Promise((resolve) => {
+          const g = db.transaction("library").objectStore("library").get("library-v1");
+          g.onsuccess = () => resolve(Object.keys(g.result?.webStudy?.pilot ?? {}).length);
+          g.onerror = () => resolve(-1);
+        });
+      } finally {
+        db.close();
+      }
+    });
+    check("pilot events are stored on the device", backup >= 7, `${backup} stored`);
+  } finally {
+    await pctx.close();
   }
 }
 

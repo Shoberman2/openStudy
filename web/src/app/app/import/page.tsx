@@ -10,7 +10,8 @@ import { parseNotes, stripHtml } from "@/engine/notes";
 import { dropDuplicates } from "@/engine/dedupe";
 import { parseWordList, wordListText } from "@/engine/words";
 import type { Library, Page as LibPage } from "@/engine/types";
-import { newId } from "@/engine/util";
+import { localDay, newId } from "@/engine/util";
+import { exportPilotRun, latestRun, openRun, prunePilot, startPilot, stopPilot } from "@/engine/pilot";
 import type { FileKind } from "@/engine/formats";
 import type { FileStatus } from "@/lib/importer";
 import { useImportQueue } from "@/lib/import-queue";
@@ -87,8 +88,60 @@ function ImportInner() {
             </Link>
           </div>
         )}
+        <PilotFooter lib={lib} update={update} join={params.get("pilot") === "join"} />
       </Page>
     </>
+  );
+}
+
+/**
+ * The pilot's own controls (spec 23). Hidden unless this device joined through the pilot link
+ * (`/app/import?pilot=join`), so it is never shown to anyone as a feature.
+ */
+function PilotFooter({ lib, update, join }: { lib: Library; update: (fn: (l: Library) => Library) => void; join: boolean }) {
+  const joined = useRef(false);
+  useEffect(() => {
+    if (!join || joined.current) return;
+    joined.current = true;
+    update((l) => startPilot(l));
+    // Drop the parameter so a reload or a shared address does not join again.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("pilot");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, [join, update]);
+  const run = latestRun(lib);
+  const hasRun = !!run;
+  // Old pilot data goes when the footer is seen, not only when something new is recorded.
+  useEffect(() => {
+    if (hasRun) update((l) => prunePilot(l));
+  }, [hasRun, update]);
+  if (!run) return null;
+  const recording = !!openRun(lib);
+  const download = () => {
+    const data = exportPilotRun(lib);
+    if (!data) return;
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `openstudy-pilot-${localDay()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <section className="mt-10 rounded-[16px] bg-shelf p-4" aria-label="Pilot" data-testid="pilot-footer">
+      <p className="font-extrabold">{recording ? "Pilot recording is on" : "Pilot recording is off"}</p>
+      <p className="mt-1 text-[15px] text-muted">It keeps counts and times on this device. Never your pages, answers or name.</p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <button className="btn btn-sm btn-secondary" onClick={download}>
+          Download pilot data
+        </button>
+        {recording && (
+          <button className="btn btn-sm btn-secondary" onClick={() => update((l) => stopPilot(l))}>
+            Stop recording
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 

@@ -25,6 +25,9 @@ import { ProgressBar, Sheet } from "@/components/ui/basics";
 import { OptionTile } from "@/components/ui/OptionTile";
 import { StudyShortlist } from "@/components/app/StudyShortlist";
 import { buildShortlist, type Shortlist } from "@/engine/salience";
+import { appendPilotEvent, opaqueId } from "@/engine/pilot";
+import { useImportQueue } from "@/lib/import-queue";
+import { SHORTLIST_HANDOFF } from "@/lib/drill-log";
 
 type Group = { key: string; title: string; author: string; pageIds: string[]; type: ProjectType; category: string };
 
@@ -65,6 +68,7 @@ const TYPES: [ProjectType, string][] = [
 export default function SortPage() {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
+  const { currentBatch } = useImportQueue();
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [creating, setCreating] = useState<Group | null>(null);
   const [movePage, setMovePage] = useState<{ pageId: string; from: string } | null>(null);
@@ -79,6 +83,7 @@ export default function SortPage() {
   const [shortlist, setShortlist] = useState<Shortlist | null>(null);
   const [startingDrill, setStartingDrill] = useState(false);
   const ranked = useRef(false);
+  const shortlistId = useRef(newId());
 
   useEffect(() => {
     if (!ready || started.current) return;
@@ -98,10 +103,31 @@ export default function SortPage() {
       const named = groups.filter((g) => g.title.trim() && g.title !== UNSORTED);
       const list = buildShortlist(named, new Map(toBuildPages(inbox).map((p) => [p.id, p])));
       setShortlist(list);
-      if (list) update((l) => logEvent(l, "shortlist_shown", { ideas: list.ideas.length, typed: list.ideas.filter((i) => i.typed).length }));
+      const sid = shortlistId.current;
+      if (!list && !groups.length) return;
+      const batch = currentBatch();
+      update((l) => {
+        const next = list ? logEvent(l, "shortlist_shown", { ideas: list.ideas.length, typed: list.ideas.filter((i) => i.typed).length }) : l;
+        // Pilot (spec 23): an inbox with no shortlist is recorded too, with a count of 0.
+        return appendPilotEvent(
+          next,
+          "shortlist_shown",
+          (run) => ({
+            shortlist: sid,
+            batch,
+            count: list?.ideas.length ?? 0,
+            typed: list?.ideas.filter((i) => i.typed).length ?? 0,
+            groups: groups.length,
+            named: named.length,
+            ideas: (list?.ideas ?? []).map((i) => opaqueId(run, i.key)),
+          }),
+          new Date(),
+          `${sid}:shown`,
+        );
+      });
     }, 0);
     return () => clearTimeout(t);
-  }, [groups, inbox, update]);
+  }, [groups, inbox, update, currentBatch]);
 
   // Newly imported pages that are not in any group yet go to Unsorted.
   useEffect(() => {
@@ -235,7 +261,8 @@ export default function SortPage() {
       const next = match
         ? logEvent(extendProject(l, projectId, g.pageIds, result, []), "pages_added", { pages: g.pageIds.length, projectId })
         : addProject(l, g, { ...materialize(projectId, result, []), projectId }, { focus: "ideas", quotesAsked: false });
-      return logEvent(next, "shortlist_started", { ideas: list.ideas.length, pages: g.pageIds.length, existing: !!match });
+      const started = logEvent(next, "shortlist_started", { ideas: list.ideas.length, pages: g.pageIds.length, existing: !!match });
+      return appendPilotEvent(started, "shortlist_started", { shortlist: shortlistId.current, pages: g.pageIds.length, existing: !!match }, new Date(), `${shortlistId.current}:started`);
     };
     // IDs are made inside the update, so the topic to open is read from the same saved library.
     const goal = list.ideas[0]?.title;
@@ -246,6 +273,12 @@ export default function SortPage() {
       lessonId = card?.lessonId ?? currentLesson(projectLessons(after, projectId))?.id;
       return after;
     });
+    if (lessonId)
+      try {
+        sessionStorage.setItem(SHORTLIST_HANDOFF, JSON.stringify({ lessonId, id: shortlistId.current }));
+      } catch {
+        /* private mode: the drill is still logged, just not linked */
+      }
     router.push(lessonId ? `/app/learn/${lessonId}` : `/app/p/${projectId}`);
   };
 

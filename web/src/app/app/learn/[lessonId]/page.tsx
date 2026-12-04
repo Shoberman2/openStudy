@@ -13,6 +13,7 @@ import { applyWrittenConcepts, needsWrittenConcepts, writerInput, writerPages } 
 import { applyGrades, finishLesson } from "@/lib/actions";
 import { writeConcepts } from "@/lib/ai";
 import { useLibrary } from "@/lib/store";
+import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -27,6 +28,7 @@ function LearnPageSession() {
   // Spec 17.2: a class study set without an exam date asks for one after a drill, not in onboarding.
   const [askExam, setAskExam] = useState(false);
   const built = useRef(false);
+  const drill = useDrillLog(update);
   const lesson = lib.lessons.find((l) => l.id === lessonId);
   const project = lesson ? lib.projects.find((p) => p.id === lesson.projectId) : undefined;
 
@@ -36,6 +38,7 @@ function LearnPageSession() {
     const start = (cards: Card[]) => {
       const ex = buildSession(lesson, cards, lib.profile, new Date(), Math.random, cards.filter((c) => c.projectId === lesson.projectId), { projectType: project.type });
       setExercises(ex);
+      drill.start(ex, lib, { kind: "lesson", cards, shortlist: takeShortlistHandoff(lesson.id) });
       update((l) => logEvent(l, "session_start", { lessonKind: lesson.kind, level: lesson.level, concepts: conceptExercises(ex, cards), projectId: lesson.projectId, lessonId: lesson.id }));
     };
     if (!needsWrittenConcepts(lib, lesson.id)) return start(lib.cards);
@@ -49,7 +52,7 @@ function LearnPageSession() {
       });
       start(cards);
     });
-  }, [ready, lesson, project, lib, update]);
+  }, [ready, lesson, project, lib, update, drill]);
 
   const sourceFor = useCallback(
     (ex: Exercise): Source | null => {
@@ -70,11 +73,12 @@ function LearnPageSession() {
         xp = r.xp;
         return r.lib;
       });
+      drill.finish();
       setDone({ xp, s });
       const firstDrill = !lib.lessons.some((l) => l.projectId === project?.id && l.sessions > 0);
       setAskExam(!!project && !project.sample && project.type !== "book" && !project.goalDate && firstDrill);
     },
-    [update, lessonId, project, lib.lessons],
+    [update, lessonId, project, lib.lessons, drill],
   );
 
   if (!ready) return <Loading />;
@@ -130,7 +134,7 @@ function LearnPageSession() {
         </Link>
       </div>
     );
-  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onFinish={onFinish} onClose={() => router.push(`/app/p/${project.id}`)} />;
+  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onFinish={onFinish} onClose={() => router.push(`/app/p/${project.id}`)} />;
 }
 
 /** Studying your own projects needs OpenStudy Plus (spec 11.5); sample projects stay open. */

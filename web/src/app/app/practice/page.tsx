@@ -10,6 +10,7 @@ import type { Grade } from "@/engine/types";
 import { relativeTime } from "@/engine/util";
 import { applyGrades, finishPractice } from "@/lib/actions";
 import { useLibrary } from "@/lib/store";
+import { useDrillLog } from "@/lib/drill-log";
 import { PlusGate } from "@/components/app/PlusGate";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -21,6 +22,7 @@ function PracticePageSession() {
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
   const [done, setDone] = useState<{ xp: number; s: SessionSummary } | null>(null);
   const built = useRef(false);
+  const drill = useDrillLog(update);
 
   useEffect(() => {
     if (!ready || built.current) return;
@@ -31,10 +33,10 @@ function PracticePageSession() {
     const b = q.get("b");
     // Class and other study sets use the drill rules (spec 17.1), books keep theirs.
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
-    setExercises(
-      a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes }),
-    );
-  }, [ready, lib.cards, lib.projects]);
+    const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes });
+    setExercises(ex);
+    drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
+  }, [ready, lib, drill]);
 
   const sourceFor = useCallback(
     (ex: Exercise): Source | null => {
@@ -55,9 +57,10 @@ function PracticePageSession() {
         xp = r.xp;
         return r.lib;
       });
+      drill.finish();
       setDone({ xp, s });
     },
-    [update, exercises],
+    [update, exercises, drill],
   );
 
   if (!ready || !exercises) return <Loading />;
@@ -91,7 +94,7 @@ function PracticePageSession() {
       </>
     );
   }
-  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onFinish={onFinish} onClose={() => router.push("/app")} />;
+  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onFinish={onFinish} onClose={() => router.push("/app")} />;
 }
 
 /** Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5). */

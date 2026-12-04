@@ -1,7 +1,7 @@
 // Record-level library changes (spec 21). The web app writes what changed on top of what is
 // stored, so a second tab (or an import finishing in the background) never overwrites another
 // writer's pages, sets, lessons or cards with a stale copy.
-import type { Card, LibEvent, Lesson, Library, Page, Project, WebImport } from "./types";
+import { WEB_MAPS, type Card, type LibEvent, type Lesson, type Library, type Page, type Project, type WebImport, type WebMapKey } from "./types";
 
 type Rec = { id: string };
 /**
@@ -20,7 +20,10 @@ export type LibraryDelta = {
   /** New events at the end, or (after a restore re-sorted them) the whole list. */
   events?: { append: LibEvent[] } | { all: LibEvent[] };
   imports?: { upsert: Record<string, WebImport>; remove: string[] };
+  /** Entries of the other keyed web maps (spec 23), the same way as `imports`. */
+  web?: Partial<Record<WebMapKey, MapDelta>>;
 };
+type MapDelta = { upsert: Record<string, unknown>; remove: string[] };
 
 const COLLECTIONS = ["projects", "pages", "lessons", "cards"] as const;
 
@@ -105,16 +108,30 @@ function applyEvents(list: LibEvent[], d: NonNullable<LibraryDelta["events"]>): 
   return extra.length ? [...d.all, ...extra].sort((a, b) => a.t.localeCompare(b.t)) : d.all;
 }
 
-function diffImports(prev?: Record<string, WebImport>, next?: Record<string, WebImport>): LibraryDelta["imports"] {
+function diffMap<V>(prev?: Record<string, V>, next?: Record<string, V>): { upsert: Record<string, V>; remove: string[] } | undefined {
   if (prev === next) return undefined;
   const a = prev ?? {};
   const b = next ?? {};
-  const upsert: Record<string, WebImport> = {};
+  const upsert: Record<string, V> = {};
   for (const [k, v] of Object.entries(b)) if (a[k] !== v) upsert[k] = v;
   const remove = Object.keys(a).filter((k) => !(k in b));
   if (!Object.keys(upsert).length && !remove.length) return undefined;
   return { upsert, remove };
 }
+
+function applyMap<V>(map: Record<string, V> | undefined, d: { upsert?: Record<string, V>; remove?: string[] }): Record<string, V> {
+  const out = { ...(map ?? {}), ...(d.upsert ?? {}) };
+  for (const k of d.remove ?? []) delete out[k];
+  return out;
+}
+
+function restrictMap<V>(d: { upsert?: Record<string, V>; remove?: string[] }, keep: (k: string) => boolean): { upsert: Record<string, V>; remove: string[] } | undefined {
+  const upsert = Object.fromEntries(Object.entries(d.upsert ?? {}).filter(([k]) => keep(k)));
+  const remove = (d.remove ?? []).filter(keep);
+  return Object.keys(upsert).length || remove.length ? { upsert, remove } : undefined;
+}
+
+const webKey = (field: string, key: string) => `${field}\u0000${key}`;
 
 /** What changed from `prev` to `next`, by record. Unchanged records keep their object identity. */
 export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
@@ -128,8 +145,12 @@ export function diffLibrary(prev: Library, next: Library): LibraryDelta | null {
   }
   const ev = diffEvents(prev.events, next.events);
   if (ev) d.events = ev;
-  const im = diffImports(prev.webStudy?.imports, next.webStudy?.imports);
+  const im = diffMap<WebImport>(prev.webStudy?.imports, next.webStudy?.imports);
   if (im) d.imports = im;
+  for (const k of WEB_MAPS) {
+    const m = diffMap<unknown>(prev.webStudy?.[k], next.webStudy?.[k]);
+    if (m) (d.web ??= {})[k] = m;
+  }
   return Object.keys(d).length ? d : null;
 }
 
@@ -143,19 +164,19 @@ export function applyDelta(lib: Library, d: LibraryDelta): Library {
     if (c) (out as unknown as Record<CollKey, Rec[]>)[k] = applyColl(lib[k] as Rec[], c);
   }
   if (d.events) out.events = applyEvents(lib.events, d.events);
-  if (d.imports) {
-    const imports = { ...(lib.webStudy?.imports ?? {}), ...(d.imports.upsert ?? {}) };
-    for (const k of d.imports.remove ?? []) delete imports[k];
-    out.webStudy = { schema: 1, ...(lib.webStudy ?? {}), imports };
+  if (d.imports) out.webStudy = { schema: 1, ...(out.webStudy ?? {}), imports: applyMap(lib.webStudy?.imports, d.imports) };
+  for (const k of WEB_MAPS) {
+    const m = d.web?.[k];
+    if (m) out.webStudy = { schema: 1, ...(out.webStudy ?? {}), [k]: applyMap(lib.webStudy?.[k] as Record<string, unknown> | undefined, m) };
   }
   return out;
 }
 
 /** The records a set of changes touches. */
-export type Touched = { profile: boolean; stats: boolean; ids: Record<CollKey, Set<string>>; imports: Set<string> };
+export type Touched = { profile: boolean; stats: boolean; ids: Record<CollKey, Set<string>>; imports: Set<string>; web: Set<string> };
 
 export function touchedBy(ds: LibraryDelta[]): Touched {
-  const t: Touched = { profile: false, stats: false, ids: { projects: new Set(), pages: new Set(), lessons: new Set(), cards: new Set() }, imports: new Set() };
+  const t: Touched = { profile: false, stats: false, ids: { projects: new Set(), pages: new Set(), lessons: new Set(), cards: new Set() }, imports: new Set(), web: new Set() };
   for (const d of ds) {
     if (d.profile) t.profile = true;
     if (d.stats) t.stats = true;
@@ -168,6 +189,11 @@ export function touchedBy(ds: LibraryDelta[]): Touched {
     if (d.imports) {
       for (const h of Object.keys(d.imports.upsert ?? {})) t.imports.add(h);
       for (const h of d.imports.remove ?? []) t.imports.add(h);
+    }
+    for (const k of WEB_MAPS) {
+      const m = d.web?.[k];
+      if (!m) continue;
+      for (const key of [...Object.keys(m.upsert ?? {}), ...(m.remove ?? [])]) t.web.add(webKey(k, key));
     }
   }
   return t;
@@ -186,9 +212,13 @@ export function restrictDelta(d: LibraryDelta, t: Touched): LibraryDelta | null 
     if (r.add.length || r.change.length || r.remove.length) (out as Record<CollKey, CollDelta<Rec>>)[k] = r;
   }
   if (d.imports) {
-    const upsert = Object.fromEntries(Object.entries(d.imports.upsert ?? {}).filter(([h]) => t.imports.has(h)));
-    const remove = (d.imports.remove ?? []).filter((h) => t.imports.has(h));
-    if (Object.keys(upsert).length || remove.length) out.imports = { upsert, remove };
+    const im = restrictMap(d.imports, (h) => t.imports.has(h));
+    if (im) out.imports = im;
+  }
+  for (const k of WEB_MAPS) {
+    const m = d.web?.[k];
+    const r = m && restrictMap(m, (key) => t.web.has(webKey(k, key)));
+    if (r) (out.web ??= {})[k] = r;
   }
   return Object.keys(out).length ? out : null;
 }
