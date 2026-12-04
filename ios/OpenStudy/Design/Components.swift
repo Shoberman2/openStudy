@@ -124,22 +124,6 @@ struct ProgressBar: View {
 
 // MARK: - Rings
 
-struct GoalRing: View {
-    var progress: Double
-    var size: CGFloat = 30
-    var lineWidth: CGFloat = 5
-    var body: some View {
-        ZStack {
-            Circle().stroke(Palette.line, lineWidth: lineWidth)
-            Circle().trim(from: 0, to: min(1, progress))
-                .stroke(Palette.yellow, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: size, height: size)
-        .animation(.easeOut(duration: 0.6), value: progress)
-    }
-}
-
 /// Five-segment level ring around a path node.
 struct LevelRing: View {
     var level: Int

@@ -404,6 +404,8 @@ public struct Library: Codable, Equatable {
         }
         stats.freezes = max(stats.freezes, other.stats.freezes)
         for (k, v) in other.stats.dayXP { stats.dayXP[k] = max(stats.dayXP[k] ?? 0, v) }
+        // The longest streak the merged days make is kept, so it never goes down (spec 27).
+        StreakEngine.keepLongest(&self)
         let seen = Set(events.map { $0.t + $0.name })
         events.append(contentsOf: other.events.filter { !seen.contains($0.t + $0.name) })
         events.sort { $0.t < $1.t }

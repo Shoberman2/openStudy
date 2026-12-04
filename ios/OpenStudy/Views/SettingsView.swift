@@ -109,7 +109,8 @@ struct SettingsView: View {
                             .buttonStyle(.chunky(.custom(fill: Palette.paper, lip: Palette.redSoft, text: Palette.redText)))
                             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.redSoft, lineWidth: 2).padding(.bottom, 4))
                     }
-                    Text("\(lib.stats.xp) XP total, longest streak \(lib.stats.longestStreak) \(lib.stats.longestStreak == 1 ? "day" : "days"), \(lib.stats.freezes) streak \(lib.stats.freezes == 1 ? "freeze" : "freezes")")
+                    let longest = StreakEngine.of(lib).longest
+                    Text("\(lib.stats.xp) XP total, longest streak \(longest) \(longest == 1 ? "day" : "days")")
                         .font(Typo.small).foregroundStyle(Palette.muted)
                 }
                 .padding(20)
