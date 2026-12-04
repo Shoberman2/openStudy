@@ -22,16 +22,20 @@ export type SessionSummary = {
   maxCombo: number;
 };
 
+/** One checked answer, for the device-only study log (spec 23). `first`: the first try at this exercise in the session. */
+export type AttemptInfo = { ex: Exercise; verdict: CheckResult["verdict"]; first: boolean };
+
 type Props = {
   exercises: Exercise[];
   mode?: "full" | "embedded";
   sourceFor?: (ex: Exercise) => Source | null;
   onGraded?: (grades: Record<string, Grade>) => void;
+  onAttempt?: (a: AttemptInfo) => void;
   onFinish: (s: SessionSummary) => void;
   onClose?: () => void;
 };
 
-export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, onFinish, onClose }: Props) {
+export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, onAttempt, onFinish, onClose }: Props) {
   const [state, setState] = useState<SessionState>(() => startSession(exercises));
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
@@ -49,10 +53,12 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
       const ans = a ?? answer;
       if (!ex || !ans || result) return;
       const r = checkAnswer(ex, ans);
+      const first = !state.attempts[ex.id];
       const { state: next, newlyGraded } = answerCurrent(state, r.verdict, r.grade);
       setResult(r);
       setPending(next);
       if (Object.keys(newlyGraded).length) onGraded?.(newlyGraded);
+      onAttempt?.({ ex, verdict: r.verdict, first });
       if (typeof navigator !== "undefined" && "vibrate" in navigator && full) {
         try {
           navigator.vibrate(r.verdict === "wrong" ? [30, 40, 30] : 12);
@@ -61,7 +67,7 @@ export function SessionPlayer({ exercises, mode = "full", sourceFor, onGraded, o
         }
       }
     },
-    [answer, ex, result, state, onGraded, full],
+    [answer, ex, result, state, onGraded, onAttempt, full],
   );
 
   const next = useCallback(() => {

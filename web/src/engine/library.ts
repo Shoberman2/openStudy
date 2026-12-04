@@ -8,11 +8,15 @@ import {
   PROJECT_COLORS,
   type Bringing,
   type Card,
+  type IdeaChoice,
+  type LaterHold,
   type LibEvent,
   type Lesson,
   type Library,
   type Page,
   type Project,
+  type PilotEvent,
+  type PilotRun,
   type ProjectColor,
   type WebImport,
 } from "./types";
@@ -81,7 +85,51 @@ function normalizeWebStudy(raw: unknown): { webStudy?: Library["webStudy"] } {
       if (r && Array.isArray(r.pageIds) && r.pageIds.every((x) => typeof x === "string") && typeof r.at === "string")
         imports[k] = { pageIds: r.pageIds as string[], at: r.at, ...(r.partial === true ? { partial: true as const } : {}) };
     }
-  return { webStudy: { schema: 1, imports, ...(typeof resetId === "string" ? { resetId } : {}) } };
+  const r = raw as Record<string, unknown>;
+  const choices = keep<IdeaChoice>(r.choices, (v) => (v.d === "star" || v.d === "skip") && typeof v.at === "string" ? { d: v.d, at: v.at } : null);
+  const later = keep<LaterHold>(r.later, (v) => (typeof v.at === "string" ? { at: v.at } : null));
+  const activity = keep<number>(r.activity, () => null, (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+  const pilotRuns = keep<PilotRun>(r.pilotRuns, (v) =>
+    typeof v.startedAt === "string"
+      ? { startedAt: v.startedAt, ...(typeof v.endedAt === "string" ? { endedAt: v.endedAt } : {}), ...(v.truncated === true ? { truncated: true as const } : {}) }
+      : null,
+  );
+  const pilot = keep<PilotEvent>(r.pilot, (v) =>
+    typeof v.run === "string" && typeof v.seq === "number" && typeof v.t === "string" && typeof v.day === "string" && typeof v.name === "string"
+      ? { run: v.run, seq: v.seq, t: v.t, day: v.day, name: v.name, ...(v.props && typeof v.props === "object" ? { props: v.props as PilotEvent["props"] } : {}) }
+      : null,
+  );
+  return {
+    webStudy: {
+      schema: 1,
+      imports,
+      ...(typeof resetId === "string" ? { resetId } : {}),
+      ...(choices ? { choices } : {}),
+      ...(later ? { later } : {}),
+      ...(activity ? { activity } : {}),
+      ...(pilotRuns ? { pilotRuns } : {}),
+      ...(pilot ? { pilot } : {}),
+    },
+  };
+}
+
+/** The valid entries of a stored keyed map (spec 23), or undefined when there are none. */
+function keep<T>(
+  src: unknown,
+  read: (v: Record<string, unknown>) => T | null,
+  isPlain?: (v: unknown) => v is T,
+): Record<string, T> | undefined {
+  if (!src || typeof src !== "object" || Array.isArray(src)) return undefined;
+  const out: Record<string, T> = {};
+  for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+    if (isPlain) {
+      if (isPlain(v)) out[k] = v;
+      continue;
+    }
+    const r = v && typeof v === "object" ? read(v as Record<string, unknown>) : null;
+    if (r !== null) out[k] = r;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function nextColor(lib: Library): ProjectColor {

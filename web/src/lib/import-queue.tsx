@@ -6,6 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { typesSummary } from "@/engine/events";
 import { alreadyImported } from "@/engine/imports";
 import { logEvent } from "@/engine/library";
+import { appendPilotEvent } from "@/engine/pilot";
+import { newId } from "@/engine/util";
 import type { Library } from "@/engine/types";
 import type { FileStatus, Importer } from "./importer";
 import { useLibrary } from "./store";
@@ -82,6 +84,20 @@ function writeMark(m: Mark | null) {
 
 const QueueContext = createContext<Ctx | null>(null);
 
+/** File counts by kind for the pilot (names themselves are never kept). */
+export function kindCounts(names: string[]): Record<string, number> {
+  const out = { pdf: 0, images: 0, slides: 0, docs: 0, other: 0 };
+  for (const n of names) {
+    const ext = n.toLowerCase().split(".").pop() ?? "";
+    if (ext === "pdf") out.pdf++;
+    else if (["png", "jpg", "jpeg", "heic", "heif", "webp", "gif"].includes(ext)) out.images++;
+    else if (["pptx", "key", "ppt"].includes(ext)) out.slides++;
+    else if (["docx", "doc", "txt", "md", "rtf", "html", "json", "csv"].includes(ext)) out.docs++;
+    else out.other++;
+  }
+  return out;
+}
+
 export function ImportQueueProvider({ children }: { children: ReactNode }) {
   const { lib, update, commitImport, onReset } = useLibrary();
   const [items, setItems] = useState<Record<string, FileStatus>>({});
@@ -97,6 +113,8 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
   const libRef = useRef<Library>(lib);
   const names = useRef<string[]>([]);
   const logged = useRef(true);
+  // The pilot's id for this batch and when it was chosen (spec 23).
+  const batch = useRef<{ id: string; at: number } | null>(null);
 
   useEffect(() => {
     libRef.current = lib;
@@ -177,7 +195,13 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
     if (logged.current) return;
     logged.current = true;
     const n = names.current;
-    update((l) => logEvent(l, "import", { kind: "files", count: counts.pages, skipped: counts.attention, files: counts.total, duplicates: counts.duplicates, types: typesSummary(n) }));
+    const b = batch.current;
+    update((l) => {
+      const next = logEvent(l, "import", { kind: "files", count: counts.pages, skipped: counts.attention, files: counts.total, duplicates: counts.duplicates, types: typesSummary(n) });
+      if (!b) return next;
+      const props = { batch: b.id, files: counts.total, added: counts.pages, duplicates: counts.duplicates, attention: counts.attention, failed: counts.failed, ms: Date.now() - b.at };
+      return appendPilotEvent(next, "capture_finished", props, new Date(), `${b.id}:finished:${counts.total}:${counts.pages}:${counts.attention}`);
+    });
   }, [counts, reading, update]);
 
   const add = useCallback(
@@ -193,13 +217,17 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
         names.current = [];
         setItems({});
         setOrder([]);
+        batch.current = { id: newId(), at: Date.now() };
       }
       logged.current = false;
       names.current.push(...files.map((f) => f.name));
+      // Logged before any file is read: the selection itself, by kind of file.
+      const b = batch.current;
+      if (b) update((l) => appendPilotEvent(l, "capture_selected", { batch: b.id, files: files.length, ...kindCounts(files.map((f) => f.name)) }));
       const added = imp.add(files);
       setOrder((o) => [...o, ...added.map((a) => a.id)]);
     },
-    [getImporter],
+    [getImporter, update],
   );
 
   const pause = useCallback(() => {

@@ -137,13 +137,47 @@ export type LibEvent = {
 /** A file already imported on this device (spec 21): its pages, so a repeat is skipped while they exist. */
 export type WebImport = { pageIds: string[]; at: string; /** Still saving in chunks (a long PDF); not a finished import yet. */ partial?: true };
 
+/** A learner's call on a suggested idea (spec 23): starred ideas rank first, skipped ones stop being suggested. */
+export type IdeaChoice = { d: "star" | "skip"; at: string };
+
+/** An inbox page put aside with Save for later (spec 23). It stays an ordinary inbox page everywhere else. */
+export type LaterHold = { at: string };
+
+/** One pilot recording on this device (spec 23). At most one is open (no `endedAt`). */
+export type PilotRun = { startedAt: string; endedAt?: string; truncated?: true };
+
+/** A pilot observation: counts, flags and opaque ids only, never page text, answers, file names or people. */
+export type PilotEvent = {
+  run: string;
+  seq: number;
+  t: string;
+  /** Local date when it happened (YYYY-MM-DD). */
+  day: string;
+  name: string;
+  props?: Record<string, string | number | boolean | string[]>;
+};
+
 /** Device-only web state (spec 21). Never exported, never sent to iOS. */
 export type WebStudy = {
   schema: 1;
   imports?: Record<string, WebImport>;
   /** Set by each Reset; work begun before a Reset (in any tab) checks it and stops. */
   resetId?: string;
+  /** Star or Skip per suggested idea, by idea key. */
+  choices?: Record<string, IdeaChoice>;
+  /** Inbox pages saved for later, by page id. */
+  later?: Record<string, LaterHold>;
+  /** Qualifying answers per local date (YYYY-MM-DD), kept for the last 60 days. */
+  activity?: Record<string, number>;
+  /** Pilot recordings, by run id. */
+  pilotRuns?: Record<string, PilotRun>;
+  /** Pilot events, by event id. */
+  pilot?: Record<string, PilotEvent>;
 };
+
+/** WebStudy fields that are maps of independent entries, so two tabs can each add entries without losing the other's. */
+export const WEB_MAPS = ["choices", "later", "activity", "pilotRuns", "pilot"] as const;
+export type WebMapKey = (typeof WEB_MAPS)[number];
 
 export type Library = {
   version: 1;
