@@ -27,7 +27,7 @@ struct SmartOrganizeClient {
     }
 
     /// This is the server that owns accounts (spec 30): its AI routes need the signed-in account.
-    var isAccountServer: Bool { ServerConfig.base.map { AIRules.sameOrigin($0, base) } ?? false }
+    var isAccountServer: Bool { ServerConfig.base.map { AIRules.sameServer($0, base) } ?? false }
 
     /// One AI request (spec 30): with the account's token on the account server, not sent at all when it
     /// needs an account and none is signed in, or while the app waits after the server said no.

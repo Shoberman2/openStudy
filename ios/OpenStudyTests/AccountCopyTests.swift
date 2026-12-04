@@ -37,6 +37,14 @@ final class AccountCopyTests: XCTestCase {
         XCTAssertEqual(mine.events.count, eventsBefore)
     }
 
+    func testPictureCardsStayOnTheWeb() {
+        var mine = Library()
+        var other = library("b", xp: 0, day: "2026-12-01")
+        other.cards.append(Card(id: "pic", lessonId: "l-b", projectId: "p-b", pageId: "pg-b", kind: "picture", statement: "A cell diagram"))
+        XCTAssertEqual(mine.bringIn(other).cards, 1)
+        XCTAssertNil(mine.cards.first { $0.id == "pic" })
+    }
+
     func testBringingInTwiceAddsNothing() {
         var mine = library("a", xp: 10, day: "2026-12-01")
         let other = library("b", xp: 10, day: "2026-12-01")

@@ -9,6 +9,12 @@ final class AIRulesTests: XCTestCase {
         XCTAssertFalse(AIRules.sameOrigin(URL(string: "https://openstudy-psi.vercel.app")!, URL(string: "https://openstudy-psi.vercel.app.evil.com")!))
     }
 
+    func testAnotherAppUnderAPathIsAnotherServer() {
+        XCTAssertTrue(AIRules.sameServer(URL(string: "https://openstudy-psi.vercel.app")!, URL(string: "https://openstudy-psi.vercel.app/")!))
+        XCTAssertFalse(AIRules.sameServer(URL(string: "https://study.example.com")!, URL(string: "https://study.example.com/personal")!))
+        XCTAssertTrue(AIRules.sameServer(URL(string: "https://study.example.com/app/")!, URL(string: "https://study.example.com/app")!))
+    }
+
     func testTheAccountServerNeedsTheAccount() {
         XCTAssertEqual(AIRules.send(accountServer: true, local: false, serverNeedsAccount: true, token: "t"), .withToken("t"))
         XCTAssertEqual(AIRules.send(accountServer: true, local: false, serverNeedsAccount: true, token: nil), .skip)

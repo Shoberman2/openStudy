@@ -12,6 +12,17 @@ enum AIRules {
         return key(a) == key(b)
     }
 
+    /// The same server: the same origin and the same path, so another app under a path on the same host is
+    /// a different server.
+    static func sameServer(_ a: URL, _ b: URL) -> Bool {
+        func path(_ u: URL) -> String {
+            var p = u.path
+            while p.hasSuffix("/") { p.removeLast() }
+            return p
+        }
+        return sameOrigin(a, b) && path(a) == path(b)
+    }
+
     /// A server on this Mac (the simulator's localhost): the only place AI may run without an account.
     static func isLocal(_ u: URL) -> Bool { ["localhost", "127.0.0.1", "::1", "[::1]"].contains(u.host?.lowercased() ?? "") }
 
@@ -71,7 +82,7 @@ final class AIGate: @unchecked Sendable {
         }
     }
     func needsAccount(_ server: URL) -> Bool? { lock.withLock { needs[server.absoluteString] } }
-    func setNeedsAccount(_ server: URL, _ value: Bool) { lock.withLock { needs[server.absoluteString] = value } }
+    func setNeedsAccount(_ server: URL, _ value: Bool?) { lock.withLock { needs[server.absoluteString] = value } }
     func usable(_ token: String?) -> String? { lock.withLock { token.flatMap { rejected.contains($0) ? nil : $0 } } }
     func reject(_ token: String) { _ = lock.withLock { rejected.insert(token) } }
 }

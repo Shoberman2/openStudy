@@ -571,8 +571,10 @@ final class Store: ObservableObject {
                                            "projects": .number(Double(added.projects)), "lessons": .number(Double(added.lessons)),
                                            "count": .number(Double(added.cards))])
             library = lib
-            // Marked done only once written, so a write the disk refused is tried again at the next launch.
-            if saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
+            // Marked done only once written (a write the disk refused is tried again at the next launch), and
+            // only when the copy held something: one saved empty on the web is read again until it has pages.
+            let held = !copy.projects.isEmpty || !copy.pages.isEmpty
+            if held, saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
             return added.line
         case .none:
             return BroughtIn().line
@@ -596,7 +598,8 @@ final class Store: ObservableObject {
         let check = await client?.status()
         // Only the newest check counts, for what the server needs as for what Settings says.
         guard mine == smartChecks else { return }
-        if let client, let needs = check?.needsAccount { AIGate.shared.setNeedsAccount(client.base, needs) }
+        // A check that failed forgets the last answer, so nothing goes to the server until it answers again.
+        if let client { AIGate.shared.setNeedsAccount(client.base, check?.needsAccount) }
         let status = check?.status ?? .off
         smartOn = status == .on
         smartSignIn = status == .signIn
