@@ -9,6 +9,8 @@ import UIKit
 ///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
 ///   -autoanswer correct|wrong   answer the first exercise and show the feedback panel
 ///   -milestone            the demo studied the 6 days before today but not today, so finishing a drill makes 7 (spec 33)
+///   -codeDemo             adds an R class set built from code notes (spec 37), in memory like -demo; -screen lesson
+///                         opens the lesson with the longest code answer, and -exercise asks about that card
 ///   -seedScreenshots      render Apple Books style pages and run them through Vision OCR + the import pipeline
 ///   DEBUG_SIGN_IN_EMAIL, DEBUG_SIGN_IN_PASSWORD (environment): sign in at launch (UI tests; typing in the
 ///                         form brings up iOS's Save Password sheet, which a test cannot dismiss)
@@ -25,13 +27,15 @@ enum DebugLaunch {
     static var exerciseKind: ExerciseKind? { value("-exercise").flatMap(ExerciseKind.init(rawValue:)) }
     static var proofDemo: Bool { args.contains("-proofDemo") }
     static var autoContinue: Bool { args.contains("-autocontinue") }
+    static var codeDemo: Bool { args.contains("-codeDemo") }
 
     @MainActor static func makeStore() -> Store {
-        let wantsFresh = demo || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
+        // -codeDemo adds a project, so it never runs against the saved library.
+        let wantsFresh = demo || codeDemo || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
         let store = Store(persist: !wantsFresh)
         if demo { store.library = demoLibrary(store.sample) }
         if screen == "welcome" || screen == "onboarding" { store.library = Library() }
-        if (args.contains("-seedScreenshots") || args.contains("-seedFiles")) && !demo {
+        if (args.contains("-seedScreenshots") || args.contains("-seedFiles") || codeDemo) && !demo {
             var lib = demoLibrary(store.sample)
             lib.profile.onboarded = true
             store.library = lib
@@ -86,8 +90,9 @@ enum DebugLaunch {
             return
         }
         if proofDemo { seedProof(store: store, onlyOne: screen == "remembered") }
+        let codeCard = codeDemo ? seedCode(store: store) : nil
         guard let screen else { return }
-        let lessonId = value("-lessonId") ?? (exerciseKind?.isQuote == true ? "lcq" : "lc1")
+        let lessonId = value("-lessonId") ?? codeCard?.lessonId ?? (exerciseKind?.isQuote == true ? "lcq" : "lc1")
         switch screen {
         case "path": store.path = [.project("smpcarnegi")]
         case "pages": store.path = [.project("smpcarnegi")]; UserDefaults.standard.set(1, forKey: "debug.projectTab")
@@ -109,7 +114,7 @@ enum DebugLaunch {
                 let cards = store.library.cards(of: lesson.id)
                 if k == .match, cards.count >= 4 {
                     ex.insert(SessionBuilder.makeMatch(Array(cards.prefix(4)), rng: &rng), at: 0)
-                } else if let c = cards.first(where: { $0.id == value("-cardId") }) ?? cards.first {
+                } else if let c = cards.first(where: { $0.id == value("-cardId") ?? codeCard?.id }) ?? cards.first {
                     ex.insert(SessionBuilder.make(k, card: c, extraWords: store.library.cards.flatMap { SessionBuilder.longWords($0.statement) }, defs: store.library.cards(ofProject: lesson.projectId).filter(\.isDefinition), rng: &rng), at: 0)
                 }
                 store.session = SessionLaunch(lessonId: lesson.id, projectId: lesson.projectId, exercises: Array(ex.prefix(10)), title: lesson.title)
@@ -120,6 +125,38 @@ enum DebugLaunch {
         case "evidence": store.path = [.project("smpbio101")]; UserDefaults.standard.set(true, forKey: "debug.evidence")
         default: break
         }
+    }
+
+    /// R class notes built by the class builder (spec 37), so code answers can be looked at in every exercise.
+    /// Returns the card with the longest code answer.
+    @MainActor static func seedCode(store: Store) -> Card? {
+        let pages = [
+            Page(kind: "pdf", text: """
+            Data frames in R
+            head(df) returns the first six rows of a data frame.
+            tail(df) returns the last six rows of a data frame.
+            The pipe operator %>% passes the result on the left into the function on the right.
+            install.packages("dplyr") downloads and installs a package from CRAN.
+            NA is the missing value marker in R and spreads through most calculations.
+            The assignment operator in R is <-
+            mean(x, na.rm = TRUE) computes the average while ignoring missing values.
+            group_by() splits a data frame into groups so later steps work on each group.
+            summarise() collapses each group into a single row of summary values.
+            """, sourceName: "Lecture 3 - Data frames.pdf", sourceIndex: 1),
+            Page(kind: "pdf", text: """
+            Plotting with ggplot2
+            ggplot(df, aes(x = a)) + geom_point() draws a scatter plot of the data.
+            The aes function maps columns of the data to visual properties such as position and color.
+            Facets split one plot into many small plots, one for each level of a variable.
+            TRUE is the logical value for yes in R and is written in capital letters.
+            Histograms show how often values fall into each bin of a numeric variable.
+            Boxplots summarize a distribution with its median, quartiles and outliers.
+            """, sourceName: "Lecture 4 - Plotting.pdf", sourceIndex: 1),
+        ]
+        store.library.pages.append(contentsOf: pages)
+        let build = LessonFactory.build(pages: pages, title: "STAT 220 R Programming", author: nil, type: "class")
+        let p = store.library.createProject(title: "STAT 220 R Programming", author: nil, pageIds: pages.map(\.id), build: build, focus: "ideas", quotes: nil, type: "class")
+        return store.library.cards(ofProject: p.id).filter { CodeNotes.isCode($0.term) }.max { ($0.term ?? "").count < ($1.term ?? "").count }
     }
 
     /// Proof of recall to look at (spec 36): BIO 101 as your own set, first studied 12 days ago. In The Cell,

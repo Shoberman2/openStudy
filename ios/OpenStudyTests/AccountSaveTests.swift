@@ -101,6 +101,19 @@ final class AccountSaveTests: XCTestCase {
         XCTAssertEqual(record(copy, "pages", "pg1")?["sourceBook"] as? String, "Kept", "an unread field only the second has is kept")
     }
 
+    /// The iPhone reads a page's file title (spec 37). A page brought in before it did has none here, so the
+    /// copy's stays; a page that has one keeps its own.
+    func testAPagesFileTitleIsKept() throws {
+        var lib = phoneLibrary()
+        let copy = try AccountSave.copy(lib, over: webCopy())
+        XCTAssertEqual(record(copy, "pages", "pg1")?["sourceTitle"] as? String, "Campbell Biology")
+        lib.pages[0].sourceTitle = "Biology Notes"
+        let mine = try AccountSave.copy(lib, over: webCopy())
+        XCTAssertEqual(record(mine, "pages", "pg1")?["sourceTitle"] as? String, "Biology Notes")
+        let decoded = try Library.decode(JSONSerialization.data(withJSONObject: mine))
+        XCTAssertEqual(decoded.pages.first { $0.id == "pg1" }?.sourceTitle, "Biology Notes")
+    }
+
     func testACardsScheduleKeepsWhatTheIPhoneDoesNotReadInIt() throws {
         var web = webCopy()
         web["cards"] = [["id": "c1", "lessonId": "l1", "projectId": "p1", "kind": "fact", "statement": "old",

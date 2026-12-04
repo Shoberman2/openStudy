@@ -159,17 +159,19 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
     public var words: [WordEntry]?    // v4: the page is a word list (spec 10.2)
     public var imageHash: String?     // v4: dHash of the image, 16 hex chars (spec 10.3)
     public var pageNumber: Int?       // v4: printed page number of a screenshot (spec 10.5)
+    /// The file's own title (spec 3.4), as the web keeps it. The iPhone's own imports keep it in `header`.
+    public var sourceTitle: String?
 
-    public init(id: String = IDGen.make(), projectId: String? = nil, kind: String, text: String, header: String? = nil, suggestedTitle: String? = nil, suggestedAuthor: String? = nil, image: String? = nil, assetId: String? = nil, createdAt: String = ISO.now(), sourceName: String? = nil, sourceIndex: Int? = nil, heading: String? = nil, verbatim: Bool? = nil, folder: String? = nil, noteId: String? = nil, words: [WordEntry]? = nil, imageHash: String? = nil, pageNumber: Int? = nil) {
+    public init(id: String = IDGen.make(), projectId: String? = nil, kind: String, text: String, header: String? = nil, suggestedTitle: String? = nil, suggestedAuthor: String? = nil, image: String? = nil, assetId: String? = nil, createdAt: String = ISO.now(), sourceName: String? = nil, sourceIndex: Int? = nil, heading: String? = nil, verbatim: Bool? = nil, folder: String? = nil, noteId: String? = nil, words: [WordEntry]? = nil, imageHash: String? = nil, pageNumber: Int? = nil, sourceTitle: String? = nil) {
         self.id = id; self.projectId = projectId; self.kind = kind; self.text = text; self.header = header
         self.suggestedTitle = suggestedTitle; self.suggestedAuthor = suggestedAuthor; self.image = image
         self.assetId = assetId; self.createdAt = createdAt
         self.sourceName = sourceName; self.sourceIndex = sourceIndex; self.heading = heading; self.verbatim = verbatim
         self.folder = folder; self.noteId = noteId
-        self.words = words; self.imageHash = imageHash; self.pageNumber = pageNumber
+        self.words = words; self.imageHash = imageHash; self.pageNumber = pageNumber; self.sourceTitle = sourceTitle
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, kind, text, header, suggestedTitle, suggestedAuthor, image, assetId, createdAt, sourceName, sourceIndex, heading, verbatim, folder, noteId, words, imageHash, pageNumber }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, kind, text, header, suggestedTitle, suggestedAuthor, image, assetId, createdAt, sourceName, sourceIndex, heading, verbatim, folder, noteId, words, imageHash, pageNumber, sourceTitle }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -192,6 +194,7 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
         words = try c.decodeIfPresent([WordEntry].self, forKey: .words)
         imageHash = try c.decodeIfPresent(String.self, forKey: .imageHash)
         pageNumber = try c.decodeIfPresent(Int.self, forKey: .pageNumber)
+        sourceTitle = try c.decodeIfPresent(String.self, forKey: .sourceTitle)
     }
 
     // projectId is `string | null` in the spec, so it is always written (null when unsorted).
@@ -216,6 +219,7 @@ public struct Page: Codable, Identifiable, Equatable, Hashable {
         try c.encodeIfPresent(words, forKey: .words)
         try c.encodeIfPresent(imageHash, forKey: .imageHash)
         try c.encodeIfPresent(pageNumber, forKey: .pageNumber)
+        try c.encodeIfPresent(sourceTitle, forKey: .sourceTitle)
     }
 }
 

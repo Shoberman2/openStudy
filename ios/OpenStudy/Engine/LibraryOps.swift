@@ -210,8 +210,9 @@ public enum LessonFactory {
     }
 
     static func buildMaterial(pages: [Page], title: String?, author: String?, type: String) -> BuildResult {
-        let fileBased = pages.contains { ["pdf", "slides", "doc", "photo"].contains($0.kind) || $0.sourceName != nil }
-        if type == "class" || (type == "other" && fileBased) {
+        // As on the web (buildProject): files, photos and slides build as class material unless the set is a book.
+        let hasFiles = pages.contains { $0.kind != "screenshot" && $0.kind != "note" }
+        if type == "class" || (type != "book" && hasFiles) {
             return ClassBuilder.build(pages: pages, title: title, author: author)
         }
         return LessonBuilder.build(pages: pages, title: title, author: author)

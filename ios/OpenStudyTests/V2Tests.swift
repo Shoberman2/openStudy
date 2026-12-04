@@ -97,7 +97,7 @@ final class V2Tests: XCTestCase {
         XCTAssertEqual(DefinitionDetector.detect("Velocity = displacement divided by the time taken")?.term, "Velocity")
         let d = DefinitionDetector.detect("Diffusion is the movement of molecules from high to low concentration.")
         XCTAssertEqual(d?.term, "Diffusion")
-        XCTAssertEqual(d?.definition, "The movement of molecules from high to low concentration")
+        XCTAssertEqual(d?.definition, "the movement of molecules from high to low concentration", "the source casing; cards capitalize it")
         XCTAssertEqual(DefinitionDetector.detect("Adenosine triphosphate (ATP) is the main energy currency of the cell")?.term, "Adenosine triphosphate")
         XCTAssertEqual(DefinitionDetector.detect("The cell membrane refers to the thin layer around every cell")?.term, "Cell membrane")
         XCTAssertNil(DefinitionDetector.detect("It is not that we have a short time to live"), "pronoun subject")
@@ -143,7 +143,7 @@ final class V2Tests: XCTestCase {
         XCTAssertEqual(r.lessons.first?.title, "The Cell")
         XCTAssertTrue(r.lessons.contains { $0.title == "Membranes" })
         let defs = r.lessons.flatMap(\.cards).filter { $0.term != nil }
-        XCTAssertTrue(defs.contains { $0.term == "Mitochondria" && $0.question == "What is Mitochondria?" })
+        XCTAssertTrue(defs.contains { $0.term == "Mitochondria" && $0.question == "What is mitochondria?" && $0.definition?.hasPrefix("The ") == true })
         XCTAssertTrue(defs.contains { $0.term == "Osmosis" })
         for d in defs { XCTAssertEqual(d.distractors.count, 3); XCTAssertFalse(d.distractors.contains(d.term!)) }
         XCTAssertTrue(r.lessons.allSatisfy { $0.cards.count <= 24 })
@@ -335,7 +335,7 @@ final class V2Tests: XCTestCase {
         let rows = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
         XCTAssertTrue(rows.contains("Base: a substance that takes up hydrogen ions"), text)
         XCTAssertTrue(rows.contains("pH scale goes from 0 to 14"), text)
-        XCTAssertEqual(DefinitionDetector.detect(rows.first { $0.hasPrefix("Base") }!)?.definition, "A substance that takes up hydrogen ions")
+        XCTAssertEqual(DefinitionDetector.detect(rows.first { $0.hasPrefix("Base") }!)?.definition, "a substance that takes up hydrogen ions")
         // A genuine wrapped continuation still joins.
         let wrapped = PhotoText.join([
             OCRLine(text: "Enzyme: a protein that speeds up a chemical", top: 0.1, bottom: 0.15, left: 0.1, right: 0.95),
