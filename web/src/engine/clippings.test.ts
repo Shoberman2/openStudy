@@ -609,3 +609,38 @@ describe("R scripts and R Markdown (spec 25)", () => {
     expect(t2).toContain('inside"');
   });
 });
+
+describe("Kindle and R import: review round 10 (spec 25)", () => {
+  const meta = (kind: string, page: number, loc: string) => `- Your ${kind} on page ${page} | Location ${loc} | Added on Monday, 3 June 2024 08:15:02`;
+  const book = "Dune (Frank Herbert)";
+
+  it("the same words at an overlapping location on two printed pages are two clippings, in one import or two", () => {
+    const notes = entry(book, meta("Note", 12, "345"), "Review this") + entry(book, meta("Note", 13, "345"), "Review this");
+    const pages = clippingsToPages(parseKindleClippings(notes));
+    expect(pages.map((p) => [p.text, p.pageNumber])).toEqual([["Review this", 12], ["Review this", 13]]);
+    expect(dropDuplicates([], pages).fresh).toHaveLength(2);
+    const highlights = entry(book, meta("Highlight", 12, "345-346"), "Fear is the mind-killer.") + entry(book, meta("Highlight", 13, "345-346"), "Fear is the mind-killer.");
+    expect(clippingsToPages(parseKindleClippings(highlights)).map((p) => p.pageNumber)).toEqual([12, 13]);
+    // In two imports: page 13 is new next to the saved page 12, and page 12 again is a duplicate.
+    const [twelve, thirteen] = pages;
+    expect(dropDuplicates([twelve], [thirteen]).fresh).toHaveLength(1);
+    expect(dropDuplicates([twelve], [twelve]).duplicates).toBe(1);
+    // On the same page, the same highlight made longer is still one clipping.
+    const extended = entry(book, meta("Highlight", 12, "345-346"), "Fear is the mind-killer.") + entry(book, meta("Highlight", 12, "345-350"), "Fear is the mind-killer. Fear is the little-death.");
+    expect(clippingsToPages(parseKindleClippings(extended)).map((p) => p.text)).toEqual(["Fear is the mind-killer. Fear is the little-death."]);
+    // On another page, the longer one does not swallow it.
+    const elsewhere = entry(book, meta("Highlight", 12, "345-346"), "Fear is the mind-killer.") + entry(book, meta("Highlight", 13, "345-350"), "Fear is the mind-killer. Fear is the little-death.");
+    expect(clippingsToPages(parseKindleClippings(elsewhere))).toHaveLength(2);
+  });
+
+  it("empty front matter closes at once, so a later thematic break does not swallow a section", () => {
+    const qmd = ["---", "---", "", "# Methods", "", "We sampled 40 plots.", "", "---", "", "# Results", "", "Yield rose."].join("\n");
+    const r = readRMarkdown(qmd);
+    const text = r.pages.map((p) => `${p.heading ?? ""} ${p.text}`).join("\n");
+    expect(text).toContain("Methods");
+    expect(text).toContain("We sampled 40 plots.");
+    expect(text).toContain("Results");
+    // Front matter with a title still closes on its own delimiter.
+    expect(readRMarkdown(["---", "title: Field Study", "---", "", "# Methods", "", "We sampled."].join("\n")).sourceTitle).toBe("Field Study");
+  });
+});

@@ -314,9 +314,10 @@ const PANDOC_ATTRS = new RegExp(String.raw`\s*\{\s*${ATTR}(?:\s+${ATTR})*\s*\}\s
 export function readRMarkdown(content: string): FileResult {
   let text = content.replace(/\r\n?/g, "\n");
   let sourceTitle: string | undefined;
-  const front = text.match(/^---\n([\s\S]*?)\n---\s*\n/);
+  // Empty front matter ("---" twice) closes at once: a later "---" is a thematic break, not its end.
+  const front = text.match(/^---[ \t]*\n(?:---|([\s\S]*?)\n---)[ \t]*(?:\n|$)/);
   if (front) {
-    sourceTitle = yamlTitle(front[1]);
+    sourceTitle = yamlTitle(front[1] ?? "");
     text = text.slice(front[0].length);
   }
   const paras: DocPara[] = [];

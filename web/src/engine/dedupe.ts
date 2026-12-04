@@ -173,7 +173,7 @@ export type Extension<T> = { id: string; page: T };
 export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming: T[]): { fresh: T[]; duplicates: number; extended: Extension<T>[] } {
   const keys = new Set<string>();
   const hashed: DupPage[] = [];
-  type Spot = { id?: string; t: string; loc: [number, number]; inbox: boolean };
+  type Spot = { id?: string; t: string; loc: [number, number]; page?: number; inbox: boolean };
   const spots = new Map<string, Spot[]>();
   const place = (book: string, q: Spot) => {
     for (const b of bucketsOf(q.loc)) {
@@ -188,7 +188,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     const loc = located(p);
     if (book) for (const k of placeKeys(`${book}\u0002${voice(p)}\u0002${exact(p.text)}`, p)) keys.add(k);
     if (p.imageHash) hashed.push(p);
-    if (book && loc) place(`${book}\u0002${voice(p)}`, { id: p.id, t: exact(p.text), loc, inbox: existingPage && !p.projectId && !!p.id && voice(p) === "quote" });
+    if (book && loc) place(`${book}\u0002${voice(p)}`, { id: p.id, t: exact(p.text), loc, page: p.pageNumber, inbox: existingPage && !p.projectId && !!p.id && voice(p) === "quote" });
   };
   for (const e of existing) remember(e, bookOf(e), true);
   const fresh: T[] = [];
@@ -216,7 +216,10 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
     }
     if (loc) {
       const shelf = `${book}\u0002${voice(p)}`;
-      const near = [...new Set(bucketsOf(loc).flatMap((b) => spots.get(`${shelf}\u0000${b}`) ?? []))].filter((q) => overlaps(q.loc, loc));
+      // Overlapping locations on two different printed pages are two places.
+      const near = [...new Set(bucketsOf(loc).flatMap((b) => spots.get(`${shelf}\u0000${b}`) ?? []))].filter(
+        (q) => overlaps(q.loc, loc) && (q.page === undefined || p.pageNumber === undefined || q.page === p.pageNumber),
+      );
       // Already saved here: the same words, or (for a quote) a longer highlight holding them.
       if (near.some((q) => q.t === t || (voice(p) === "quote" && q.t.length > t.length && holdsWords(q.t, t)))) {
         duplicates++;
@@ -229,6 +232,7 @@ export function dropDuplicates<T extends DupPage>(existing: DupPage[], incoming:
         if (wordCount(p.text) >= 8) keys.add(longKey(p));
         host.t = t;
         host.loc = [Math.min(host.loc[0], loc[0]), Math.max(host.loc[1], loc[1])];
+        host.page ??= p.pageNumber;
         place(shelf, host);
         continue;
       }

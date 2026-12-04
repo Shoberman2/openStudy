@@ -138,8 +138,10 @@ const bucketsOf = (loc: [number, number]) => {
 };
 /** A book's highlights by exact text, by location bucket, and (with no location, as in a PDF) by page. */
 type BookIndex = { exact: Map<string, number[]>; near: Map<number, number[]>; byPage: Map<number, number[]> };
-/** Nothing says two highlights are in different places: overlapping locations, or the same page, or neither given. */
-const samePlace = (a: Clipping, b: Clipping) => (a.location && b.location ? overlaps(a.location, b.location) : a.page !== undefined && b.page !== undefined ? a.page === b.page : true);
+/** Two printed pages say two places; a missing page says nothing. */
+const pageAgrees = (a: Clipping, b: Clipping) => a.page === undefined || b.page === undefined || a.page === b.page;
+/** Nothing says two highlights are in different places: overlapping locations on the same printed page, or the same page, or neither given. */
+const samePlace = (a: Clipping, b: Clipping) => (a.location && b.location ? overlaps(a.location, b.location) && pageAgrees(a, b) : a.page !== undefined && b.page !== undefined ? a.page === b.page : true);
 const addTo = (m: Map<number, number[]>, k: number, i: number) => {
   const list = m.get(k);
   if (!list) m.set(k, [i]);
@@ -183,7 +185,7 @@ export function clippingsToPages(clippings: Clipping[]): PageDraft[] {
       i = candidates.find((j) => {
         const h = highlights[j];
         const k = squashed[j];
-        return (holdsWords(k, t) || holdsWords(t, k)) && (overlaps(h.location, c.location) || (!h.location && !c.location && page !== undefined && h.page === page));
+        return (holdsWords(k, t) || holdsWords(t, k)) && ((overlaps(h.location, c.location) && pageAgrees(h, c)) || (!h.location && !c.location && page !== undefined && h.page === page));
       });
     }
     if (i === undefined) {
