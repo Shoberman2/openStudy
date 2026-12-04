@@ -18,6 +18,9 @@ describe("usage data from the iPhone (spec 33)", () => {
     expect(cleanProps(props)).toEqual({ mode: "term-type", due: "due", assisted: false, verdict: "close", exposed_days: 9 });
     expect(cleanProps({ mode: "Typed the term", due: "tomorrow", verdict: "right", exposed_days: "9" })).toEqual({});
     expect(cleanProps({ mode: "mc", due: 3, verdict: true, exposed_days: Number.POSITIVE_INFINITY, assisted: "no" })).toEqual({});
+    expect(cleanProps({ assisted: 7 })).toEqual({});
+    const [e] = cleanEvents([{ t: "2026-12-04T12:00:00.000Z", name: "proof_attempted", props: { ...props, assisted: true } }], new Date("2026-12-04T13:00:00Z"));
+    expect(e.props).toEqual({ mode: "term-type", due: "due", assisted: true, verdict: "close", exposed_days: 9 });
   });
 
   it("keeps the streak a finished drill reached", () => {

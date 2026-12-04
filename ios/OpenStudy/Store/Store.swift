@@ -88,11 +88,12 @@ final class Store: ObservableObject {
         return lib
     }()
 
-    init(persist: Bool = true) {
+    /// `directory`: where the library lives (tests use a folder of their own); Application Support by default.
+    init(persist: Bool = true, directory: URL? = nil) {
         self.persist = persist
         let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("OpenStudy", isDirectory: true)
+        let dir = directory ?? base.appendingPathComponent("OpenStudy", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("images"), withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("library.json")
         imagesURL = dir.appendingPathComponent("images", isDirectory: true)

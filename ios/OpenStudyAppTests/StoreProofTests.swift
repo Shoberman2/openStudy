@@ -7,8 +7,8 @@ import XCTest
 final class StoreProofTests: XCTestCase {
     let day: TimeInterval = 86_400
 
-    func makeStore() -> (Store, Card) {
-        let store = Store(persist: false)
+    func makeStore(directory: URL? = nil) -> (Store, Card) {
+        let store = directory.map { Store(persist: true, directory: $0) } ?? Store(persist: false)
         var lib = Library()
         lib.profile.onboarded = true
         let project = Project(title: "Biology", color: .allCases[0])
@@ -104,6 +104,30 @@ final class StoreProofTests: XCTestCase {
         XCTAssertEqual(store.proofLog.proofs.values.filter { $0.chosen == true }.count, 1)
         // A chosen answer is not a typed one: no usage event for it.
         XCTAssertEqual(store.library.events.filter { $0.name == "proof_attempted" }.count, 1)
+    }
+
+    func testProofIsKeptAcrossARelaunchAndResetClearsItOnDiskToo() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("proofs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (store, card) = makeStore(directory: dir)
+        setDue(store, card, Date() - 3600)
+        let l = launch(store, card)
+        store.beginDrill(l)
+        store.recordAnswer(l.exercises[0], result: .correct, seenBefore: [])
+        XCTAssertTrue(store.saveNow())
+        let relaunched = Store(persist: true, directory: dir)
+        XCTAssertEqual(relaunched.proofLog, store.proofLog)
+        XCTAssertEqual(relaunched.proofLog.proofs.count, 1)
+        XCTAssertNotNil(relaunched.proofLog.exposures[card.id])
+        // Reset right after an answer, while its delayed write is still waiting: the cleared log wins.
+        let again = launch(relaunched, card)
+        relaunched.beginDrill(again)
+        relaunched.recordAnswer(again.exercises[0], result: .correct, seenBefore: [])
+        relaunched.reset()
+        let waited = expectation(description: "the delayed write's time passes")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { waited.fulfill() }
+        wait(for: [waited], timeout: 5)
+        XCTAssertEqual(Store(persist: true, directory: dir).proofLog, ProofLog())
     }
 
     func testResetClearsProofAndEndsTheDrill() {

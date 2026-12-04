@@ -168,7 +168,7 @@ final class ProofOfRecallTests: XCTestCase {
     func testStoredProofsReadBackAndMalformedOnesAreDropped() throws {
         var log = ProofLog()
         let a = recall("2026-03-10T09:00:00", session: "S", dueAt: at("2026-03-09T09:00:00"))
-        Mastery.record(a, in: &log)
+        Mastery.record(a, in: &log, now: local("2026-03-10T10:00:00"))
         Mastery.markExposed(["a"], in: &log, now: local("2026-03-01T09:00:00"), calendar: ny)
         var impossible = a; impossible.session = "T"; impossible.day = "2026-04-31"
         log.proofs["impossible"] = impossible
@@ -259,15 +259,16 @@ final class ProofOfRecallTests: XCTestCase {
     func testOnlyTheDrillsOwnAnswersEarnTheMoment() {
         let card = fact("a", due: at("2026-03-10T00:00:00"))
         var log = ProofLog()
-        Mastery.markExposed(["a"], in: &log, now: local("2026-03-01T09:00:00"), calendar: ny)
-        Mastery.record(recall("2026-03-03T09:00:00", card: "a", session: "one"), in: &log)
+        // Every write uses the fixture's own clock, so the 400-day pruning never ages this test out.
         let now = local("2026-03-10T12:00:00")
+        Mastery.markExposed(["a"], in: &log, now: local("2026-03-01T09:00:00"), calendar: ny)
+        Mastery.record(recall("2026-03-03T09:00:00", card: "a", session: "one"), in: &log, now: now)
         XCTAssertEqual(Mastery.earnedBy(session: "two", cards: [card], log: log, ids: ["a"], now: now), [])
-        Mastery.record(recall("2026-03-10T09:00:00", card: "a", session: "two"), in: &log)
+        Mastery.record(recall("2026-03-10T09:00:00", card: "a", session: "two"), in: &log, now: now)
         XCTAssertEqual(Mastery.earnedBy(session: "two", cards: [card], log: log, ids: ["a"], now: now), ["a"])
         // Remembered already before this drill's answer: nothing new to celebrate.
         var earlier = log
-        Mastery.record(recall("2026-03-09T09:00:00", card: "a", session: "three"), in: &earlier)
+        Mastery.record(recall("2026-03-09T09:00:00", card: "a", session: "three"), in: &earlier, now: now)
         XCTAssertEqual(Mastery.earnedBy(session: "two", cards: [card], log: earlier, ids: ["a"], now: now), [])
     }
 
