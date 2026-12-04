@@ -707,3 +707,26 @@ describe("Kindle import: review round 12 (spec 25)", () => {
     expect(groupPages(pages).map((g) => g.title).sort()).toEqual(["C++: The Complete Reference", "C: The Complete Reference"]);
   });
 });
+
+describe("Kindle and R import: review round 13 (spec 25)", () => {
+  it("in a Quarto file, the same instructions under two headings are two pages, and importing again adds neither", () => {
+    const qmd = ["# Logistic regression", "", "Run this model and record the estimate and standard error in your worksheet.", "", "# Poisson regression", "", "Run this model and record the estimate and standard error in your worksheet."].join("\n");
+    const r = readRMarkdown(qmd);
+    const pages = r.pages.map((p, i) => ({ text: p.text, heading: p.heading, sourceName: "regression.qmd", sourceIndex: i }));
+    expect(pages.map((p) => p.heading)).toEqual(["Logistic regression", "Poisson regression"]);
+    const first = dropDuplicates([], pages);
+    expect(first.fresh).toHaveLength(2);
+    expect(dropDuplicates(first.fresh, pages).duplicates).toBe(2);
+  });
+
+  it("a note with a ten-'=' line keeps the blank lines around it", () => {
+    const body = "Check calibration before the first run.\r\n\r\n==========\r\n\r\nRecord the baseline again after lunch.";
+    const file = entry("Lab Manual (Ann Reader)", "- Your Note on page 4 | Location 50 | Added on Monday, 3 June 2024 08:15:02", body) + entry("Lab Manual (Ann Reader)", "- Your Highlight on page 5 | Location 60-61 | Added on Monday, 3 June 2024 08:16:02", "Calibrate daily.");
+    expect(parseKindleClippings(file).map((c) => c.text)).toEqual(["Check calibration before the first run.\n\n==========\n\nRecord the baseline again after lunch.", "Calibrate daily."]);
+  });
+
+  it("a Quarto heading ending in C# keeps its #, and closing hashes after a space go", () => {
+    const qmd = ["## Calling C#", "", "This example uses C# APIs.", "", "## Results ##", "", "Done."].join("\n");
+    expect(readRMarkdown(qmd).pages.map((p) => p.heading)).toEqual(["Calling C#", "Results"]);
+  });
+});

@@ -354,7 +354,8 @@ export function readRMarkdown(content: string): FileResult {
     const h = line.match(/^#{1,3}\s+(.+)$/);
     // Only Pandoc attributes ("{#id}", "{.unnumbered}", "{-}", "{key=value}") are dropped; "{1, 2}",
     // "{-1, 1}" and "{X = 0}" are text.
-    if (h) paras.push({ text: h[1].replace(/#+$/, "").replace(PANDOC_ATTRS, "").trim(), heading: true });
+    // Closing hashes follow a space (CommonMark): "## Calling C#" keeps its "#".
+    if (h) paras.push({ text: h[1].replace(PANDOC_ATTRS, "").replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trim(), heading: true });
     else paras.push({ text: line.replace(/^(?:[-*•]|\d+[.)])\s+/, ""), heading: false });
   }
   if (chunk) endChunk(chunk);

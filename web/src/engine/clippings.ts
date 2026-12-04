@@ -13,7 +13,8 @@ export type Clipping = {
   text: string;
 };
 
-const SEPARATOR = /^={10}\s*$/m;
+// Only the line itself: the blank lines around a ten-"=" line inside a note stay with the note.
+const SEPARATOR = /^={10}[ \t]*$/m;
 const BOM = /﻿/g;
 // The line under each title: "- Your Highlight on page 12 | Location 345-348 | Added on Monday, 3 June
 // 2024 08:15:02", or the same in German, French, Spanish, Italian, Portuguese or Dutch. It starts with
@@ -97,8 +98,13 @@ function locationOf(meta: string): [number, number] | undefined {
   return [start, Math.max(start, end)];
 }
 
+/** An entry's text: trailing spaces on its lines and blank lines at either end aside. */
+const cleanBody = (s: string) => s.replace(/[ \t]+\n/g, "\n").trim();
+
 export function parseKindleClippings(raw: string): Clipping[] {
   const out: Clipping[] = [];
+  // Each entry's body as written, so a ten-"=" line inside a note is put back with its blank lines.
+  const bodies: string[] = [];
   const blocks = blocksOf(normalize(raw));
   blocks.forEach((block, i) => {
     const lines = entryLines(block);
@@ -107,18 +113,16 @@ export function parseKindleClippings(raw: string): Clipping[] {
       // A line of ten "=" inside a note splits it: the rest belongs to the entry before. Nothing between
       // two separators (before the end of the file) is such a line at the end of the note.
       const prev = out[out.length - 1];
-      const rest = block.trim();
-      if (prev && rest) prev.text = `${prev.text}\n==========\n${rest}`.trim();
-      else if (prev && i < blocks.length - 1) prev.text = `${prev.text}\n==========`;
+      if (prev && (block.trim() || i < blocks.length - 1)) {
+        bodies[out.length - 1] += `==========${block}`;
+        prev.text = cleanBody(bodies[out.length - 1]);
+      }
       return;
     }
     const head = lines[0].trim();
     const meta = lines[1].trim();
-    const body = lines
-      .slice(2)
-      .join("\n")
-      .replace(/[ \t]+\n/g, "\n")
-      .trim();
+    const written = lines.slice(2).join("\n");
+    const body = cleanBody(written);
     const m = head.match(/^(.*\S)\s*\(([^()]*)\)\s*$/);
     const byline = m && m[2].trim() && !EDITION.test(m[2]) ? m : null;
     const page = meta.match(/\b(?:page|seite|p[aá]gina|pagina)\s+(\d+)/i);
@@ -130,6 +134,7 @@ export function parseKindleClippings(raw: string): Clipping[] {
       location: locationOf(meta),
       text: body,
     });
+    bodies.push(written);
   });
   return out;
 }

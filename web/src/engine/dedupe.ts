@@ -46,6 +46,8 @@ type DupPage = {
   kindleLocation?: [number, number];
   /** The file the page came from. */
   sourceName?: string;
+  /** The section heading the page sits under (in a code file, part of what the page is). */
+  heading?: string;
   /** The printed page number. */
   pageNumber?: number;
   /** The book as its source named it at import (see `bookOf`), kept when Sort renames the group. */
@@ -102,7 +104,8 @@ const asWritten = (s: string) => s.replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g,
  * (then character for character) or the page is from a code file (then exactly as written).
  */
 const longKey = (p: DupPage) =>
-  CODE_FILE.test(p.sourceName ?? "") ? `\u0004${asWritten(p.text)}` : SYMBOLS.test(p.text) ? `\u0003${verbatim(p.text)}` : normalizeLookup(p.text);
+  // In a code file the same instructions under two headings ("Logistic regression", "Poisson regression") are two pages.
+  CODE_FILE.test(p.sourceName ?? "") ? `\u0004${(p.heading ?? "").trim()}\u0005${asWritten(p.text)}` : SYMBOLS.test(p.text) ? `\u0003${verbatim(p.text)}` : normalizeLookup(p.text);
 const LETTER = /[\p{L}\p{N}]/u;
 /** `long` holds `short` as whole words: "unsatisfiable" does not hold "satisfiable". */
 export function holdsWords(long: string, short: string): boolean {
