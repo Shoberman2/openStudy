@@ -3,7 +3,7 @@
 import { Check, LoaderCircle, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BuildResult, QuoteDraft } from "@/engine/builder";
 import { LOOSE_NOTES, UNSORTED } from "@/engine/grouping";
 import { matchingProject } from "@/engine/identity";
@@ -16,7 +16,7 @@ import { newId } from "@/engine/util";
 import { buildLessons, smartDefine, suggestGroups } from "@/lib/ai";
 import { toBuildPages } from "@/lib/actions";
 import { deleteImage } from "@/lib/images";
-import { needsPlus, useAccount } from "@/lib/account";
+import { couldNeedPlus, needsPlusNow, useAccount, usePlusForSale } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
 import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -149,7 +149,20 @@ export default function SortPage() {
   // Creating projects needs OpenStudy Plus (spec 11.5); importing and sorting stay free.
   const { account } = useAccount();
   const [paywall, setPaywall] = useState<string | null>(null);
-  const plusFirst = (from: string, go: () => void) => (needsPlus(account) ? setPaywall(from) : go());
+  const closePaywall = useCallback(() => setPaywall(null), []);
+  // Locks only on a fresh answer that Plus is for sale (spec 24): a page left open since it went off sale
+  // goes on. Taps while that is asked are ignored, so a double tap files once.
+  const checking = useRef(false);
+  const plusFirst = (from: string, go: () => void) => {
+    if (!couldNeedPlus(account)) return go();
+    if (checking.current) return;
+    checking.current = true;
+    void needsPlusNow(account)
+      .then((locked) => (locked ? setPaywall(from) : go()))
+      .finally(() => {
+        checking.current = false;
+      });
+  };
   // Pages saved for later (spec 23) wait outside the inbox until restored.
   const inbox = useMemo(() => sortablePages(lib), [lib]);
   const inboxIds = useMemo(() => new Set(inbox.map((p) => p.id)), [inbox]);
@@ -830,13 +843,7 @@ export default function SortPage() {
         )}
       </Sheet>
 
-      {paywall && (
-        <div className="anim-fade fixed inset-0 z-50 overflow-y-auto bg-paper" role="dialog" aria-modal="true" aria-label="OpenStudy Plus">
-          <Page>
-            <Paywall from={paywall} returnTo="/app/sort" onClose={() => setPaywall(null)} />
-          </Page>
-        </div>
-      )}
+      {paywall && <SalePaywall from={paywall} onClose={closePaywall} />}
 
       {creating && (
         <CreateFlow
@@ -994,5 +1001,18 @@ function CreateFlow({
         </div>
       )}
     </Sheet>
+  );
+}
+
+/** Sort's paywall, shown only while Plus is for sale (spec 24): it closes itself once it is not. */
+function SalePaywall({ from, onClose }: { from: string; onClose: () => void }) {
+  const forSale = usePlusForSale();
+  useEffect(() => {
+    if (forSale === false) onClose();
+  }, [forSale, onClose]);
+  return (
+    <div className="anim-fade fixed inset-0 z-50 overflow-y-auto bg-paper" role="dialog" aria-modal="true" aria-label="OpenStudy Plus">
+      <Page>{forSale ? <Paywall from={from} returnTo="/app/sort" onClose={onClose} /> : <Loading />}</Page>
+    </div>
   );
 }

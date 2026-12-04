@@ -146,7 +146,12 @@ export default function Landing() {
 
         <section className="mx-auto w-full max-w-[1120px] px-4 py-24 text-center sm:px-6 sm:py-32">
           <h2 className="mx-auto max-w-[640px] text-[32px] font-black leading-tight tracking-tight sm:text-[40px]">Start with what you already saved.</h2>
-          <p className="mx-auto mt-3 max-w-[520px] text-muted">Importing and sorting your notes is free. Lessons and your study plan come with OpenStudy Plus: 7 days free, then $10 a month.</p>
+          <p className="mx-auto mt-3 max-w-[520px] text-muted">
+            {/* Read at build time: Plus is for sale only with OPENSTUDY_PAYMENTS=1 (spec 24). */}
+            {process.env.OPENSTUDY_PAYMENTS === "1"
+              ? "Importing and sorting your notes is free. Lessons and your study plan come with OpenStudy Plus: 7 days free, then $10 a month."
+              : "Importing, sorting and studying your notes is free."}
+          </p>
           <Link href="/app" className="btn mt-8 min-w-[220px]">
             Start studying
           </Link>

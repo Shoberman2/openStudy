@@ -2,12 +2,12 @@
 // verified with Apple's certificates, tied to the signed-in account and stored.
 import { appleRow, PLUS_PRODUCT_ID } from "@/engine/billing";
 import { AppleEnvironmentError, BUNDLE_ID, verifyTransaction } from "@/lib/server/apple";
-import { billingEnabled, billingOff, entitlementOf, unauthorized, userFromRequest, userIdBy, writeRow } from "@/lib/server/billing";
+import { paymentsEnabled, billingOff, entitlementOf, unauthorized, userFromRequest, userIdBy, writeRow } from "@/lib/server/billing";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!billingEnabled()) return billingOff();
+  if (!paymentsEnabled()) return billingOff();
   const user = await userFromRequest(req);
   if (!user) return unauthorized();
   const body = (await req.json().catch(() => null)) as { jws?: string } | null;

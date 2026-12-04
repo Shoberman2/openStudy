@@ -7,13 +7,15 @@ import { useRouter } from "next/navigation";
 import { logEvent } from "@/engine/library";
 import { avatarInitial, profileStats, subscriptionLine } from "@/engine/profile";
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
-import { useAccount } from "@/lib/account";
+import { useAccount, usePlusForSale } from "@/lib/account";
 import { useLibrary } from "@/lib/store";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 
 export default function ProfilePage() {
   const { lib, ready, update } = useLibrary();
   const { account, reload } = useAccount();
+  // Trial and subscription controls show only on a fresh answer that Plus is for sale (spec 24).
+  const forSale = usePlusForSale();
   const router = useRouter();
   const [name, setName] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
@@ -29,6 +31,7 @@ export default function ProfilePage() {
     reload();
   }, [ready, update, router, reload]);
   if (!ready || !account) return <Loading />;
+  const plus = account.billing === "on" && forSale === true;
 
   const manage = async () => {
     if (account.entitlement.source === "apple") return setMsg("You subscribe through the App Store. Manage it on your iPhone in Settings > Apple ID > Subscriptions.");
@@ -117,12 +120,22 @@ export default function ProfilePage() {
         </section>
 
         <section className="mt-9">
-          <h2 className="mb-3 text-[20px] font-black">Subscription</h2>
+          <h2 className="mb-3 text-[20px] font-black">{!plus && account.billing === "on" ? "Account" : "Subscription"}</h2>
           {account.billing === "off" ? (
             <p className="rounded-[16px] bg-shelf p-4 font-semibold text-muted">Accounts and subscriptions are not set up on this server yet. Everything is unlocked.</p>
           ) : (
             <div className="rounded-[16px] bg-shelf p-4">
-              <p className="text-[18px] font-extrabold">{account.signedIn ? subscriptionLine(account.entitlement) : "Sign in to start your free trial or use your subscription."}</p>
+              <p className="text-[18px] font-extrabold">
+                {!plus
+                  ? account.signedIn
+                    ? account.email
+                      ? `Signed in as ${account.email}`
+                      : "Signed in"
+                    : "Everything is free. An account is optional."
+                  : account.signedIn
+                    ? subscriptionLine(account.entitlement)
+                    : "Sign in to start your free trial or use your subscription."}
+              </p>
               {account.offline && <p className="mt-1 text-[14px] font-bold text-muted">Offline. Showing your last known status.</p>}
               {msg && <p className="mt-2 text-[15px] font-semibold text-muted">{msg}</p>}
               <div className="mt-4 flex flex-col gap-1">
@@ -132,12 +145,12 @@ export default function ProfilePage() {
                   </Link>
                 ) : (
                   <>
-                    {!account.entitlement.active && (
+                    {plus && !account.entitlement.active && (
                       <Link className="btn btn-green btn-block" href="/app/plus?from=profile&next=/app/profile">
                         Start free trial
                       </Link>
                     )}
-                    {account.entitlement.active && account.entitlement.source !== "comp" && (
+                    {plus && account.entitlement.active && account.entitlement.source !== "comp" && (
                       <button className="btn btn-secondary btn-block" disabled={busy} onClick={() => void manage()}>
                         Manage subscription
                       </button>
@@ -152,7 +165,7 @@ export default function ProfilePage() {
                     ) : (
                       <div className="mt-2 rounded-[14px] bg-red-soft p-4">
                         <p className="text-[15px] font-semibold">
-                          This deletes your account and cancels a web subscription. Your library stays on this device.
+                          {plus ? "This deletes your account and cancels a web subscription." : "This deletes your account."} Your library stays on this device.
                           {account.entitlement.source === "apple" && " Cancel your App Store subscription in your iPhone's Settings too."}
                         </p>
                         <div className="mt-3 flex gap-2">

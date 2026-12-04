@@ -2,14 +2,17 @@
 
 // The signed-in account and its subscription (spec 11.3 to 11.5). Every screen reads account
 // state through this file. Billing is off when this server has no accounts configured: then
-// everyone is signed out and nothing is locked.
+// everyone is signed out and nothing is locked. Accounts can be on while Plus is not for sale
+// (spec 24): then nothing is locked either.
 import { useEffect, useState } from "react";
 import type { Entitlement } from "@/engine/profile";
-import { fetchMe } from "./auth";
+import { CONFIG_MAX_AGE, fetchMe, forSaleAnswer, serverConfig } from "./auth";
 
 export type AccountState = {
   /** "off": no accounts or payments configured on this server. */
   billing: "on" | "off";
+  /** OpenStudy Plus is for sale. False means everything is free, signed in or not. */
+  plus: boolean;
   signedIn: boolean;
   userId?: string;
   email?: string;
@@ -18,19 +21,79 @@ export type AccountState = {
   offline?: boolean;
 };
 
-export const BILLING_OFF: AccountState = { billing: "off", signedIn: false, entitlement: { active: true, status: "none" } };
-const SIGNED_OUT: AccountState = { billing: "on", signedIn: false, entitlement: { active: false, status: "none" } };
+export const BILLING_OFF: AccountState = { billing: "off", plus: false, signedIn: false, entitlement: { active: true, status: "none" } };
 
 export async function loadAccount(): Promise<AccountState> {
   const r = await fetchMe();
   if (r.kind === "off") return BILLING_OFF;
-  if (r.kind === "signed-out") return SIGNED_OUT;
-  return { billing: "on", signedIn: true, userId: r.me.userId, email: r.me.email, entitlement: r.me.entitlement, offline: r.offline };
+  const { payments: plus } = await serverConfig();
+  if (r.kind === "signed-out") return { billing: "on", plus, signedIn: false, entitlement: { active: false, status: "none" } };
+  return { billing: "on", plus, signedIn: true, userId: r.me.userId, email: r.me.email, entitlement: r.me.entitlement, offline: r.offline };
 }
 
-/** Plus is needed for this action: billing is on and the account has no active subscription. */
+/** Plus is needed for this action: Plus is for sale and the account has no active subscription. */
 export function needsPlus(account: AccountState | null): boolean {
-  return !!account && account.billing === "on" && !account.entitlement.active;
+  return !!account && account.billing === "on" && account.plus && !account.entitlement.active;
+}
+
+/**
+ * Whether Plus is for sale now (spec 24). Free is believed at once; for sale only from a fresh answer
+ * that no newer one contradicts, so nothing locks and no offer shows on an old or failed answer.
+ */
+export async function plusForSaleNow(): Promise<boolean> {
+  const c = await serverConfig();
+  if (!(c.accounts && c.payments)) return false;
+  return forSaleAnswer();
+}
+
+/** Whether this account would need Plus if it were for sale: accounts are on and it has no active subscription. */
+export const couldNeedPlus = (account: AccountState | null): boolean => !!account && account.billing === "on" && !account.entitlement.active;
+
+/**
+ * Plus is needed right now: the account has none and the server says, freshly, that it is for sale.
+ * Never from the account's own flag, which is as old as the screen.
+ */
+export async function needsPlusNow(account: AccountState | null): Promise<boolean> {
+  return couldNeedPlus(account) && (await plusForSaleNow());
+}
+
+/**
+ * Whether Plus is for sale, from the server config alone (null while it is asked); spec 24. Asked again
+ * when the tab comes back into view and 5 minutes after each answer, so an open screen follows the
+ * switch. A "for sale" answer lasts 5 minutes: then it is null (no offer, no lock) until answered again.
+ */
+export function usePlusForSale(): boolean | null {
+  const [forSale, setForSale] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let asked = 0;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => {
+      const mine = ++asked;
+      void plusForSaleNow().then((f) => {
+        if (!alive || mine !== asked) return;
+        setForSale(f);
+        clearTimeout(next);
+        next = setTimeout(() => {
+          if (f) setForSale(null);
+          ask();
+        }, CONFIG_MAX_AGE);
+      });
+    };
+    const onShow = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      alive = false;
+      clearTimeout(next);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, []);
+  return forSale;
 }
 
 export function useAccount(): { account: AccountState | null; reload: () => void } {

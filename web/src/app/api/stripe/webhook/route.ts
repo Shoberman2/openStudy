@@ -2,7 +2,7 @@
 // subscription's state is written to the account's entitlement.
 import type Stripe from "stripe";
 import { stripeRow } from "@/engine/billing";
-import { billingEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
+import { paymentsEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
 import { stripe, stripeEnabled } from "@/lib/server/stripe";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ async function userFor(sub: Stripe.Subscription): Promise<string | null> {
 
 export async function POST(req: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!billingEnabled() || !stripeEnabled() || !secret) return billingOff();
+  if (!paymentsEnabled() || !stripeEnabled() || !secret) return billingOff();
   const sig = req.headers.get("stripe-signature");
   if (!sig) return Response.json({ error: "bad_request" }, { status: 400 });
   let event: Stripe.Event;

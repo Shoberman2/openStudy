@@ -1,12 +1,12 @@
 // Starts a Stripe Checkout for OpenStudy Plus (spec 11.5). Returns {url} to redirect to.
 import { isActive, isComp } from "@/engine/billing";
-import { billingEnabled, billingOff, compEmails, readRow, unauthorized, userFromRequest } from "@/lib/server/billing";
+import { paymentsEnabled, billingOff, compEmails, readRow, unauthorized, userFromRequest } from "@/lib/server/billing";
 import { checkoutUrl, originOf, stripeEnabled } from "@/lib/server/stripe";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!billingEnabled() || !stripeEnabled()) return billingOff();
+  if (!paymentsEnabled() || !stripeEnabled()) return billingOff();
   const user = await userFromRequest(req);
   if (!user) return unauthorized();
   if (isComp(user.email, compEmails())) return Response.json({ error: "comp" }, { status: 409 });

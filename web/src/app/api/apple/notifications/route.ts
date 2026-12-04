@@ -2,12 +2,12 @@
 // entitlement current without the app being opened. Set this URL in App Store Connect.
 import { appleRow } from "@/engine/billing";
 import { verifyNotification } from "@/lib/server/apple";
-import { billingEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
+import { paymentsEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!billingEnabled()) return billingOff();
+  if (!paymentsEnabled()) return billingOff();
   const body = (await req.json().catch(() => null)) as { signedPayload?: string } | null;
   if (!body?.signedPayload) return Response.json({ error: "bad_request" }, { status: 400 });
   let decoded;

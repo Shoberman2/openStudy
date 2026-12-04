@@ -75,11 +75,13 @@ struct ProfileView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Subscription").font(Typo.headline).foregroundStyle(Palette.ink)
+                        Text(state.billingOn && !state.plusForSale ? "Account" : "Subscription").font(Typo.headline).foregroundStyle(Palette.ink)
                         Panel {
                             if state.billingOn {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    Text(state.signedIn ? ProfileInfo.subscriptionLine(state.entitlement) : "Sign in to start your free trial or use your subscription.")
+                                    Text(!state.plusForSale
+                                         ? (state.signedIn ? (state.email.map { "Signed in as \($0)" } ?? "Signed in") : "Everything is free. An account is optional.")
+                                         : (state.signedIn ? ProfileInfo.subscriptionLine(state.entitlement) : "Sign in to start your free trial or use your subscription."))
                                         .font(Typo.bodyBold).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                                     if let message { Text(message).font(Typo.small).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
                                     subscriptionButtons(state)
@@ -125,7 +127,8 @@ struct ProfileView: View {
         } message: {
             Text(state.entitlement.source == "apple"
                  ? "This deletes your account. Your library stays on this iPhone. Cancel your subscription in Settings > Apple ID > Subscriptions too."
-                 : "This deletes your account and cancels a web subscription. Your library stays on this iPhone.")
+                 : state.plusForSale ? "This deletes your account and cancels a web subscription. Your library stays on this iPhone."
+                 : "This deletes your account. Your library stays on this iPhone.")
         }
     }
 
@@ -133,13 +136,13 @@ struct ProfileView: View {
         if !state.signedIn {
             Button("Sign in") { signingIn = true }.buttonStyle(.chunky)
         } else {
-            if !state.entitlement.active {
+            if state.plusForSale && !state.entitlement.active {
                 Button("Start free trial") { store.paywall = PaywallRequest(from: "profile") }.buttonStyle(.chunky(.green))
             }
-            if state.entitlement.active && state.entitlement.source != "comp" {
+            if state.plusForSale && state.entitlement.active && state.entitlement.source != "comp" {
                 Button("Manage subscription") { Task { await manage(state) } }.buttonStyle(.chunky(.secondary)).disabled(busy)
             }
-            if state.entitlement.source != "comp" {
+            if state.plusForSale && state.entitlement.source != "comp" {
                 Button("Restore purchases") { Task { await restore() } }.buttonStyle(.chunky(.secondary)).disabled(busy)
             }
             Button("Sign out") { Task { await AccountController.shared.signOut(); message = nil } }
@@ -160,12 +163,13 @@ struct ProfileView: View {
 
     func restore() async {
         busy = true
-        let r = await StoreService.shared.restore()
+        let r = await StoreService.shared.restore(confirm: { await AccountController.shared.confirmForSale() })
         busy = false
         store.library.log("restore", ["ok": .bool(r == .purchased)])
         switch r {
         case .purchased: message = "Your subscription is restored."
         case .otherAccount: message = "This Apple ID's subscription belongs to another OpenStudy account."
+        case .notForSale: message = AccountController.shared.state.plusForSale ? "Could not reach OpenStudy. Check your connection." : nil
         default: message = "No subscription to restore on this Apple ID."
         }
     }

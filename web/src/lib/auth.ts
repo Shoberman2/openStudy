@@ -1,8 +1,8 @@
 "use client";
 
 // Supabase Auth on the web and the account's entitlement (spec 11.4, 11.5, 12.1). Sign in is by
-// email and password, with no emails to wait for. The library itself stays local; the account
-// exists for the subscription.
+// email and password, with no emails to wait for. Whether Plus is for sale is a separate server
+// switch (spec 24); with it off, accounts work and everything is free.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { offlineEntitlement, type CachedEntitlement } from "@/engine/billing";
 import type { Entitlement } from "@/engine/profile";
@@ -50,18 +50,103 @@ function writeCache(c: CachedEntitlement | null) {
   }
 }
 
-let accountsCheck: Promise<boolean> | null = null;
-/**
- * Asks /api/config once per page load. Only a definite "billing: false" turns accounts off; if the
- * request itself fails (the visitor is offline) accounts stay on and the cached entitlement applies.
- */
-export function accountsUp(): Promise<boolean> {
-  accountsCheck ??= fetch("/api/config", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((c: { billing?: boolean } | null) => c?.billing !== false)
-    .catch(() => true);
-  return accountsCheck;
+export type ServerConfig = {
+  /** Accounts are up on the server. */
+  accounts: boolean;
+  /** OpenStudy Plus is for sale (spec 24); off means everything is free. */
+  payments: boolean;
+};
+const PAYMENTS_KEY = "openstudy.payments";
+type Payments = { p: boolean; at: number };
+/** Of two answers, the one asked later; asked at the same moment (two tabs), the free one (spec 24). */
+const newer = (a: Payments, b: Payments): Payments => (b.at > a.at || (b.at === a.at && !b.p) ? b : a);
+// This tab's newest answer, kept here too so it holds when storage is unavailable (-1: none yet).
+let known: Payments = { p: false, at: -1 };
+/** The newest payments answer this device saw (any tab), with when it was asked. */
+function readPayments(): Payments {
+  try {
+    const raw = localStorage.getItem(PAYMENTS_KEY);
+    if (!raw) return known;
+    // "1": written before answers carried their time.
+    if (raw === "1") return newer({ p: true, at: 0 }, known);
+    const v = JSON.parse(raw) as { p?: unknown; at?: unknown };
+    return newer({ p: v.p === true, at: typeof v.at === "number" ? v.at : 0 }, known);
+  } catch {
+    return known;
+  }
 }
+/** Keeps an answer only if it is newer than every answer seen so far, so an older one never replaces it. */
+function recordPayments(a: Payments) {
+  known = newer(known, a);
+  try {
+    if (newer(readPayments(), a) === a) localStorage.setItem(PAYMENTS_KEY, JSON.stringify(a));
+  } catch {
+    /* storage unavailable: this tab still keeps it */
+  }
+}
+let lastAsked = 0;
+/** When a question is asked: later than any this tab asked before, even within one millisecond. */
+const askTime = () => (lastAsked = Math.max(Date.now(), lastAsked + 1));
+
+/** Reads `/api/config` (spec 24): `accounts` turns accounts on; `billing` alone (older servers) means both. */
+export function readConfig(c: { billing?: boolean; accounts?: boolean }): ServerConfig {
+  return { accounts: c.accounts === true || c.billing === true, payments: c.billing === true };
+}
+
+/**
+ * One answer from /api/config, recorded with when it was asked; null when the request failed. A failed
+ * request is recorded as free (spec 24): it is newer than any answer asked before it, in every tab.
+ */
+async function askConfig(at: number): Promise<ServerConfig | null> {
+  try {
+    const r = await fetch("/api/config", { cache: "no-store" });
+    if (r.ok) {
+      const cfg = readConfig((await r.json()) as { billing?: boolean; accounts?: boolean });
+      recordPayments({ p: cfg.payments, at });
+      return cfg;
+    }
+  } catch {
+    /* offline or unreachable: free, below */
+  }
+  recordPayments({ p: false, at });
+  return null;
+}
+
+let configCheck: Promise<{ cfg: ServerConfig | null; at: number }> | null = null;
+let configAt = 0;
+/** How long an answer is used before /api/config is asked again (spec 24), as on iOS. */
+export const CONFIG_MAX_AGE = 5 * 60_000;
+/**
+ * Asks /api/config, again once the last answer is older than `maxAge` (pass 0 to ask now), so a tab
+ * left open sees Plus go off or on sale. Only a definite answer turns accounts off; if the request
+ * itself fails (the visitor is offline) accounts stay on, the cached entitlement applies, and the
+ * last known payments setting is used (free when never seen).
+ */
+export function serverConfig(maxAge = CONFIG_MAX_AGE): Promise<ServerConfig> {
+  return configAnswer(maxAge).then(({ cfg }) => cfg ?? { accounts: true, payments: readPayments().p });
+}
+
+function configAnswer(maxAge: number) {
+  if (configCheck && maxAge > 0 && Date.now() - configAt < maxAge) return configCheck;
+  configAt = Date.now();
+  const at = askTime();
+  configCheck = askConfig(at).then((cfg) => ({ cfg, at }));
+  return configCheck;
+}
+
+/**
+ * Whether Plus is for sale, asked now (spec 24): true only when the server answers that it is and no
+ * newer answer (this tab or another) says it is free. A request that fails counts as free, so nothing
+ * locks and no offer shows on an old answer.
+ */
+export async function forSaleAnswer(): Promise<boolean> {
+  const { cfg } = await configAnswer(0);
+  if (!cfg?.accounts || !cfg.payments) return false;
+  // This answer is recorded by now: the newest one is it, or a later one that has the last word.
+  return readPayments().p;
+}
+
+export const accountsUp = (): Promise<boolean> => serverConfig().then((c) => c.accounts);
 
 /** The signed-in account and its entitlement, using the cached state when the server is unreachable. */
 export async function fetchMe(): Promise<MeResult> {
@@ -76,15 +161,25 @@ export async function fetchMe(): Promise<MeResult> {
     const r = await fetch("/api/me", { headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
     if (r.status === 503) return { kind: "off" };
     if (r.status === 401) {
+      // Only if that session is still the one signed in: a late answer must not sign out someone who
+      // signed in since (their own check follows).
+      const { data: now } = await sb.auth.getSession();
+      if (now.session && now.session.access_token !== session.access_token) return fetchMe();
       await sb.auth.signOut();
       writeCache(null);
       return { kind: "signed-out" };
     }
     if (!r.ok) throw new Error(String(r.status));
     const body = (await r.json()) as { user: { id: string; email?: string }; entitlement: Entitlement };
+    // Signed out or someone else signed in meanwhile: the check for whoever is signed in now answers.
+    const { data: still } = await sb.auth.getSession();
+    if (still.session?.access_token !== session.access_token) return fetchMe();
     writeCache({ entitlement: body.entitlement, userId: body.user.id, fetchedAt: new Date().toISOString() });
     return { kind: "me", me: { userId: body.user.id, email: body.user.email, entitlement: body.entitlement } };
   } catch {
+    // Signed out or someone else signed in meanwhile: the check for whoever is signed in now answers.
+    const { data: now } = await sb.auth.getSession();
+    if (now.session?.access_token !== session.access_token) return fetchMe();
     const cached = offlineEntitlement(readCache(), session.user.id);
     return {
       kind: "me",
