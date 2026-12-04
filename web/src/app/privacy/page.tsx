@@ -6,7 +6,7 @@ export const dynamic = "force-static";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="October 20, 2026">
+    <LegalPage title="Privacy Policy" updated="December 4, 2026">
       <p>OpenStudy is built so your study material stays with you. This page says exactly what leaves your device and why.</p>
 
       <h2>Stays on your device</h2>
@@ -33,7 +33,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Smart organize and Ask, only when you use them:</strong> the text of the pages involved (and, for reading handwriting, the image) is sent to our server and to Anthropic to sort,
-          build lessons or answer your question. It is used only to produce that result.
+          build lessons or answer your question. It is used only to produce that result. They need a signed-in account, and we count how many times each account uses them a day and what
+          that cost, to keep them free within a daily limit.
         </li>
       </ul>
 
