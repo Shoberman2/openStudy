@@ -55,6 +55,9 @@ final class Store: ObservableObject {
     @Published var writingFor: String?
     @AppStorage("smartServer") var smartServer: String = ""
     @Published var smartOn = false
+    /// The server's AI needs an account and none is signed in (spec 30).
+    @Published var smartSignIn = false
+    private var smartChecks = 0
 
     let fileURL: URL
     let imagesURL: URL
@@ -88,18 +91,24 @@ final class Store: ObservableObject {
         guard persist else { return }
         saveTask?.cancel()
         let lib = library
-        let url = fileURL
+        let writer = self.writer
+        let gen = writer.next()
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled else { return }
-            if let data = try? lib.encoded() { try? data.write(to: url, options: .atomic) }
+            guard !Task.isCancelled, let data = try? lib.encoded() else { return }
+            writer.write(data, gen: gen)
         }
     }
 
-    func saveNow() {
-        guard persist, let data = try? library.encoded() else { return }
-        try? data.write(to: fileURL, options: .atomic)
+    /// Writes the library now. False when it was not written: a demo library kept in memory, or the disk
+    /// refused it.
+    @discardableResult
+    func saveNow() -> Bool {
+        guard persist, let data = try? library.encoded() else { return false }
+        return writer.write(data, gen: writer.next())
     }
+
+    private lazy var writer = LibraryWriter(url: fileURL)
 
     // MARK: Images
 
@@ -522,6 +531,7 @@ final class Store: ObservableObject {
     }
 
     func reset() {
+        resets += 1
         try? FileManager.default.removeItem(at: imagesURL)
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
@@ -530,13 +540,69 @@ final class Store: ObservableObject {
         saveNow()
     }
 
+    // MARK: The library from the web (spec 31)
+
+    /// Bumped by Reset: a bring-in that began before it writes nothing, so the cleared library stays cleared.
+    private var resets = 0
+    private static func broughtInKey(_ userId: String) -> String { "accountBroughtIn.\(userId)" }
+
+    /// The first time an account signs in on this iPhone, what it saved from the web comes in once.
+    func bringInOnFirstSignIn(userId: String) async {
+        // Until the account has a copy (one saved on the web later still comes in), this asks at each launch.
+        guard !UserDefaults.standard.bool(forKey: Self.broughtInKey(userId)) else { return }
+        // Said only when something came in. Not reached (offline): it tries again at the next launch.
+        if let line = await bringInFromAccount(first: true), line.hasPrefix("Brought in") { toast = line }
+    }
+
+    /// Brings in what the account saved from the web (spec 29): only what this iPhone doesn't have,
+    /// never replacing its own. Returns what to say, or nil when nothing should be said (signed out
+    /// meanwhile, or Reset meanwhile).
+    func bringInFromAccount(first: Bool) async -> String? {
+        let before = resets
+        let read = await AccountController.shared.readAccountCopy()
+        guard before == resets else { return nil }
+        switch read {
+        case .copy(let userId, let copy):
+            // Signed out meanwhile (here, or by the server): nothing comes in.
+            guard AccountController.shared.isSignedIn(as: userId) else { return nil }
+            var lib = library
+            let added = lib.bringIn(copy)
+            lib.log("library_brought_in", ["kind": .string(first ? "first" : "again"), "pages": .number(Double(added.pages)),
+                                           "projects": .number(Double(added.projects)), "lessons": .number(Double(added.lessons)),
+                                           "count": .number(Double(added.cards))])
+            library = lib
+            // Marked done only once written (a write the disk refused is tried again at the next launch), and
+            // only when the copy held something: one saved empty on the web is read again until it has pages.
+            let held = !copy.projects.isEmpty || !copy.pages.isEmpty
+            if held, saveNow() { UserDefaults.standard.set(true, forKey: Self.broughtInKey(userId)) }
+            return added.line
+        case .none:
+            return BroughtIn().line
+        case .signedOut:
+            return nil
+        case .failed:
+            return "Could not reach OpenStudy. Check your connection."
+        }
+    }
+
     // MARK: Smart organize
 
     var smartClient: SmartOrganizeClient? { SmartOrganizeClient(base: smartServer) }
 
+    /// Asked at launch, when the server address is saved, when the account signs in or out and when the
+    /// app comes back (spec 30). Only the newest check's answer is used.
     func refreshSmartStatus() async {
-        guard let c = smartClient else { smartOn = false; return }
-        smartOn = await c.health()
+        smartChecks += 1
+        let mine = smartChecks
+        let client = smartClient
+        let check = await client?.status()
+        // Only the newest check counts, for what the server needs as for what Settings says.
+        guard mine == smartChecks else { return }
+        // A check that failed forgets the last answer, so nothing goes to the server until it answers again.
+        if let client { AIGate.shared.setNeedsAccount(client.base, check?.needsAccount) }
+        let status = check?.status ?? .off
+        smartOn = status == .on
+        smartSignIn = status == .signIn
     }
 }
 
@@ -548,5 +614,28 @@ extension UIImage {
         let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}
+
+/// Writes the library file one write at a time, and never an older snapshot over a newer one: a delayed
+/// autosave that finishes after `saveNow` cannot bring back what was there before.
+final class LibraryWriter: @unchecked Sendable {
+    private let url: URL
+    private let lock = NSLock()
+    private var issued = 0
+    private var written = 0
+
+    init(url: URL) { self.url = url }
+
+    /// The number of a snapshot taken now.
+    func next() -> Int { lock.withLock { issued += 1; return issued } }
+
+    /// Writes snapshot `gen` unless a newer one is already on disk. True when the file holds it or newer.
+    @discardableResult
+    func write(_ data: Data, gen: Int) -> Bool {
+        lock.withLock {
+            guard gen > written else { return true }
+            do { try data.write(to: url, options: .atomic); written = gen; return true } catch { return false }
+        }
     }
 }

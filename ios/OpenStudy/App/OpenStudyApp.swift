@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 @main
 struct OpenStudyApp: App {
@@ -95,7 +96,15 @@ struct RootView: View {
         // Back in the foreground: check the account again (the config is asked at most every 5 minutes),
         // so a change on the server reaches an app left open (spec 24).
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await AccountController.shared.reload() } }
+            if phase == .active { Task { await AccountController.shared.reload(); await store.refreshSmartStatus() } }
+        }
+        // AI on the account server needs the signed-in account (spec 30): check again on sign in or out.
+        .onReceive(AccountController.shared.$state.map(\.signedIn).removeDuplicates().dropFirst()) { _ in
+            Task { await store.refreshSmartStatus() }
+        }
+        // The first sign-in on this iPhone brings in what the account saved from the web (spec 31).
+        .onReceive(AccountController.shared.$state.map { $0.signedIn ? $0.userId : nil }.removeDuplicates()) { id in
+            if let id { Task { await store.bringInOnFirstSignIn(userId: id) } }
         }
         // openstudy://import-notes: the Apple Notes Shortcut put every note on the clipboard (spec 9.2).
         .onOpenURL { url in

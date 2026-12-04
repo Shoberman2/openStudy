@@ -263,6 +263,40 @@ final class AccountController: ObservableObject {
     /// The current access token (refreshed when needed), for calls that work signed in or out.
     func accessToken() async -> String? { await validSession()?.accessToken }
 
+    // MARK: The library saved from the web (spec 29, spec 31)
+
+    enum AccountCopy { case copy(userId: String, Library), none(userId: String), signedOut, failed }
+
+    /// This iPhone is still signed in to this account: no sign-out here, no sign-out the server reported
+    /// (a 401), and no other sign-in since.
+    func isSignedIn(as userId: String) -> Bool { Keychain.session?.userId == userId }
+
+    /// The library this account saved from the web, read with the account's own token: the table's
+    /// row-level security lets only its owner read it. Signed out, or signed in as someone else while
+    /// it was read, it is `signedOut`, so another account's library never comes in.
+    func readAccountCopy() async -> AccountCopy {
+        let era = epoch
+        if remote == nil, let server { await refreshConfig(server) }
+        guard era == epoch else { return .signedOut }
+        guard let r = remote, let base = r.supabaseUrl.flatMap(URL.init(string:)), let key = r.supabaseKey else { return .failed }
+        guard let s = await validSession(era) else { return .signedOut }
+        var c = URLComponents(url: base.appendingPathComponent("rest/v1/library_backups"), resolvingAgainstBaseURL: false)
+        c?.queryItems = [URLQueryItem(name: "select", value: "library"), URLQueryItem(name: "user_id", value: "eq.\(s.userId)")]
+        guard let url = c?.url else { return .failed }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        req.setValue(key, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return era == epoch ? .failed : .signedOut }
+        guard era == epoch else { return .signedOut }
+        guard let row = rows.first else { return .none(userId: s.userId) }
+        guard let raw = row["library"], JSONSerialization.isValidJSONObject(raw),
+              let json = try? JSONSerialization.data(withJSONObject: raw), let copy = try? Library.decode(json) else { return .failed }
+        return .copy(userId: s.userId, copy)
+    }
+
     func signOut() async {
         // Signed out here first, so nothing still on its way (a refresh, a reload) can sign this back in.
         let s = Keychain.session

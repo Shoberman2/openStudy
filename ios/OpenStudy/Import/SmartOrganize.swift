@@ -26,16 +26,55 @@ struct SmartOrganizeClient {
         return r
     }
 
+    /// This is the server that owns accounts (spec 30): its AI routes need the signed-in account.
+    var isAccountServer: Bool { ServerConfig.base.map { AIRules.sameServer($0, base) } ?? false }
+
+    /// One AI request (spec 30): with the account's token on the account server, not sent at all when it
+    /// needs an account and none is signed in, or while the app waits after the server said no.
     fileprivate func send<T: Decodable>(_ r: URLRequest, as: T.Type) async -> T? {
-        guard let (data, resp) = try? await URLSession.shared.data(for: r),
-              let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+        let gate = AIGate.shared
+        guard !gate.quiet() else { return nil }
+        let token = isAccountServer ? gate.usable(await AccountController.shared.accessToken()) : nil
+        var r = r
+        switch AIRules.send(accountServer: isAccountServer, local: AIRules.isLocal(base), serverNeedsAccount: gate.needsAccount(base), token: token) {
+        case .skip: return nil
+        case .withToken(let t): r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+        case .withoutToken: break
+        }
+        // Another request may have hit a limit while this one waited for its token.
+        guard !gate.quiet() else { return nil }
+        guard let (data, resp) = try? await SameOriginRedirects.session.data(for: r), let http = resp as? HTTPURLResponse else { return nil }
+        guard http.statusCode == 200 else {
+            if let wait = AIRules.quietSeconds(status: http.statusCode, body: data) { gate.wait(wait) }
+            // Turned down (signed out elsewhere): never sent again, and the account is checked again,
+            // which signs this iPhone out when the server agrees.
+            if http.statusCode == 401, let token {
+                gate.reject(token)
+                Task { await AccountController.shared.reload() }
+            }
+            return nil
+        }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    func health() async -> Bool {
-        struct H: Decodable { var ai: Bool }
-        guard let r = try? request("api/health", timeout: 8) else { return false }
-        return await send(r, as: H.self)?.ai ?? false
+    enum Status: Equatable { case on, signIn, off }
+
+    /// Whether AI works here now: off when the server has no model (or can't be reached), sign in when it
+    /// needs an account and none is signed in. With it, whether the server needs an account (nil when it
+    /// did not answer), which the caller records once it knows this is the newest check. A server older
+    /// than accounts (no `account` field) needs none.
+    func status() async -> (status: Status, needsAccount: Bool?) {
+        struct H: Decodable { var ai: Bool; var account: Bool? }
+        guard let r = try? request("api/health", timeout: 8),
+              let (data, resp) = try? await SameOriginRedirects.session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let h = try? JSONDecoder().decode(H.self, from: data) else { return (.off, nil) }
+        let needs = h.account ?? false
+        guard h.ai else { return (.off, needs) }
+        let token = isAccountServer ? AIGate.shared.usable(await AccountController.shared.accessToken()) : nil
+        switch AIRules.send(accountServer: isAccountServer, local: AIRules.isLocal(base), serverNeedsAccount: needs, token: token) {
+        case .skip: return (isAccountServer ? .signIn : .off, needs)
+        default: return (.on, needs)
+        }
     }
 
     /// Claude vision read of an image (handwriting, diagrams). nil on any failure: callers fall back to Vision.
@@ -155,6 +194,18 @@ extension SmartOrganizeClient {
         let body = Body(lesson: LessonDTO(title: lessonTitle), project: ProjectDTO(title: projectTitle, type: projectType), cards: cards, pages: pages)
         guard let r = try? request("api/questions", body: body, timeout: timeout), let resp = await send(r, as: Resp.self) else { return nil }
         return resp.cards
+    }
+}
+
+/// AI requests never follow a redirect to another address (spec 31): the notes, and the account's token,
+/// go only to the server the settings name. A refused redirect comes back as its own answer, a failure.
+final class SameOriginRedirects: NSObject, URLSessionTaskDelegate {
+    static let session = URLSession(configuration: .default, delegate: SameOriginRedirects(), delegateQueue: nil)
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let from = task.originalRequest?.url, let to = request.url, AIRules.sameOrigin(from, to) else { return completionHandler(nil) }
+        completionHandler(request)
     }
 }
 
