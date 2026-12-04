@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { logEvent } from "@/engine/library";
+import { savedLine } from "@/engine/backup";
 import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscriptionLine } from "@/engine/profile";
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
+import { bringInFromAccount, useBackupStatus } from "@/lib/cloud-backup";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
@@ -23,7 +25,9 @@ export default function ProfilePage() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [bringing, setBringing] = useState(false);
   const loggedStart = useRef(false);
+  const backup = useBackupStatus(account?.signedIn ? account.userId : undefined);
   // Back from Stripe Checkout (spec 11.5): count the trial once, then drop the flag from the URL.
   useEffect(() => {
     if (!ready || loggedStart.current || new URLSearchParams(window.location.search).get("plus") !== "started") return;
@@ -47,6 +51,12 @@ export default function ProfilePage() {
     await signOut();
     setMsg("");
     reload();
+  };
+  const doBringIn = async () => {
+    if (!account.userId) return;
+    setBringing(true);
+    setMsg(await bringInFromAccount(account.userId, update));
+    setBringing(false);
   };
   const doDelete = async () => {
     setBusy(true);
@@ -133,11 +143,12 @@ export default function ProfilePage() {
                     ? account.email
                       ? `Signed in as ${account.email}`
                       : "Signed in"
-                    : "Everything is free. An account is optional."
+                    : "Everything is free. Sign in to save your library to your account."
                   : account.signedIn
                     ? subscriptionLine(account.entitlement)
                     : "Sign in to start your free trial or use your subscription."}
               </p>
+              {account.signedIn && <p className="mt-1 text-[16px] font-semibold text-muted">{savedLine(backup.status, backup.savedAt, now)}</p>}
               {account.offline && <p className="mt-1 text-[14px] font-bold text-muted">Offline. Showing your last known status.</p>}
               {msg && <p className="mt-2 text-[15px] font-semibold text-muted">{msg}</p>}
               <div className="mt-4 flex flex-col gap-1">
@@ -157,6 +168,9 @@ export default function ProfilePage() {
                         Manage subscription
                       </button>
                     )}
+                    <button className="btn btn-ghost btn-block" disabled={bringing} onClick={() => void doBringIn()}>
+                      {bringing ? "Bringing in..." : "Bring in from your account"}
+                    </button>
                     <button className="btn btn-ghost btn-block" onClick={() => void doSignOut()}>
                       Sign out
                     </button>
@@ -167,7 +181,10 @@ export default function ProfilePage() {
                     ) : (
                       <div className="mt-2 rounded-[14px] bg-red-soft p-4">
                         <p className="text-[15px] font-semibold">
-                          {plus || renewsOnWeb(account.entitlement) ? "This deletes your account and cancels a web subscription." : "This deletes your account."} Your library stays on this device.
+                          {plus || renewsOnWeb(account.entitlement)
+                            ? "This deletes your account and the copy of your library saved to it, and cancels a web subscription."
+                            : "This deletes your account and the copy of your library saved to it."}{" "}
+                          Your library stays on this device.
                           {renewsWithApple(account.entitlement) && " Cancel your App Store subscription in your iPhone's Settings too."}
                         </p>
                         <div className="mt-3 flex gap-2">

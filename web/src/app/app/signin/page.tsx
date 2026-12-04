@@ -69,7 +69,7 @@ function SignIn() {
     <Page>
       <h2 className="text-[26px] font-black leading-tight">{creating ? "Create your account" : "Sign in"}</h2>
       <p className="mt-2 text-[17px] text-muted">
-        {forSale ? "Your account holds your subscription." : "Everything is free."} Your notes and lessons stay on this device.
+        {forSale ? "Your account holds your subscription, and your library is saved to it." : "Everything is free. Your library is saved to your account and stays on this device."}
       </p>
       <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-shelf p-1" role="tablist">
         {(["create", "signin"] as const).map((m) => (
