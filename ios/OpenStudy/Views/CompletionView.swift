@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// End of a lesson, a review or the review of misses (spec 27): how it went, the XP typed from memory and
-/// the kind streak, one quiet line about tomorrow, one Continue.
+/// End of a lesson, a review or the review of misses (specs 27 and 28): the moment, if any, how it went,
+/// the XP typed from memory and the kind streak, one quiet line about tomorrow, one Continue.
 struct CompletionView: View {
     let summary: SessionSummary
     let title: String
@@ -23,16 +23,24 @@ struct CompletionView: View {
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
         }
         .background(Palette.paper.ignoresSafeArea())
-        .onAppear { Haptics.success() }
+        // With a moment, its ring gives the one light tap (spec 28).
+        .onAppear { if summary.celebration == nil { Haptics.success() } }
     }
 
     var content: some View {
         VStack(spacing: 26) {
+            let words = summary.celebration.map(CelebrationEngine.words)
             VStack(spacing: 6) {
-                Text(title)
+                if let c = summary.celebration, let words {
+                    CelebrationRing(celebration: c, from: words.from, to: words.to).padding(.bottom, 14)
+                }
+                Text(words?.title ?? title)
                     .font(Typo.display).tracking(-0.6).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                if let level = summary.level {
+                if let words {
+                    Text(words.line).font(Typo.body).foregroundStyle(Palette.muted)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                } else if let level = summary.level {
                     Text("Level \(level) of 5").font(Typo.body).foregroundStyle(Palette.muted)
                 }
             }
@@ -70,5 +78,37 @@ struct CompletionView: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 2))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label), \(value)")
+    }
+}
+
+/// The moment's ring (spec 28): it fills once from where it was, with a light tap. Green with a check for
+/// a topic, yellow with a flame for a streak. With Reduce Motion it shows filled at once.
+struct CelebrationRing: View {
+    let celebration: Celebration
+    let from: Double
+    let to: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var value: Double?
+
+    var isStreak: Bool { if case .streak = celebration { return true } else { return false } }
+
+    var body: some View {
+        let color = isStreak ? Palette.yellow : Palette.green
+        ZStack {
+            Circle().stroke(Palette.line, lineWidth: 10)
+            Circle().trim(from: 0, to: value ?? (reduceMotion ? to : from))
+                .stroke(color, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: isStreak ? "flame.fill" : "checkmark")
+                .font(.system(size: isStreak ? 44 : 46, weight: .heavy))
+                .foregroundStyle(isStreak ? Palette.yellowLip : Palette.green)
+        }
+        .frame(width: 112, height: 112)
+        .accessibilityHidden(true)
+        .onAppear {
+            Haptics.tap()
+            guard !reduceMotion else { value = to; return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation(.easeOut(duration: 0.9)) { value = to } }
+        }
     }
 }
