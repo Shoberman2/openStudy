@@ -44,17 +44,20 @@ struct CompletionView: View {
                     Text("Level \(level) of 5").font(Typo.body).foregroundStyle(Palette.muted)
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                stat("Accuracy", "\(Int((summary.accuracy * 100).rounded()))%", Palette.greenText, "target")
-                stat("Time", timeText, Palette.blue, "clock")
-                stat("From memory", "\(summary.xp) XP", Palette.ink, "bolt.fill")
-                stat("Streak", days(summary.streak.current), Palette.yellowLip, "flame.fill")
+            // Plain figures, as on the web (spec 17.2, 42): a label over its value, no boxes or colored icons.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 24) {
+                stat("Accuracy", "\(Int((summary.accuracy * 100).rounded()))%")
+                stat("Time", timeText)
+                stat("From memory", "\(summary.xp) XP")
+                stat("Streak", days(summary.streak.current), flame: true)
             }
+            .padding(.top, 8)
             if summary.streak.current > 0 {
                 Text(summary.streak.note)
                     .font(Typo.body).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
+            if let pid = summary.askExamFor { ExamQuestion(projectId: pid).padding(.top, 8) }
         }
     }
 
@@ -65,19 +68,55 @@ struct CompletionView: View {
 
     func days(_ n: Int) -> String { "\(n) \(n == 1 ? "day" : "days")" }
 
-    func stat(_ label: String, _ value: String, _ color: Color, _ icon: String) -> some View {
-        VStack(spacing: 6) {
+    func stat(_ label: String, _ value: String, flame: Bool = false) -> some View {
+        VStack(spacing: 4) {
             Text(label).font(Typo.rounded(16, .bold)).foregroundStyle(Palette.muted)
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 17, weight: .bold))
-                Text(value).font(Typo.rounded(22, .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                if flame { Image(systemName: "flame.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.yellowLip) }
+                Text(value).font(Typo.rounded(28, .heavy)).monospacedDigit().foregroundStyle(Palette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .foregroundStyle(color)
         }
-        .frame(maxWidth: .infinity, minHeight: 84)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 2))
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label), \(value)")
+    }
+}
+
+/// "Got an exam for <set>?" after a first drill (spec 17.2, 42). Adding the date sets the set's exam date, which
+/// the plan works back from; it can be changed here or on the set's screen. Continue skips it.
+struct ExamQuestion: View {
+    @EnvironmentObject var store: Store
+    let projectId: String
+
+    var body: some View {
+        let project = store.library.project(projectId)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Got an exam for \(project?.title ?? "this set")?").font(Typo.bodyBold).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Add the date and your plan works back from it.").font(Typo.rounded(16, .regular)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if let goal = project?.goalDate, !goal.isEmpty {
+                    DatePicker("Exam date", selection: Binding(get: { DayKey.date(goal) ?? Date() }, set: { set(DayKey.of($0)) }),
+                               in: tomorrow..., displayedComponents: .date)
+                        .font(Typo.rounded(16, .bold)).foregroundStyle(Palette.ink)
+                } else {
+                    Button("Add exam date") { Haptics.tap(); set(DayKey.of(Calendar.current.date(byAdding: .day, value: 14, to: Date())!)) }
+                        .buttonStyle(.chunky(.secondary, height: 48))
+                }
+            }
+            .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.shelf))
+    }
+
+    var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))! }
+
+    func set(_ day: String) {
+        if let i = store.library.projects.firstIndex(where: { $0.id == projectId }) { store.library.projects[i].goalDate = day }
     }
 }
 

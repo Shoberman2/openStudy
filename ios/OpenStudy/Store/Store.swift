@@ -21,6 +21,11 @@ struct SessionLaunch: Identifiable {
     /// Records proof of recall (spec 36): lessons, Practice and connections. A Practice Test and its review
     /// of misses record none.
     var recordsProof = true
+
+    static let missesTitle = "Review your misses"
+    /// The end screen's title, as on the web (spec 17.2, 42): "<topic> done" after a lesson, "Misses reviewed"
+    /// after the review of a practice test's misses, "Review done" after Practice or "Practice both".
+    var doneTitle: String { lessonId != nil ? "\(title) done" : title == Self.missesTitle ? "Misses reviewed" : "Review done" }
 }
 
 /// A paywall to show, and what the user was trying to do (spec 11.5 `paywall_view {from}`).
@@ -46,6 +51,9 @@ struct SessionSummary: Equatable {
     var isPractice: Bool
     var test: TestResult?
     var projectId: String?
+    /// The set whose exam date the end screen asks for (spec 17.2, 42): set after the first drill of a class
+    /// or "other" set that has no exam date yet.
+    var askExamFor: String? = nil
 }
 
 @MainActor
@@ -546,7 +554,7 @@ final class Store: ObservableObject {
     /// Starts a review of misses built by `missesExercises`, unless it has nothing to ask.
     func start(misses ex: [Exercise], projectId: String?) {
         guard !ex.isEmpty else { return }
-        session = SessionLaunch(lessonId: nil, projectId: projectId, exercises: ex, title: "Review your misses", recordsProof: false)
+        session = SessionLaunch(lessonId: nil, projectId: projectId, exercises: ex, title: SessionLaunch.missesTitle, recordsProof: false)
     }
 
     /// The review of misses' questions; empty when no missed card has anything to ask, and then the test
@@ -587,6 +595,12 @@ final class Store: ObservableObject {
         let now = Date()
         var lib = library
         let xp = state.xp
+        // "Got an exam for <set>?" (spec 17.2, 42): after the first drill of a class or "other" set with no
+        // exam date (a blank one, as an imported library may have, counts as none, as on the web), judged
+        // before this drill counts. Book sets and the sample never ask.
+        let examSet = launch.lessonId == nil ? nil : launch.projectId.flatMap { library.project($0) }
+        let askExam = examSet.map { p in p.sample != true && p.kind != "book" && (p.goalDate ?? "").isEmpty
+            && !library.lessons.contains { $0.projectId == p.id && $0.sessions > 0 } } ?? false
         // Keep the longest before XP adds today's day, which can move a free repair (spec 27).
         StreakEngine.keepLongest(&lib, now: now)
         ProgressEngine.award(xp, to: &lib.stats, now: now)
@@ -617,7 +631,8 @@ final class Store: ObservableObject {
         library = lib
         let level = launch.lessonId.flatMap { lid in lib.lessons.first { $0.id == lid }?.level }
         return SessionSummary(xp: xp, accuracy: test?.accuracy ?? state.accuracy, seconds: seconds, streak: streak, level: level,
-                              celebration: celebration, isPractice: launch.lessonId == nil, test: test, projectId: launch.projectId)
+                              celebration: celebration, isPractice: launch.lessonId == nil, test: test, projectId: launch.projectId,
+                              askExamFor: askExam ? examSet?.id : nil)
     }
 
     // MARK: Library file
