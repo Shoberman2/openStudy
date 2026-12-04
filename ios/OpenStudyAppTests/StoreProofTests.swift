@@ -22,13 +22,11 @@ final class StoreProofTests: XCTestCase {
         return (store, card)
     }
 
-    func launch(_ store: Store, _ card: Card, kind: ExerciseKind = .termType, misses: Bool = false, test: Bool = false) -> SessionLaunch {
+    func launch(_ store: Store, _ card: Card, kind: ExerciseKind = .termType) -> SessionLaunch {
         var rng = SystemRandomNumberGenerator()
         let c = store.library.cards.first { $0.id == card.id }!
         let ex = SessionBuilder.make(kind, card: c, extraWords: [], rng: &rng)
-        var l = SessionLaunch(lessonId: nil, projectId: c.projectId, exercises: [ex], title: "Practice", isTest: test)
-        l.recordsProof = !misses
-        return l
+        return SessionLaunch(lessonId: nil, projectId: c.projectId, exercises: [ex], title: "Practice")
     }
 
     func setDue(_ store: Store, _ card: Card, _ due: Date) {
@@ -39,17 +37,20 @@ final class StoreProofTests: XCTestCase {
     func testTwoDueDaysFromMemoryAWeekApartEndInIdeasRemembered() {
         let (store, card) = makeStore()
         let now = Date()
+        // Calendar days, not 24-hour steps, so a daylight saving change never moves a date.
+        let cal = Calendar.current
+        let nineAgo = cal.date(byAdding: .day, value: -9, to: now)!, eightAgo = cal.date(byAdding: .day, value: -8, to: now)!
         // First studied nine days ago: first sight, no credit.
         let first = launch(store, card)
-        store.beginDrill(first, now: now - 9 * day)
-        store.recordAnswer(first.exercises[0], result: .correct, seenBefore: [], now: now - 9 * day)
+        store.beginDrill(first, now: nineAgo)
+        store.recordAnswer(first.exercises[0], result: .correct, seenBefore: [], now: nineAgo)
         XCTAssertNotNil(store.proofLog.exposures[card.id])
         XCTAssertEqual(Mastery.cardStatus(card, log: store.proofLog, now: now).recallDays, [])
         // Due eight days ago, typed from memory then: one day toward Remembered.
-        setDue(store, card, now - 8 * day - 3600)
+        setDue(store, card, eightAgo - 3600)
         let second = launch(store, card)
-        store.beginDrill(second, now: now - 8 * day)
-        store.recordAnswer(second.exercises[0], result: .correct, seenBefore: [], now: now - 8 * day)
+        store.beginDrill(second, now: eightAgo)
+        store.recordAnswer(second.exercises[0], result: .correct, seenBefore: [], now: eightAgo)
         XCTAssertEqual(Mastery.cardStatus(card, log: store.proofLog, now: now).recallDays.count, 1)
         // Due again now: this drill's answer makes it Remembered, and the end screen says so.
         setDue(store, card, now - 3600)
@@ -81,11 +82,19 @@ final class StoreProofTests: XCTestCase {
         XCTAssertNotEqual(store.finish(fourth, state: again, seconds: 20).celebration, .remembered(count: 1))
     }
 
-    func testAPracticeTestAndTheReviewOfMissesRecordNothing() {
+    func testAPracticeTestAndTheReviewOfMissesRecordNothing() throws {
         let (store, card) = makeStore()
-        for l in [launch(store, card, test: true), launch(store, card, misses: true)] {
+        setDue(store, card, Date() - 3600)
+        // The launches the app itself makes: a Practice Test, then "Review your misses".
+        store.startTest(projectId: card.projectId)
+        let test = try XCTUnwrap(store.session)
+        XCTAssertTrue(test.isTest)
+        store.startMisses([card.id], projectId: card.projectId)
+        let misses = try XCTUnwrap(store.session)
+        XCTAssertEqual(misses.title, "Review your misses")
+        for l in [test, misses] {
             store.beginDrill(l)
-            store.recordAnswer(l.exercises[0], result: .correct, seenBefore: [])
+            for ex in l.exercises { store.recordAnswer(ex, result: .correct, seenBefore: []) }
         }
         XCTAssertEqual(store.proofLog, ProofLog())
         XCTAssertFalse(store.library.events.contains { $0.name == "proof_attempted" })
