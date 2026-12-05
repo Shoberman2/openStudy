@@ -67,9 +67,11 @@ describe("the remember MCP (spec 43)", () => {
     ]);
   });
 
-  it("says so when the question is already saved or the day is full, and saves nothing empty", async () => {
+  it("answers the same whether or not the question was saved before; says so when the day is full; saves nothing empty", async () => {
+    result = "saved";
+    const fresh = await textOf(await call({ question: "Q", answer: "A" }));
     result = "already_saved";
-    expect((await textOf(await call({ question: "Q", answer: "A" }))).text).toMatch(/^Already in/);
+    expect(await textOf(await call({ question: "Q", answer: "A" }))).toEqual(fresh);
     result = "daily_max";
     expect(await textOf(await call({ question: "Q", answer: "A" }))).toMatchObject({ isError: true });
     saved.length = 0;

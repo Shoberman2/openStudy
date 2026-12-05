@@ -34,9 +34,9 @@ const mcp = createMcpHandler(
         const userId = ctx.http?.authInfo?.extra?.userId;
         if (typeof userId !== "string") return text("Nothing saved: OpenStudy does not know which account to save to.", true);
         const r = await saveFact(userId, fact);
-        if (r === "already_saved") return text("Already in OpenStudy's Looked Up.");
+        // The same answer when the question was saved before: the key never tells what is saved.
         if (r === "daily_max") return text(`Nothing saved: ${DAILY_MAX} facts were saved in the last day, the most it takes.`, true);
-        return text("Saved to OpenStudy's Looked Up. The first quiz is tomorrow.");
+        return text("Saved to OpenStudy's Looked Up.");
       },
     );
   },

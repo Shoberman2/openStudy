@@ -21,24 +21,33 @@ export function RememberInbox() {
     if (!ready || !userId) return;
     let alive = true;
     let running = false;
+    const poll = async () => {
+      const sb = await supabase();
+      if (!sb || !alive) return;
+      // Read before the request: a Reset while it is out stops this read's change.
+      const since = resetEpoch();
+      const cursor = parseCursor(localStorage.getItem(cursorKey(userId)));
+      // From the last saved time read on, inclusive (two facts saved in the same instant are both
+      // read); the rows already taken at that time are skipped.
+      let q = sb.from("remember_inbox").select("id,question,answer,source,created_at").eq("user_id", userId).order("created_at", { ascending: true }).limit(500);
+      if (cursor) q = q.gte("created_at", cursor.at);
+      const { data, error } = await q;
+      if (error || !alive || !data) return;
+      const rows = unreadRows(data as InboxRow[], cursor);
+      if (!rows.length) return;
+      await commitChange((l) => takeRemembered(l, rows).lib, since);
+      const next = advanceCursor(rows, cursor);
+      if (next) localStorage.setItem(cursorKey(userId), JSON.stringify(next));
+    };
     const run = async () => {
       if (running || document.visibilityState !== "visible") return;
       running = true;
       try {
-        const sb = await supabase();
-        if (!sb || !alive) return;
-        const cursor = parseCursor(localStorage.getItem(cursorKey(userId)));
-        // From the last saved time read on, inclusive (two facts saved in the same instant are both
-        // read); the rows already taken at that time are skipped.
-        let q = sb.from("remember_inbox").select("id,question,answer,source,created_at").eq("user_id", userId).order("created_at", { ascending: true }).limit(500);
-        if (cursor) q = q.gte("created_at", cursor.at);
-        const { data, error } = await q;
-        if (error || !alive || !data) return;
-        const rows = unreadRows(data as InboxRow[], cursor);
-        if (!rows.length) return;
-        await commitChange((l) => takeRemembered(l, rows).lib, resetEpoch());
-        const next = advanceCursor(rows, cursor);
-        if (next && alive) localStorage.setItem(cursorKey(userId), JSON.stringify(next));
+        // One tab reads at a time, so no tab takes rows from a read that began before another tab
+        // took them (and the user deleted or reset them away); a tab that finds the lock held skips.
+        const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+        if (locks) await locks.request(cursorKey(userId), { ifAvailable: true }, async (lock) => (lock ? poll() : undefined));
+        else await poll();
       } catch {
         // A Reset or a failed read: the next run tries again.
       } finally {

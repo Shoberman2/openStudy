@@ -82,7 +82,7 @@ export function AssistantSection() {
             <p className="mt-4 text-[16px] font-bold">For Claude Code, run this in Terminal (it replaces an older OpenStudy key):</p>
             <Copyable
               label="Copy command"
-              text={`claude mcp remove --scope user openstudy 2>/dev/null; claude mcp add --transport http --scope user openstudy ${url} --header "Authorization: Bearer ${fresh}"`}
+              text={`claude mcp remove --scope local openstudy 2>/dev/null; claude mcp remove --scope user openstudy 2>/dev/null; claude mcp add --transport http --scope user openstudy ${url} --header "Authorization: Bearer ${fresh}"`}
             />
             <p className="mt-4 text-[16px] font-semibold text-muted">
               For another assistant, add an MCP server at {url} with the header Authorization: Bearer and your key. The key can only add facts to your Looked Up, never read
