@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTyped, quantity } from "./check";
 import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
-import { forgetFact, LOOKED_UP_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
+import { forgetFact, LOOKED_UP_ID, LOOKED_UP_LESSON_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
 import { buildPlan } from "./plan";
 import { buildPractice, buildSession } from "./session";
 
@@ -70,6 +70,33 @@ describe("Remember a Fact (spec 19)", () => {
     expect(both.events.at(-1)).toMatchObject({ name: "fact_deleted", props: { from: "assistant" } });
     // Not a Looked Up card, or already gone: nothing changes.
     expect(forgetFact(both, "rmb-row-1", NOW)).toBe(both);
+  });
+
+  it("studies notes already in Looked Up (from before, or an old backup) as ordinary cards, not as facts with no answer", () => {
+    const notes = { id: "lu-notes", projectId: LOOKED_UP_ID, title: "Cells", summary: "", kind: "theme" as const, order: 1, level: 0, sessions: 0 };
+    const ideas = ["Mitochondria make most of the cell's energy as ATP.", "Ribosomes build proteins from amino acids.", "The nucleus holds the cell's DNA."].map((statement, i) => ({
+      ...lib.cards[0],
+      id: `n${i}`,
+      lessonId: notes.id,
+      kind: "fact" as const,
+      statement,
+      question: undefined,
+      answer: undefined,
+      attribution: undefined,
+    }));
+    const l = { ...lib, lessons: [...lib.lessons, notes], cards: [...lib.cards, ...ideas] };
+    expect(lookedUpFacts(l).map((c) => c.id)).toEqual(["f3", "f2", "f1"]);
+    const noAnswer = (e: object) => JSON.stringify(e).includes('"accepted":[""]') || JSON.stringify(e).includes('"answer":""');
+    const lesson = buildSession(notes, l.cards, l.profile, TOMORROW, () => 0.5);
+    expect(lesson.length).toBeGreaterThan(0);
+    expect(lesson.filter(noAnswer)).toEqual([]);
+    const practice = buildPractice(l.cards, TOMORROW, () => 0.5);
+    expect(practice.flatMap((e) => e.cardIds)).toEqual(expect.arrayContaining(["n0", "f1"]));
+    expect(practice.filter(noAnswer)).toEqual([]);
+    // Saved facts still play as their own questions.
+    const facts = buildSession(l.lessons.find((x) => x.id === LOOKED_UP_LESSON_ID)!, l.cards, l.profile, TOMORROW, () => 0.5);
+    expect(facts.every((e) => e.cardIds.every((id) => id.startsWith("f")))).toBe(true);
+    expect(facts.some((e) => "prompt" in e && e.prompt === "Who wrote Grokking Algorithms?")).toBe(true);
   });
 
   it("is never a set to file or move imported pages into, even next to a set titled Looked Up", () => {
