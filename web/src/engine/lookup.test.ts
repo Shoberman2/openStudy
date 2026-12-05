@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTyped, quantity } from "./check";
 import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
-import { LOOKED_UP_ID, lookedUpFacts, lookupExercise, rememberFact } from "./lookup";
+import { forgetFact, LOOKED_UP_ID, lookedUpFacts, lookupExercise, rememberFact } from "./lookup";
 import { buildPlan } from "./plan";
 import { buildPractice, buildSession } from "./session";
 
@@ -55,5 +55,20 @@ describe("Remember a Fact (spec 19)", () => {
   it("survives the v1 backup round trip", () => {
     const back = normalizeLibrary(JSON.parse(JSON.stringify(exportLibrary(lib))));
     expect(lookedUpFacts(back).map((c) => c.question)).toEqual(lookedUpFacts(lib).map((c) => c.question));
+  });
+
+  it("deletes one fact, keeps the set, and counts an assistant's fact as from the assistant (spec 43)", () => {
+    let l = rememberFact(lib0, { question: "Capital of Peru?", answer: "Lima" }, NOW, "own-1");
+    l = rememberFact(l, { question: "Speed of light?", answer: "299,792 km/s", from: "assistant" }, NOW, "rmb-row-1");
+    const gone = forgetFact(l, "own-1", NOW);
+    expect(lookedUpFacts(gone).map((c) => c.id)).toEqual(["rmb-row-1"]);
+    expect(gone.events.at(-1)).toMatchObject({ name: "fact_deleted", props: { reps: 1 } });
+    expect(gone.events.at(-1)!.props).not.toHaveProperty("from");
+    const both = forgetFact(gone, "rmb-row-1", NOW);
+    expect(lookedUpFacts(both)).toHaveLength(0);
+    expect(both.projects.some((p) => p.id === LOOKED_UP_ID)).toBe(true);
+    expect(both.events.at(-1)).toMatchObject({ name: "fact_deleted", props: { from: "assistant" } });
+    // Not a Looked Up card, or already gone: nothing changes.
+    expect(forgetFact(both, "rmb-row-1", NOW)).toBe(both);
   });
 });

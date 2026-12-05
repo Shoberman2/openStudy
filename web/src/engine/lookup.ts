@@ -10,10 +10,13 @@ import { addDays, newId, startOfLocalDay } from "./util";
 export const LOOKED_UP_ID = "lookedup";
 export const LOOKED_UP_LESSON_ID = "lookedup-facts";
 export const LOOKED_UP_TITLE = "Looked Up";
+/** The id prefix of a fact an assistant saved (spec 43): `rmb-` and its inbox row id. */
+export const ASSISTANT_FACT_PREFIX = "rmb-";
 
 export const isLookup = (x: { projectId: string }) => x.projectId === LOOKED_UP_ID;
 
-export type Fact = { question: string; answer: string; source?: string };
+/** `from: "assistant"` when an AI assistant saved it (spec 43). */
+export type Fact = { question: string; answer: string; source?: string; from?: "assistant" };
 
 /** Save one fact. Saving counts as the first look: the first quiz is tomorrow. */
 export function rememberFact(lib: Library, fact: Fact, now: Date = new Date(), id: string = newId()): Library {
@@ -50,7 +53,19 @@ export function rememberFact(lib: Library, fact: Fact, now: Date = new Date(), i
     srs: { state: "review", ease: 2.5, interval: 1, due: addDays(startOfLocalDay(now), 1).toISOString(), reps: 1, lapses: 0 },
   };
   next = { ...next, cards: [...next.cards, card] };
-  return logEvent(next, "fact_remembered", { source: !!card.attribution, quantity: !!quantity(answer) }, now);
+  return logEvent(next, "fact_remembered", { source: !!card.attribution, quantity: !!quantity(answer), ...(fact.from ? { from: fact.from } : {}) }, now);
+}
+
+/**
+ * Delete one fact from Looked Up (spec 43). The set stays, even when empty. `from: "assistant"` is
+ * counted when an assistant saved it (see ASSISTANT_FACT_PREFIX), the signal that an
+ * assistant saved something not worth keeping.
+ */
+export function forgetFact(lib: Library, cardId: string, now: Date = new Date()): Library {
+  const card = lib.cards.find((c) => c.id === cardId && isLookup(c));
+  if (!card) return lib;
+  const next = { ...lib, cards: lib.cards.filter((c) => c.id !== cardId) };
+  return logEvent(next, "fact_deleted", { reps: card.srs.reps, ...(card.id.startsWith(ASSISTANT_FACT_PREFIX) ? { from: "assistant" } : {}) }, now);
 }
 
 /** Every fact you looked up, newest first. The card id order is creation order within the set. */

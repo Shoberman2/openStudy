@@ -288,3 +288,25 @@ export async function deleteAccount(): Promise<boolean> {
   await signOut();
   return true;
 }
+
+/** The account's assistant key (spec 43): when it was made and last used, never the key itself. */
+export type AssistantKey = { createdAt: string; lastUsedAt: string | null };
+
+/** Whether the account has an assistant key; "failed" when the server could not say. */
+export async function assistantKeyInfo(): Promise<AssistantKey | null | "failed"> {
+  const r = await authedPost("/api/remember/key", "GET");
+  if (!r?.ok) return "failed";
+  return ((await r.json().catch(() => ({}))) as { key?: AssistantKey | null }).key ?? null;
+}
+
+/** Makes a new assistant key (the old one stops working) and returns it: the only time it is seen. */
+export async function makeAssistantKey(): Promise<string | null> {
+  const r = await authedPost("/api/remember/key");
+  if (!r?.ok) return null;
+  return ((await r.json().catch(() => ({}))) as { key?: string }).key ?? null;
+}
+
+/** Removes the assistant key: assistants using it can no longer save. */
+export async function removeAssistantKey(): Promise<boolean> {
+  return !!(await authedPost("/api/remember/key", "DELETE"))?.ok;
+}

@@ -119,7 +119,7 @@ export async function bringInFromAccount(userId: string, commitChange: CommitCha
 }
 
 /** The signed-in account's id, following sign in and sign out (null when signed out or accounts are off). */
-function useUserId(): string | null {
+export function useUserId(): string | null {
   const [userId, setUserId] = useState<string | null>(null);
   useEffect(() => {
     if (!authConfigured()) return;

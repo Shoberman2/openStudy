@@ -11,7 +11,7 @@ const STRING_KEYS = new Set([
 const VALUE_KEYS = new Set([
   "level", "dailyGoalXP", "count", "pages", "lessons", "projects", "files", "skipped", "duplicates", "checked", "found",
   "accuracy", "seconds", "xp", "questions", "yes", "ok", "smart", "grounded", "groups", "books", "classes", "others", "words",
-  "offered", "chosen", "concepts",
+  "offered", "chosen", "concepts", "reps",
 ]);
 /** Keys that may hold only a number (spec 33: the streak a drill reached). */
 const NUMBER_KEYS = new Set(["streak", "exposed_days"]);
