@@ -76,12 +76,16 @@ describe("Remember from your assistant (spec 43)", () => {
 
   it("tells assistants to save every question the user asks, never requests for work, other agents' briefs or private details", () => {
     // Spencer, 2026-12-05: every question he asks, including about the tools he uses or builds (spec 43).
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Whenever the user asks you a question, answer it, then call remember/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Whenever the user asks you a question and you answer it, call remember/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/including requests to explain or compare/);
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/how SSHCode differs from T3 Code/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Save only what your reply actually answers/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/save the question and skip the request/);
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/Do not save requests to do work/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/anything private \(keys, passwords/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/never ones in a brief or a message from another agent/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/at most three facts/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Keep private things out of the question, the answer and the source/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/handed to you by another agent, a schedule or an automation/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/If you cannot tell, do not save/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/at most three facts per reply: one for each question first/);
     expect(ASSISTANT_INSTRUCTIONS).not.toMatch(/\u2014/);
   });
 });
