@@ -43,9 +43,11 @@ import {
   buildStarter,
   isTopic,
   pagesGained,
+  STARTER_PAGES,
   triageGroups,
   type Triage,
 } from "@/engine/triage";
+import { asidePages } from "@/engine/importance";
 import { appendPilotEvent, opaqueId } from "@/engine/pilot";
 import { useImportQueue } from "@/lib/import-queue";
 import { SHORTLIST_HANDOFF } from "@/lib/drill-log";
@@ -89,6 +91,11 @@ async function withDefinitions(pages: LibPage[], save: (fn: (l: Library) => Libr
   if (!stored) return out;
   const byId = new Map(stored.pages.map((p) => [p.id, p]));
   return out.map((p) => byId.get(p.id) ?? p);
+}
+
+/** A book group's pages around its ideas (contents, notes, index: spec 44), built after the rest. */
+function asideIn(pageIds: string[], byId: Map<string, LibPage>, type?: ProjectType): Set<string> {
+  return type === "class" ? new Set() : asidePages(pageIds.map((id) => byId.get(id)).filter((p): p is LibPage => !!p));
 }
 
 /** Pages ready to build, each defined once however often a growing starter bite asks for it (spec 23). */
@@ -455,7 +462,13 @@ export default function SortPage() {
       const match = matchingProject(projects, g.title.trim(), g.author);
       const ready = pagesReady(byId, saveStored(since));
       const project = { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type };
-      const { ids: starter, result, smart } = await buildStarter(g.pageIds, starredIn(g), async (ids) => buildLessons(project, toBuildPages(await ready(ids)), lib.profile));
+      const { ids: starter, result, smart } = await buildStarter(
+        g.pageIds,
+        starredIn(g),
+        async (ids) => buildLessons(project, toBuildPages(await ready(ids)), lib.profile),
+        STARTER_PAGES,
+        asideIn(g.pageIds, byId, project.type),
+      );
       out.smart ||= smart;
       const projectId = match?.id ?? newId();
       const quotes = !match && g.type === "book" && result.quotes.length >= 3 ? result.quotes : [];
@@ -491,8 +504,12 @@ export default function SortPage() {
   const addToExisting = async (g: Group, project: Project) => {
     const since = resetEpoch();
     const ready = pagesReady(byId, saveStored(since));
-    const { ids: starter, result } = await buildStarter(g.pageIds, starredIn(g), async (ids) =>
-      buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(await ready(ids)), lib.profile),
+    const { ids: starter, result } = await buildStarter(
+      g.pageIds,
+      starredIn(g),
+      async (ids) => buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(await ready(ids)), lib.profile),
+      STARTER_PAGES,
+      asideIn(g.pageIds, byId, project.type),
     );
     setSaveError(false);
     const r = await fileInto(g, starter, result, { match: project, projectId: project.id }, since, { quotes: [], quotesAsked: true });
@@ -523,8 +540,12 @@ export default function SortPage() {
     // A big set starts from a starter bite that holds the shortlisted ideas (spec 23); the rest wait.
     const match = matchingProject(lib.projects, g.title.trim(), g.author);
     const project = { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type };
-    const { ids: starter, result } = await buildStarter(g.pageIds, new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]), async (ids) =>
-      buildLessons(project, toBuildPages(ids.map((id) => byId.get(id)!).filter(Boolean)), lib.profile),
+    const { ids: starter, result } = await buildStarter(
+      g.pageIds,
+      new Set([...list.ideas.map((i) => i.pageId), ...starredIn(g)]),
+      async (ids) => buildLessons(project, toBuildPages(ids.map((id) => byId.get(id)!).filter(Boolean)), lib.profile),
+      STARTER_PAGES,
+      asideIn(g.pageIds, byId, project.type),
     );
     const projectId = match?.id ?? newId();
     const goal = list.ideas[0]?.title;
@@ -945,8 +966,12 @@ function CreateFlow({
     setFocus(f);
     setStep("building");
     const ready = pagesReady(byId, onUpdate);
-    const { ids: starter, result } = await buildStarter(group.pageIds, starred, async (ids) =>
-      buildLessons({ title, author: group.author || undefined, type: group.type }, toBuildPages(await ready(ids)), lib.profile),
+    const { ids: starter, result } = await buildStarter(
+      group.pageIds,
+      starred,
+      async (ids) => buildLessons({ title, author: group.author || undefined, type: group.type }, toBuildPages(await ready(ids)), lib.profile),
+      STARTER_PAGES,
+      asideIn(group.pageIds, byId, group.type),
     );
     const built = { ...result, starter };
     setBuild(built);

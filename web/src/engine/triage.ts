@@ -3,6 +3,7 @@
 import type { BuildResult } from "./builder";
 import { FILE_KINDS, findCourseCode, groupPages, LOOSE_NOTES, normalizeKey, pageAuthor, UNSORTED, type GroupPage } from "./grouping";
 import { authorsConflict, titlesMatch } from "./identity";
+import { asidePages } from "./importance";
 import type { IdeaChoice, LaterHold, Library, Page, WebStudy } from "./types";
 
 export type TriageGroup = { key: string; title: string; author?: string; pageIds: string[] };
@@ -97,12 +98,16 @@ export const REASON_COPY: Record<TriageReason, string> = {
 /** Pages a large set is first built from; the rest wait for Find more ideas. */
 export const STARTER_PAGES = 12;
 
-/** The starter bite of a set: pages holding starred ideas first, then the rest in reading order. */
-export function starterPageIds(pageIds: string[], starredPages: Set<string> = new Set(), limit = STARTER_PAGES): string[] {
+/**
+ * The starter bite of a set: pages holding starred ideas first, then the rest in reading order, and a
+ * book's pages around its ideas (`aside`: contents, notes, index, spec 44) last.
+ */
+export function starterPageIds(pageIds: string[], starredPages: Set<string> = new Set(), limit = STARTER_PAGES, aside: Set<string> = new Set()): string[] {
   if (pageIds.length <= limit) return pageIds.slice();
   const first = pageIds.filter((id) => starredPages.has(id));
-  const rest = pageIds.filter((id) => !starredPages.has(id));
-  const picked = new Set([...first, ...rest].slice(0, limit));
+  const rest = pageIds.filter((id) => !starredPages.has(id) && !aside.has(id));
+  const last = pageIds.filter((id) => !starredPages.has(id) && aside.has(id));
+  const picked = new Set([...first, ...rest, ...last].slice(0, limit));
   // Kept in reading order, so lessons follow the source.
   return pageIds.filter((id) => picked.has(id));
 }
@@ -236,9 +241,10 @@ export async function buildStarter<R extends { result: BuildResult }>(
   starredPages: Set<string>,
   build: (ids: string[]) => Promise<R>,
   limit = STARTER_PAGES,
+  aside: Set<string> = new Set(),
 ): Promise<R & { ids: string[] }> {
   for (let n = limit; ; n *= 2) {
-    const ids = starterPageIds(pageIds, starredPages, n);
+    const ids = starterPageIds(pageIds, starredPages, n, aside);
     const r = await build(ids);
     if (r.result.lessons.some(isTopic) || ids.length >= pageIds.length) return { ...r, ids };
   }
@@ -276,10 +282,16 @@ export function readingOrder<T extends Pick<Page, "sourceName" | "sourceIndex" |
     .map((x) => x.p);
 }
 
-/** The next bite Find more ideas builds for a set: its waiting pages in reading order, at most 12. */
+/**
+ * The next bite Find more ideas builds for a set: its waiting pages in reading order, at most 12. In a
+ * book set, pages holding its ideas come before its contents, notes or index (spec 44).
+ */
 export function nextBite(lib: Library, projectId: string, limit = STARTER_PAGES): string[] {
   const waiting = new Set(unbuiltPageIds(lib, projectId));
-  return readingOrder(lib.pages.filter((p) => waiting.has(p.id)))
+  const ordered = readingOrder(lib.pages.filter((p) => waiting.has(p.id)));
+  const type = lib.projects.find((p) => p.id === projectId)?.type;
+  const aside = type === "class" ? new Set<string>() : asidePages(ordered);
+  return [...ordered.filter((p) => !aside.has(p.id)), ...ordered.filter((p) => aside.has(p.id))]
     .slice(0, limit)
     .map((p) => p.id);
 }

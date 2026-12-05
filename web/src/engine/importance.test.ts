@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import sample from "../data/sample-library.json";
 import notes from "../../../shared/fixtures/apple-notes.json";
 import { buildOffline } from "./builder";
-import { pageRole, sentenceWeight, studyPages } from "./importance";
+import { asidePages, definedTerm, pageRole, sentenceWeight, studyPages, withoutPointers } from "./importance";
+import { buildProject } from "./classbuilder";
+import { nextBite, starterPageIds } from "./triage";
+import type { Library } from "./types";
 
 // A made-up book about practice, photographed page by page, with everything around its ideas.
 const BOOK = {
@@ -64,7 +67,7 @@ describe("What is worth studying in a book (spec 44)", () => {
 
   it("drops lines that only point elsewhere and ranks ideas above stories", () => {
     expect(sentenceWeight("In the next chapter, we will look at the history of this idea.")).toBe(0);
-    expect(sentenceWeight("As we saw in Chapter 1, repetition alone does not build skill.")).toBe(0);
+    expect(sentenceWeight("See Chapter 4 for the full list of exercises.")).toBe(0);
     expect(sentenceWeight("I am deeply grateful to my editor, Sam Hale, who read every draft.")).toBe(0);
     expect(sentenceWeight("See https://doi.org/10.0000/example for the full data.")).toBe(0);
     expect(sentenceWeight("Saying thank you releases a small amount of dopamine.")).toBe(1);
@@ -105,4 +108,90 @@ describe("What is worth studying in a book (spec 44)", () => {
     expect(cards.find((c) => c.statement.startsWith("Feedback refers to"))?.cloze).toBe("Feedback");
     expect(cards.find((c) => c.statement.startsWith("Deliberate practice is"))?.cloze).toBe("Deliberate practice");
   });
+
+  it("reads a page by what it holds, not by one word at its top (review round 1)", () => {
+    expect(pageRole("Random error decreases when independent measurements are averaged across many trials. Systematic error remains even when a measurement is repeated many times.", "Sources of Error")).toBe("body");
+    expect(pageRole("Index Funds Passive funds track the composition of a benchmark to match its returns. They charge lower fees because nobody picks the stocks.")).toBe("body");
+    expect(pageRole("Notes on Photosynthesis Plants turn light, water and carbon dioxide into sugar. The oxygen we breathe is a by-product of this reaction.")).toBe("body");
+    expect(pageRole("Contents of a cell include the nucleus, which holds the DNA, and the mitochondria, which release energy from food.")).toBe("body");
+    const railroads =
+      "Railroad expansion brought inland towns into national markets (Miller et al., 1872; Carter et al., 1881). Increased access to distant markets lowered the cost of imported tools (Hughes et al., 1890; Hill et al., 1895). By 1905, locally owned stores faced competition from national chains, as shown by a University Press survey.";
+    expect(pageRole(railroads)).toBe("body");
+    const recipe =
+      "Keep the oil warm so the spices release their aroma before serving.\nFor four servings use 2 cups rice, 4 cups stock, 3 cloves garlic, 2 tablespoons oil, 1 teaspoon paprika, and 1 teaspoon salt\nFor eight servings use 4 cups rice, 8 cups stock, 6 cloves garlic, 4 tablespoons oil, 2 teaspoons paprika, and 2 teaspoons salt";
+    expect(pageRole(recipe)).toBe("body");
+    // The real parts still are what they are.
+    expect(pageRole(BOOK.notes)).toBe("notes");
+    expect(pageRole(BOOK.index)).toBe("index");
+    expect(pageRole(BOOK.contents)).toBe("contents");
+  });
+
+  it("keeps a claim that names a keyword or points back, without the pointer", () => {
+    expect(sentenceWeight("Copyright protects original expression but does not protect the underlying facts or ideas.")).toBeGreaterThan(0);
+    expect(sentenceWeight("Thanks to the printing press, books became cheap enough for ordinary families.")).toBeGreaterThan(0);
+    expect(withoutPointers("As we saw in Chapter 1, coastal wetlands reduce storm surges by slowing incoming water.")).toBe("Coastal wetlands reduce storm surges by slowing incoming water.");
+    expect(withoutPointers("As discussed earlier, sleep strengthens new memories.")).toBe("Sleep strengthens new memories.");
+    expect(withoutPointers("Most cells divide by mitosis (see Figure 3) before they specialize.")).toBe("Most cells divide by mitosis before they specialize.");
+    expect(withoutPointers("Wetlands slow storm surges.")).toBe("Wetlands slow storm surges.");
+    const built = buildOffline({ title: "Coasts" }, [
+      { id: "a", text: "As we saw in Chapter 1, coastal wetlands reduce storm surges by slowing incoming water. Copyright protects original expression but does not protect the underlying facts or ideas." },
+    ]);
+    const statements = built.lessons.flatMap((l) => l.cards.map((c) => c.statement));
+    expect(statements).toContain("Coastal wetlands reduce storm surges by slowing incoming water.");
+    expect(statements.some((t) => t.startsWith("Copyright protects"))).toBe(true);
+  });
+
+  it("blanks the name a definition gives, not its description", () => {
+    expect(definedTerm("The bending of light is called refraction when it passes from air into water.")).toBe("refraction");
+    expect(definedTerm("This effect is known as the Doppler effect.")).toBe("Doppler effect");
+    expect(definedTerm("The placebo effect refers to an improvement that comes from expecting one.")).toBe("placebo effect");
+    expect(definedTerm("Deliberate practice is the habit of working at the edge of your ability.")).toBe("Deliberate practice");
+    const text = "The bending of light is called refraction when it passes from air into water.";
+    for (const type of ["book", "class"] as const) {
+      const cards = buildProject({ title: "Light", type }, [{ id: "p", text }]).lessons.flatMap((l) => l.cards);
+      expect(cards.find((c) => c.statement.startsWith("The bending"))?.cloze, type).toBe("refraction");
+    }
+  });
+
+  it("never lets a story outrank three ideas", () => {
+    expect(sentenceWeight("One afternoon the first thing I saw was a silver balloon tied to the bakery door.")).toBeLessThan(1);
+    const built = buildOffline({ title: "Eclipses" }, [
+      {
+        id: "e",
+        text:
+          "One afternoon the first thing I saw was a silver balloon tied to the bakery door. A lunar eclipse happens when the Earth passes directly between the Sun and the Moon. A total lunar eclipse occurs when the whole Moon falls inside the darkest part of Earth's shadow. A partial lunar eclipse occurs when only part of the Moon enters the darkest part of the shadow.",
+      },
+    ]);
+    const statements = built.lessons.flatMap((l) => l.cards.map((c) => c.statement)).join(" ");
+    expect(statements).not.toMatch(/silver balloon/);
+    expect(statements).toMatch(/total lunar eclipse/);
+  });
+
+  it("starts a mixed book upload from the pages with its ideas", () => {
+    const contents = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, text: `Contents ${i + 1} Deep Ocean Currents and How They Carry Heat ${30 + i} Tides ${40 + i} Waves ${50 + i}` }));
+    const body = { id: "b", text: "Sediment settles more quickly in still water because turbulence keeps particles suspended." };
+    const pages = [...contents, body];
+    const aside = asidePages(pages);
+    expect(aside.size).toBe(12);
+    expect(starterPageIds(pages.map((p) => p.id), new Set(), 12, aside)).toContain("b");
+    // Find more ideas, likewise: the body page comes in the first bite.
+    const now = new Date().toISOString();
+    const lib = {
+      projects: [{ id: "s", title: "Oceans", color: "blue", createdAt: now, focus: "ideas", quotesAsked: true, type: "book" }],
+      pages: pages.map((p, i) => ({ ...p, projectId: "s", kind: "photo", createdAt: new Date(Date.parse(now) + i).toISOString() })),
+      webStudy: { schema: 1, unbuilt: Object.fromEntries(pages.map((p) => [p.id, { projectId: "s", at: now }])) },
+    } as unknown as Library;
+    expect(nextBite(lib, "s", 12)).toContain("b");
+  });
+
+  it("makes no picture card from a photo of the copyright page", () => {
+    const pages = [
+      { id: "body", text: BOOK.intro },
+      { id: "photo", kind: "photo" as const, image: "img-1", heading: "Copyright", text: "Copyright © 2024 by Dana Reyes. All rights reserved. No part of this book may be reproduced without written permission." },
+    ];
+    const built = buildProject({ title: "The Practice Effect", type: "book" }, pages);
+    const pictured = built.lessons.flatMap((l) => (l.pictures ?? []).map((p) => p.pageId));
+    expect(pictured).not.toContain("photo");
+  });
 });
+

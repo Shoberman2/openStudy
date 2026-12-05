@@ -1,6 +1,6 @@
 // Offline lesson builder (spec section 4). Deterministic.
 import { isCode, onlyInCode } from "./code";
-import { DEFINED_TERM, sentenceWeight, studyPages } from "./importance";
+import { definedTerm, sentenceWeight, studyPages, withoutPointers } from "./importance";
 import { centroid, cosine, norm, sum, tfidf, type Vec } from "./tfidf";
 import { STOPWORDS, containsTerm, normalizeForDedupe, replaceTerm, splitSentences, stem, tokens, truncate, words, wordCount } from "./text";
 import { clamp, titleCase } from "./util";
@@ -288,9 +288,8 @@ function clozeTerm(s: Sent): string | undefined {
   });
 
   // A definition tests the term it defines (spec 44).
-  const defined = s.text.match(DEFINED_TERM);
-  const term = (defined?.[1] ?? defined?.[2])?.trim();
-  if (term && term.length >= 4 && !STOPWORDS.has(term.toLowerCase())) add(term, 7, 0);
+  const term = definedTerm(s.text);
+  if (term && term.length >= 4 && !STOPWORDS.has(term.toLowerCase()) && s.text.includes(term)) add(term, 7, 0);
 
   const property = s.text.match(/\b(?:is|are|be) ([a-z]{4,})(?=[.!?]?$)/i)?.[1];
   if (property && ["ed", "adj"].includes(shapeClass(property))) add(property, 6, 0);
@@ -313,10 +312,16 @@ function clozeTerm(s: Sent): string | undefined {
 export function pickClozes(sents: Sent[], max: number): { s: Sent; cloze: string }[] {
   const ranked = sents.slice().sort((a, b) => sum(b.vec) * (b.weight ?? 1) - sum(a.vec) * (a.weight ?? 1) || a.order - b.order);
   const picks: { s: Sent; cloze: string }[] = [];
-  for (const s of ranked) {
+  // Ideas first; stories and dialogue (weight under 1, spec 44) only fill a lesson with fewer than three.
+  const ideas = ranked.filter((s) => (s.weight ?? 1) >= 1);
+  const asides = ranked.filter((s) => (s.weight ?? 1) < 1);
+  for (const s of ideas) {
     if (picks.length >= max) break;
-    // Stories and dialogue (weight under 1, spec 44) only fill a lesson with fewer than three ideas.
-    if ((s.weight ?? 1) < 1 && picks.length >= Math.min(3, max)) continue;
+    const cloze = clozeTerm(s);
+    if (cloze) picks.push({ s, cloze });
+  }
+  for (const s of asides) {
+    if (picks.length >= Math.min(3, max)) break;
     const cloze = clozeTerm(s);
     if (cloze) picks.push({ s, cloze });
   }
@@ -389,7 +394,9 @@ export function buildOffline(project: { title: string; author?: string }, allPag
   const seen = new Set<string>();
   let order = 0;
   for (const p of pages) {
-    for (const s of splitSentences(p.text)) {
+    for (const raw of splitSentences(p.text)) {
+      // "As we saw in Chapter 1, wetlands slow storm surges" is studied as "Wetlands slow storm surges".
+      const s = withoutPointers(raw);
       const n = wordCount(s);
       if (n < 7 || n > 45) continue;
       const weight = sentenceWeight(s);

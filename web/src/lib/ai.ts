@@ -195,7 +195,7 @@ export async function buildLessons(
   const off = project.type === "class" ? { quotes: [] } : buildOffline(project, pages);
   const seen = new Set(res.quotes.map((q) => q.text.toLowerCase()));
   const quotes = [...res.quotes, ...off.quotes.filter((q) => !seen.has(q.text.toLowerCase()))].slice(0, 20);
-  return { result: withPictures({ lessons: res.lessons, quotes }, pages), smart: true };
+  return { result: withPictures({ lessons: res.lessons, quotes }, study), smart: true };
 }
 
 /** Read an image with Claude vision (spec 8.2). Returns null when unavailable so callers fall back to OCR. */
