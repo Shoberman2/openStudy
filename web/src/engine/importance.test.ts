@@ -332,4 +332,33 @@ describe("What is worth studying in a book (spec 44)", () => {
     expect(nextBite(lib, "s", 1)).toEqual(["star"]);
     expect(starterPageIds(["cr", "plain", "star"], new Set(["star"]), 1, asidePages(pages))).toEqual(["star"]);
   });
+
+  it("splits 50 KB of dots in linear time and builds from it (review round 4)", () => {
+    const started = performance.now();
+    buildOffline({ title: "Dots" }, [{ id: "d", text: `Notes\n${".".repeat(50000)} end` }]);
+    buildOffline({ title: "Initials" }, [{ id: "i", text: "A. ".repeat(15000) + "Wetlands slow storm surges by holding water back." }]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("keeps a lesson that quotes a notice, a list headed 'Contents of', and places with years", () => {
+    expect(
+      pageRole("The notice © 2024 credits the author. The words all rights reserved do not create additional rights under the law. Authors retain copyright automatically when they record original work."),
+    ).toBe("body");
+    expect(pageRole("Contents of the buffer kit\nSodium chloride 1\nMagnesium sulfate 2\nPotassium chloride 3\nKeep samples refrigerated before adding the indicator solution.")).toBe("body");
+    expect(withoutPointers("The treaties (Paris, 1919; Lausanne, 1923) redrew national borders after the war.")).toBe("The treaties (Paris, 1919; Lausanne, 1923) redrew national borders after the war.");
+  });
+
+  it("keeps a parenthesis that is part of the claim, and code spacing", () => {
+    expect(withoutPointers("The matcher must normalize whitespace before checking equality (compare strings case-insensitively).")).toBe(
+      "The matcher must normalize whitespace before checking equality (compare strings case-insensitively).",
+    );
+    expect(withoutPointers("The shell test `[ ! -f path ]` succeeds only when the file is absent.")).toBe("The shell test `[ ! -f path ]` succeeds only when the file is absent.");
+  });
+
+  it("keeps a defined name's last word, and a sentence about a link", () => {
+    expect(definedTerm("The process of training a model on labeled examples is called supervised learning.")).toBe("supervised learning");
+    expect(sentenceWeight("Use `https://example.com` as a test origin because browser origins include the scheme.")).toBeGreaterThan(0);
+    expect(sentenceWeight("See https://doi.org/10.0000/example for the full data set and the code.")).toBe(0);
+    expect(sentenceWeight("For more, visit www.example.com and download the worksheets for this chapter.")).toBe(0);
+  });
 });

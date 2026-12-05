@@ -12,9 +12,11 @@ const count = (text: string, re: RegExp) => (text.match(new RegExp(re.source, re
 const hits = (text: string, res: RegExp[]) => res.filter((r) => r.test(text)).length;
 
 // The copyright page. A lesson about publishing names copyright and ISBNs too, so a page also needs
-// one of its own marks: a © year, an ISBN number, "all rights reserved", the printer's line.
+// one of its own marks: the notice, an ISBN number, "all rights reserved", the printer's line (two of
+// them when the page reads as prose).
 const FRONT_MARK = [
-  /©\s?\d{4}|\bcopyright (©\s?)?\d{4}/i,
+  // The notice itself, "Copyright © 2024 by Dana Reyes" or "© 2024 Dana Reyes", not "the notice © 2024 credits".
+  /\b[Cc](opyright|OPYRIGHT) (©\s?)?\d{4}\b|©\s?\d{4},? (by )?[A-Z]/,
   /\bISBN[\s:-]{0,3}\d[\d\s-]{8,20}/i,
   /\ball rights reserved\b/i,
   /\b10 9 8 7 6 5 4 3 2 1\b|\b1 3 5 7 9 10 8 6 4 2\b/,
@@ -43,16 +45,20 @@ const REFERENCE = new RegExp(
   `^\\s*(?:see |cf\\.? |e\\.g\\.,? )?${NAME}(?<more> et al\\.?| (?:and|&) ${NAME})?,? (?:1[5-9]|20)\\d{2}(?<suffix>[a-z])?(?<page>, ?pp?\\. ?\\d+(?:[-–]\\d+)?)?\\s*$`,
   "u",
 );
-// Only what is surely a citation: several references, "et al.", two authors, a page or "2004a".
-// "(Paris, 1919)" reads the same as "(Smith, 1919)", so a lone name and year stay.
+// Only what is surely a citation: "et al.", two authors, a page or "2004a". "(Paris, 1919; Lausanne,
+// 1923)" reads the same as "(Smith, 1919; Jones, 1923)", so names with years alone stay.
 const isCitation = (inner: string) => {
   const parts = inner.split(";").map((part) => part.match(REFERENCE));
   if (parts.some((m) => !m)) return false;
-  return parts.length > 1 || parts.some((m) => m!.groups!.more || m!.groups!.suffix || m!.groups!.page);
+  return parts.some((m) => m!.groups!.more || m!.groups!.suffix || m!.groups!.page);
 };
-const spaced = (text: string) => text.replace(/[^\S\n]+/g, " ").replace(/ ([.,;:!?])/g, "$1");
+// A cut leaves a mark, so only the spaces it made are closed up ("markets (Miller et al., 1872)." becomes
+// "markets."), and code such as "[ ! -f path ]" keeps its own spacing.
+const CUT = "\u0000";
+// Callers pass text with single spaces, so each cut has at most one space on either side.
+const closeCuts = (text: string) => text.replace(/ ?\u0000+ ?(?=[.,;:!?]|$)/g, "").replace(/ ?\u0000+ ?/g, " ");
 /** The text without its in-sentence citations. */
-export const withoutCitations = (text: string) => spaced(text.replace(PAREN, (all, inner: string) => (isCitation(inner) ? " " : all)));
+export const withoutCitations = (text: string) => closeCuts(text.replace(PAREN, (all, inner: string) => (isCitation(inner) ? CUT : all)));
 const PRAISE = /\b(author of|bestselling|best-selling|New York Times|Washington Post|Wall Street Journal|a must[- ]read|riveting|captivating|page[- ]turner)\b/i;
 const ATTRIBUTION = /[—–] ?[A-Z][a-z]+ [A-Z]/;
 // Thanking people for the book, not gratitude as a subject ("Saying thank you lifts your mood" and
@@ -65,7 +71,7 @@ const ABOUT = /\b(lives|lived) (in|with)\b|\b(is|was) (a|an|the) ([a-z-]+ ){0,2}
 // a sign in the text too, so a chapter headed "Sources of Error" or "Index Funds" is still read.
 // Under its heading, a short book's contents or index counts too ("Preface 1 Methods 4 Results 9").
 const HEADING: [PageRole, RegExp, (t: Signals) => boolean][] = [
-  ["contents", /^(table of )?contents\b/i, (t) => t.pageNumbers >= 3 && (t.rising || t.risingAny) && !t.prose],
+  ["contents", /^(table of )?contents\b(?! (of|for|and|in|on|at|from|to)\b)/i, (t) => t.pageNumbers >= 3 && (t.rising || t.risingAny) && !t.prose],
   ["index", /^index\b/i, (t) => t.indexEntries >= 3 && t.runs >= 1 && !t.prose],
   ["notes", /^(notes|endnotes|bibliography|references|sources|works cited|further reading)\b/i, (t) => t.citations >= 3 && t.citationKinds >= 2 && !t.prose],
   ["praise", /^(advance )?praise for\b/i, (t) => t.praise >= 1 || t.attributions >= 1],
@@ -195,11 +201,11 @@ const LEAD_REF = new RegExp(
   "i",
 );
 // "(see Figure 3)", "(see Figure 3 (right panel))".
-const SEE_ALSO = /\((?:see|cf\.?|compare) (?:[^()]|\([^()]{0,80}\)){0,200}\)/gi;
+const SEE_ALSO = /\((?:see|cf\.) (?:[^()]|\([^()]{0,80}\)){0,200}\)/gi;
 
-/** The sentence without what only points elsewhere: "As we saw in Chapter 1, ", "(see Figure 3)" and "(Miller, 1872)". */
+/** The sentence without what only points elsewhere: "As we saw in Chapter 1, ", "(see Figure 3)" and "(Miller et al., 1872)". */
 export function withoutPointers(sentence: string): string {
-  const s = withoutCitations(sentence.replace(/\s+/g, " ").replace(SEE_ALSO, " ")).trim();
+  const s = closeCuts(withoutCitations(sentence.replace(/\s+/g, " ").replace(SEE_ALSO, CUT))).trim();
   const m = s.match(LEAD_REF);
   if (!m || m[0].length >= s.length) return s;
   const rest = s.slice(m[0].length);
@@ -208,7 +214,9 @@ export function withoutPointers(sentence: string): string {
 
 // Lines that only point somewhere else.
 const DROP = [
-  /https?:\/\/|www\.|\b[\w.+-]{1,64}@[\w-]{1,63}\.\w/i,
+  // A line that sends the reader to a link or an address; a line about one ("Use https://example.com as a
+  // test origin because ...") stays.
+  /^(see|visit|go to|read more|learn more|more at|available at|download|find (it|them|more) at|for more)\b.{0,80}(https?:\/\/|www\.)|^\s*(https?:\/\/|www\.)\S+\s*$|\b[\w.+-]{1,64}@[\w-]{1,63}\.\w/i,
   /\ball rights reserved\b|\bISBN[\s:-]{0,3}\d[\d\s-]{8,20}|\bcopyright (©|\(c\)|\d{4})|©\s?\d{4}/i,
   /\bibid\b|\bop\. cit\b/i,
   ACK,
@@ -223,9 +231,11 @@ const NAME_FIRST =
   /^(?:(?:The|A|An) )?((?:[A-Z][\p{Ll}’'-]+|[\p{Ll}-]+)(?: [\p{Ll}’'-]+){0,4}) (?:is|are) (?:defined as|the (?:process|practice|idea|principle|ability|tendency|study|habit|act|state) of)\b|^(?:(?:The|A|An) )?((?:[A-Z][\p{Ll}’'-]+)(?: [\p{Ll}’'-]+){0,4}) (?:refers? to|means)\b/u;
 // "The bending of light is called refraction ...": the term is the name it is given.
 const NAME_GIVEN = /\b(?:is|are) (?:often |also |sometimes |usually |commonly )?(?:called|known as|termed|named) (?:an? |the )?["“]?([A-Za-z][\w'’-]*(?: [A-Za-z][\w'’-]*){0,5})/;
-// A name runs until a common word ("evaporation even at ...") or a verb form ("acceleration measured in"),
-// but "law of motion" keeps its "of".
-const nameStop = (w: string, i: number) => (w.toLowerCase() !== "of" && STOPWORDS.has(w.toLowerCase())) || (i > 0 && /^[a-z]{3,}(ed|ing)$/.test(w));
+// A name runs until a common word ("evaporation even at ...") or a verb form before one ("acceleration
+// measured in"), but "law of motion" keeps its "of" and "supervised learning" its last word.
+const isSmallWord = (w?: string) => !!w && STOPWORDS.has(w.toLowerCase());
+const nameStop = (w: string, i: number, all: string[]) =>
+  (w.toLowerCase() !== "of" && isSmallWord(w)) || (i > 0 && /^[a-z]{3,}(ed|ing)$/.test(w) && isSmallWord(all[i + 1]));
 
 /** The term a definition defines, if the sentence is one: "refraction" in "... is called refraction when ...". */
 export function definedTerm(sentence: string): string | undefined {
