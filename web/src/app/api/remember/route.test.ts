@@ -102,6 +102,14 @@ describe("the remember MCP (spec 43)", () => {
     );
     const listRaw = await list.text();
     const tools = (listRaw.trim().startsWith("{") ? JSON.parse(listRaw) : JSON.parse(listRaw.split("\n").find((l) => l.startsWith("data:"))!.slice(5))).result.tools;
-    expect(tools[0].description).toMatch(/one for each such question in the order asked, then any remaining for the main points of an answered comparison/);
+    expect(tools[0].description).toMatch(/one for each eligible question you answered, in the order asked, then any remaining for the main points of an answered comparison/);
+    // Codex is shown only the tool description, so it says when to save and what to skip on its own.
+    expect(tools[0].description).toMatch(/^Call this after you answer a question the user asked you directly in this chat, without asking first/);
+    expect(tools[0].description).toMatch(/Judge each question in a message on its own/);
+    expect(tools[0].description).toMatch(/handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying/);
+    expect(tools[0].description).toMatch(/If you cannot tell whether a person asked you directly, do not save/);
+    expect(tools[0].description).toMatch(/confidential project details and personal details about anyone out of the question, answer and source/);
+    expect(tools[0].description).toMatch(/leave out a private source/);
+    expect(tools[0].description).toMatch(/the exact date it was true/);
   });
 });
