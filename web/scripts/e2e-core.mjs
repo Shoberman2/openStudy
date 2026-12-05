@@ -132,7 +132,7 @@ try {
   await page.getByText("Anything you want to learn, turned into lessons, a book and slides.").waitFor();
   check("landing renders", true, `${Date.now() - t0} ms`);
   {
-    // The book and slides section (spec 45) is there and both of its screens load.
+    // The book and slides section (spec 45) is there, showing the slide and the book page, and both screens load.
     const section = page.getByTestId("landing-book");
     const shown = (await section.count()) === 1;
     if (shown) await section.scrollIntoViewIfNeeded();
@@ -141,15 +141,14 @@ try {
           Promise.all(
             [...el.querySelectorAll("img")].map((img) => {
               img.loading = "eager";
-              return img.decode().then(
-                () => img.naturalWidth > 0,
-                () => false,
-              );
+              const ok = () => `${new URL(img.currentSrc || img.src).pathname}:${img.naturalWidth > 0}`;
+              return img.decode().then(ok, ok);
             }),
           ),
         )
       : [];
-    check("landing shows the book and slides with both screens loaded (spec 45)", loaded.length === 2 && loaded.every(Boolean), JSON.stringify(loaded));
+    const want = ["/book-page.png:true", "/book-slide.png:true"];
+    check("landing shows the book and slides with both screens loaded (spec 45)", JSON.stringify([...loaded].sort()) === JSON.stringify(want), JSON.stringify(loaded));
   }
 
   // 2. Onboarding (spec 6.2 / 8.6).

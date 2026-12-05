@@ -116,7 +116,7 @@ export default function Landing() {
               <div className="lg:order-2">
                 <h2 className="text-[30px] font-black leading-tight tracking-tight sm:text-[36px]">Review a whole set in one sitting</h2>
                 <p className="mt-3 max-w-[420px] text-[18px] leading-relaxed text-muted">
-                  Once a set has lessons, it reads as a short book made from your own pages, its key ideas first. Print it as a PDF, or play it as slides before the exam.
+                  The topics in a set can also be read as a short book, made from your own pages. Print it as a PDF, or play it as slides before the exam.
                 </p>
               </div>
               {/* The book page sits over the slide's bottom corner, below its sentence. */}
