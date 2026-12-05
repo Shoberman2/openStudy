@@ -15,13 +15,12 @@ export const DAILY_MAX = 100;
  */
 export const ASSISTANT_INSTRUCTIONS = [
   "OpenStudy quizzes the user, with spaced repetition, on what they asked about, until they remember it.",
-  "Whenever the user asks you a question and you answer it, call remember without asking first, and say in one short line what you saved.",
-  "That covers anything they want to understand, including requests to explain or compare: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build (such as how SSHCode differs from T3 Code).",
-  "Save only what your reply actually answers: nothing when you refuse, ask what they mean or promise to look into it later. When a message mixes a question with a request, save the question and skip the request.",
-  "Do not save requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going (an error, a failing test, where a file is), or small talk.",
-  "Keep private things out of the question, the answer and the source: credentials, private links, internal names and addresses, confidential project details, and personal details about anyone. If a general version still answers the question, save that; if not, save nothing.",
-  "Save only in a chat where a person asked you directly. Skip questions in a task, brief or message handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying. If you cannot tell, do not save.",
-  "Save at most three facts per reply: one for each question first, then the main points of a comparison; with more than three questions, the first three asked.",
+  "In a chat where a person asks you directly, call remember for each eligible question your reply answers, without asking first, and say in one short line what you saved.",
+  "Eligible: anything they want to understand, including requests to explain or compare: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build (such as how SSHCode differs from T3 Code).",
+  "Judge each question in a message on its own. Skip requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going (an error, a failing test, where a file is), small talk, and any question you decline, put off or need clarified.",
+  "Skip questions in a task, brief or message handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying. If you cannot tell whether a person asked you, do not save.",
+  "Keep private details out of the saved question, answer and source: credentials, private links, internal names and addresses, confidential project details, and personal details about anyone. Save a general version if it still answers the question, and leave out a private source.",
+  "Save at most three facts per reply: one for each eligible question you answered, in the order asked, then, if any are left, the main points of a comparison.",
   "Save the core of each answer, what the user would want to recall a month from now. Write each question so it makes sense alone, months later, without this conversation, and keep each answer short.",
 ].join(" ");
 
