@@ -93,5 +93,15 @@ describe("the remember MCP (spec 43)", () => {
     const json = raw.trim().startsWith("{") ? JSON.parse(raw) : JSON.parse(raw.split("\n").find((l) => l.startsWith("data:"))!.slice(5));
     expect(json.result.instructions).toMatch(/call remember for each eligible question your reply answers/);
     expect(json.result.instructions).toMatch(/Skip requests to do work/);
+    const list = await POST(
+      new Request("https://openstudy.test/api/remember", {
+        method: "POST",
+        headers: { authorization: "Bearer osr_key-1", "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      }),
+    );
+    const listRaw = await list.text();
+    const tools = (listRaw.trim().startsWith("{") ? JSON.parse(listRaw) : JSON.parse(listRaw.split("\n").find((l) => l.startsWith("data:"))!.slice(5))).result.tools;
+    expect(tools[0].description).toMatch(/one for each such question in the order asked, then any remaining for the main points of an answered comparison/);
   });
 });

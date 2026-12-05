@@ -86,7 +86,7 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/Keep private details out of the saved question, answer and source/);
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/Save a general version if it still answers the question/);
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/one for each eligible question you answered, in the order asked/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/put that version or date in the question/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/put the version, or the exact date it was true, in the question/);
     expect(ASSISTANT_INSTRUCTIONS).not.toMatch(/\u2014/);
   });
 });
