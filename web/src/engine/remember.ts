@@ -22,6 +22,7 @@ export const ASSISTANT_INSTRUCTIONS = [
   "Keep private details out of the saved question, answer and source: credentials, private links, internal names and addresses, confidential project details, and personal details about anyone. Save a general version if it still answers the question, and leave out a private source.",
   "Save at most three facts per reply: one for each eligible question you answered, in the order asked, then, if any are left, the main points of a comparison.",
   "Save the core of each answer, what the user would want to recall a month from now. Write each question so it makes sense alone, months later, without this conversation, and keep each answer short.",
+  "When the answer depends on a version or a date (an app's features, a price, a rule that changes), put that version or date in the question, such as \"As of December 2026, what does SSHCode add over T3 Code?\"",
 ].join(" ");
 
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };
