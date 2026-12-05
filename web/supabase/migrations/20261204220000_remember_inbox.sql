@@ -47,8 +47,8 @@ revoke all on public.remember_keys from anon, authenticated;
 grant select, insert, update, delete on public.remember_keys to service_role;
 
 -- Saves one fact for an account in one step (spec 43), under a lock per account, so two saves at once
--- can neither both add the same question (case and a closing question mark aside; the server tidies
--- spaces first) nor go past the day's limit. Returns saved, already_saved or daily_max. Server only.
+-- can neither go past the day's limit nor both add the same question (case and a closing question
+-- mark aside; the server tidies spaces first). Returns daily_max, already_saved or saved. Server only.
 create or replace function public.remember_save(p_user uuid, p_question text, p_answer text, p_source text, p_daily_max int)
 returns text
 language plpgsql
@@ -59,11 +59,12 @@ declare
   same text := lower(regexp_replace(p_question, '\?+$', ''));
 begin
   perform pg_advisory_xact_lock(hashtextextended('remember_save:' || p_user::text, 0));
-  if exists (select 1 from public.remember_inbox where user_id = p_user and lower(regexp_replace(question, '\?+$', '')) = same) then
-    return 'already_saved';
-  end if;
+  -- The limit first: a full day answers the same whether or not the question is saved.
   if (select count(*) from public.remember_inbox where user_id = p_user and created_at >= now() - interval '1 day') >= p_daily_max then
     return 'daily_max';
+  end if;
+  if exists (select 1 from public.remember_inbox where user_id = p_user and lower(regexp_replace(question, '\?+$', '')) = same) then
+    return 'already_saved';
   end if;
   insert into public.remember_inbox (user_id, question, answer, source) values (p_user, p_question, p_answer, p_source);
   return 'saved';

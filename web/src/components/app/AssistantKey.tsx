@@ -79,7 +79,7 @@ export function AssistantSection() {
           <div className="mt-4">
             <p className="text-[16px] font-bold">Your key. Copy it now: it is shown only this once.</p>
             <Copyable label="Copy key" text={fresh} />
-            <p className="mt-4 text-[16px] font-bold">For Claude Code, run this in Terminal (it replaces an older OpenStudy key):</p>
+            <p className="mt-4 text-[16px] font-bold">For Claude Code, run this in Terminal:</p>
             <Copyable
               label="Copy command"
               text={`claude mcp remove --scope local openstudy 2>/dev/null; claude mcp remove --scope user openstudy 2>/dev/null; claude mcp add --transport http --scope user openstudy ${url} --header "Authorization: Bearer ${fresh}"`}

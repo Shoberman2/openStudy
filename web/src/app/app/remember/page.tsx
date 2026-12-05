@@ -19,6 +19,7 @@ export default function RememberPage() {
   const [saved, setSaved] = useState(false);
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState("");
   const first = useRef<HTMLInputElement>(null);
 
@@ -52,8 +53,12 @@ export default function RememberPage() {
   // A fact an assistant saved (spec 43) leaves the account first: deleted only here, the next read of
   // the account would add it back.
   const forget = async (cardId: string) => {
+    if (removing) return;
+    setRemoving(true);
     const row = inboxRowOf(cardId);
-    if (row && !(await forgetInboxRow(row))) {
+    const gone = !row || (await forgetInboxRow(row));
+    setRemoving(false);
+    if (!gone) {
       setDeleteMsg("We could not delete it. Your assistant saved it to your account: sign in and try again.");
       return;
     }
@@ -119,10 +124,10 @@ export default function RememberPage() {
                     Next quiz {shortDate(c.srs.due)}
                     {deleting === c.id ? (
                       <>
-                        <button className="min-h-[44px] text-[16px] font-bold text-red" onClick={() => void forget(c.id)}>
-                          Delete this fact
+                        <button className="min-h-[44px] text-[16px] font-bold text-red" disabled={removing} onClick={() => void forget(c.id)}>
+                          {removing ? "Deleting..." : "Delete this fact"}
                         </button>
-                        <button className="min-h-[44px] text-[16px] font-bold" onClick={() => setDeleting(null)}>
+                        <button className="min-h-[44px] text-[16px] font-bold" disabled={removing} onClick={() => setDeleting(null)}>
                           Keep it
                         </button>
                       </>
