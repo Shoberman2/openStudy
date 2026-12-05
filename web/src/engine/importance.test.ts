@@ -361,4 +361,35 @@ describe("What is worth studying in a book (spec 44)", () => {
     expect(sentenceWeight("See https://doi.org/10.0000/example for the full data set and the code.")).toBe(0);
     expect(sentenceWeight("For more, visit www.example.com and download the worksheets for this chapter.")).toBe(0);
   });
+
+  it("reads a run of unclosed quotation marks once (review round 5)", () => {
+    const started = performance.now();
+    buildOffline({ title: "Quotes" }, [{ id: "q", text: `${"“".repeat(100000)} Wetlands slow storm surges by holding water back.` }]);
+    buildOffline({ title: "Marks" }, [{ id: "m", text: `${"\"“".repeat(25000)} Wetlands slow storm surges by holding water back.` }]);
+    buildOffline({ title: "Ends" }, [{ id: "e", verbatim: true, text: `Wetlands slow storm surges ${"'".repeat(50000)}x` }]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("keeps quoted notices, a 'Contents of' list, a long see-also, a link with a reason (review round 5)", () => {
+    expect(
+      pageRole(
+        "A copyright page opens with a notice such as “Copyright © 2024 by Dana Reyes”. The phrase “all rights reserved” often follows it, though it adds no rights under modern law. Authors hold copyright from the moment they record original work.",
+      ),
+    ).toBe("body");
+    expect(sentenceWeight("The notice © 2024 credits the author and identifies the year of publication.")).toBeGreaterThan(0);
+    expect(sentenceWeight("© 2024 Pearson Education, Inc.")).toBe(0);
+    expect(sentenceWeight("Copyright © 2024 by Dana Reyes and the Northfield Books editorial team, with every right reserved for the publisher.")).toBe(0);
+    expect(
+      pageRole(
+        "Contents of the buffer kit\nSodium chloride solution 10\nMagnesium sulfate solution 20\nPotassium chloride solution 30\nTris base buffer 40\nGlycerol stock 50\nKeep samples refrigerated before adding the indicator solution",
+      ),
+    ).toBe("body");
+    expect(withoutPointers("The soil must stay moist throughout germination (see Figure 3 for a dry period of two full days that triggers dormancy).")).toBe(
+      "The soil must stay moist throughout germination (see Figure 3 for a dry period of two full days that triggers dormancy).",
+    );
+    expect(sentenceWeight("Go to https://example.com over HTTP because automatic redirection cannot encrypt the first request.")).toBeGreaterThan(0);
+    expect(definedTerm("The process of training a model on labeled examples is called supervised learning because each example has a target.")).toBe("supervised learning");
+    expect(definedTerm("Acceleration is often called the rate of change measured in metres per second squared.")).toBe("rate of change");
+    expect(withoutPointers("Wetlands hold floodwater outside cities during storms (see Figure 3) (Miller et al., 1872).")).toBe("Wetlands hold floodwater outside cities during storms.");
+  });
 });

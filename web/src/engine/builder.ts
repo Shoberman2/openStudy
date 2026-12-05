@@ -216,11 +216,20 @@ export function shapeClass(w: string): string {
   return "other";
 }
 
+// Quote marks off both ends, in one pass (a regex anchored at the end retries from every mark of a run).
+function trimQuotes(text: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && "\"“‘'".includes(text[from])) from++;
+  while (to > from && "\"”’'".includes(text[to - 1])) to--;
+  return text.slice(from, to);
+}
+
 export function quoteCandidates(pages: BuildPage[], attribution?: string, max = 20): QuoteDraft[] {
   const out: QuoteDraft[] = [];
   const seen = new Set<string>();
   const push = (pageId: string, text: string) => {
-    const t = text.trim().replace(/^["“‘']+|["”’']+$/g, "").trim();
+    const t = trimQuotes(text.trim()).trim();
     const key = normalizeForDedupe(t);
     if (!key || seen.has(key)) return;
     seen.add(key);
@@ -228,9 +237,10 @@ export function quoteCandidates(pages: BuildPage[], attribution?: string, max = 
   };
   // 1. Verbatim Notes excerpts.
   for (const p of pages) if (p.verbatim && wordCount(p.text) <= 60 && wordCount(p.text) >= 4) push(p.id, p.text);
-  // 2. Text inside quotation marks.
+  // 2. Text inside quotation marks. An opening mark ends the search too, so a run of marks that never
+  // close is read once, not once per mark.
   for (const p of pages) {
-    const re = /[“"]([^”"]+)[”"]/g;
+    const re = /[“"]([^“”"]+)[”"]/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(p.text))) {
       const n = wordCount(m[1]);

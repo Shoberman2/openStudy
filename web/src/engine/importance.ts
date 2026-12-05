@@ -22,6 +22,9 @@ const FRONT_MARK = [
   /\b10 9 8 7 6 5 4 3 2 1\b|\b1 3 5 7 9 10 8 6 4 2\b/,
   /\bcataloging[- ]in[- ]publication\b/i,
 ];
+// Text outside quotation marks. Each quote is at most 200 characters, so a mark that never closes
+// costs one short look.
+const unquoted = (text: string) => text.replace(/[“"][^“”"\n]{0,200}[”"]/g, " ");
 const FRONT = [
   /\bcopyright\b|©/i,
   /\ball rights reserved\b/i,
@@ -56,7 +59,12 @@ const isCitation = (inner: string) => {
 // "markets."), and code such as "[ ! -f path ]" keeps its own spacing.
 const CUT = "\u0000";
 // Callers pass text with single spaces, so each cut has at most one space on either side.
-const closeCuts = (text: string) => text.replace(/ ?\u0000+ ?(?=[.,;:!?]|$)/g, "").replace(/ ?\u0000+ ?/g, " ");
+// Cuts next to each other ("storms (see Figure 3) (Miller et al., 1872).") close up as one.
+const closeCuts = (text: string) =>
+  text
+    .replace(/\u0000(?: ?\u0000)+/g, CUT)
+    .replace(/ ?\u0000+ ?(?=[.,;:!?]|$)/g, "")
+    .replace(/ ?\u0000+ ?/g, " ");
 /** The text without its in-sentence citations. */
 export const withoutCitations = (text: string) => closeCuts(text.replace(PAREN, (all, inner: string) => (isCitation(inner) ? CUT : all)));
 const PRAISE = /\b(author of|bestselling|best-selling|New York Times|Washington Post|Wall Street Journal|a must[- ]read|riveting|captivating|page[- ]turner)\b/i;
@@ -148,9 +156,13 @@ export function pageRole(text: string, heading?: string): PageRole {
     .map((l) => l.trim())
     .filter(Boolean);
   for (const [role, re, sign] of HEADING) if (start.some((l) => re.test(l)) && sign(t)) return role;
-  if (hits(body, FRONT) >= 2 && hits(body, FRONT_MARK) >= (t.prose ? 2 : 1)) return "front";
+  // A notice in quotation marks is an example a lesson gives, not the page's own.
+  const own = unquoted(body);
+  if (hits(own, FRONT) >= 2 && hits(own, FRONT_MARK) >= (t.prose ? 2 : 1)) return "front";
   if (t.indexEntries >= 8 && t.indexEntries / n > 0.12 && t.runs >= 3 && t.median >= 10 && sentenceEnds / n < 0.03) return "index";
-  if (t.pageNumbers >= 5 && t.pageNumbers / n > 0.08 && t.rising && sentenceEnds / n < 0.03) return "contents";
+  // "Contents of the buffer kit" names what is in something; its amounts are not page numbers.
+  const namedContents = start.some((l) => /^(table of )?contents (of|for|and|in|on|at|from|to)\b/i.test(l));
+  if (!namedContents && t.pageNumbers >= 5 && t.pageNumbers / n > 0.08 && t.rising && sentenceEnds / n < 0.03) return "contents";
   // Notes are lists of references, not sentences that cite their sources.
   if (t.citations >= 8 && t.citations / n > 0.06 && t.citationKinds >= 3 && !t.prose) return "notes";
   if (t.praise >= 2 && t.attributions >= 2) return "praise";
@@ -200,12 +212,15 @@ const LEAD_REF = new RegExp(
     ")",
   "i",
 );
-// "(see Figure 3)", "(see Figure 3 (right panel))".
+// "(see Figure 3)", "(see Figure 3 (right panel))". A longer one says something of its own ("(see
+// Figure 3 for a dry period of two full days that triggers dormancy)") and stays.
 const SEE_ALSO = /\((?:see|cf\.) (?:[^()]|\([^()]{0,80}\)){0,200}\)/gi;
+const SEE_ALSO_WORDS = 8;
 
 /** The sentence without what only points elsewhere: "As we saw in Chapter 1, ", "(see Figure 3)" and "(Miller et al., 1872)". */
 export function withoutPointers(sentence: string): string {
-  const s = closeCuts(withoutCitations(sentence.replace(/\s+/g, " ").replace(SEE_ALSO, CUT))).trim();
+  const cut = sentence.replace(/\s+/g, " ").replace(SEE_ALSO, (all) => (wordCount(all) <= SEE_ALSO_WORDS ? CUT : all));
+  const s = closeCuts(withoutCitations(cut)).trim();
   const m = s.match(LEAD_REF);
   if (!m || m[0].length >= s.length) return s;
   const rest = s.slice(m[0].length);
@@ -214,10 +229,7 @@ export function withoutPointers(sentence: string): string {
 
 // Lines that only point somewhere else.
 const DROP = [
-  // A line that sends the reader to a link or an address; a line about one ("Use https://example.com as a
-  // test origin because ...") stays.
-  /^(see|visit|go to|read more|learn more|more at|available at|download|find (it|them|more) at|for more)\b.{0,80}(https?:\/\/|www\.)|^\s*(https?:\/\/|www\.)\S+\s*$|\b[\w.+-]{1,64}@[\w-]{1,63}\.\w/i,
-  /\ball rights reserved\b|\bISBN[\s:-]{0,3}\d[\d\s-]{8,20}|\bcopyright (©|\(c\)|\d{4})|©\s?\d{4}/i,
+  /^\s*(https?:\/\/|www\.)\S+\s*$|\b[\w.+-]{1,64}@[\w-]{1,63}\.\w/i,
   /\bibid\b|\bop\. cit\b/i,
   ACK,
   /\b(in|over) the (next|following|coming) (chapter|section|part|few chapters)\b/i,
@@ -225,6 +237,17 @@ const DROP = [
   // A line that only sends the reader elsewhere: "See Chapter 4 for the exercises."
   /^see (chapter|part|section|figure|table|page|appendix) \w+/i,
 ];
+// A line that sends the reader to a link; one that gives a reason ("Go to https://example.com over HTTP
+// because ...") or is about the link ("Use https://example.com as a test origin ...") stays.
+const LINK = /^(see|visit|go to|read more|learn more|more at|available at|download|find (it|them|more) at|for more)\b.{0,80}(https?:\/\/|www\.)/i;
+// The copyright line, when it is one: it starts with the notice or is little else ("© 2024 Pearson
+// Education, Inc."). A sentence about it ("The notice © 2024 credits the author ...") and a notice in
+// quotation marks stay.
+const BOILERPLATE = /\ball rights reserved\b|\bISBN[\s:-]{0,3}\d[\d\s-]{8,20}|\bcopyright (©|\(c\)|\d{4})|©\s?\d{4}/i;
+const isBoilerplate = (s: string) => {
+  const own = unquoted(s);
+  return BOILERPLATE.test(own) && (/^(copyright|©|\(c\)|all rights reserved|isbn)/i.test(own) || wordCount(own) <= 12);
+};
 // What a reader should come away with.
 // "Deliberate practice is the habit of ...", "Feedback refers to ...": the term comes first.
 const NAME_FIRST =
@@ -234,8 +257,11 @@ const NAME_GIVEN = /\b(?:is|are) (?:often |also |sometimes |usually |commonly )?
 // A name runs until a common word ("evaporation even at ...") or a verb form before one ("acceleration
 // measured in"), but "law of motion" keeps its "of" and "supervised learning" its last word.
 const isSmallWord = (w?: string) => !!w && STOPWORDS.has(w.toLowerCase());
+// A verb form ends the name only before what it is done in, by or with ("acceleration measured in"),
+// so "supervised learning because ..." keeps "learning".
+const PLACE_WORD = new Set(["in", "on", "at", "by", "with", "from", "to", "for", "into", "onto", "over", "under", "through", "across", "as", "per", "via"]);
 const nameStop = (w: string, i: number, all: string[]) =>
-  (w.toLowerCase() !== "of" && isSmallWord(w)) || (i > 0 && /^[a-z]{3,}(ed|ing)$/.test(w) && isSmallWord(all[i + 1]));
+  (w.toLowerCase() !== "of" && isSmallWord(w)) || (i > 0 && /^[a-z]{3,}(ed|ing)$/.test(w) && PLACE_WORD.has((all[i + 1] ?? "").toLowerCase()));
 
 /** The term a definition defines, if the sentence is one: "refraction" in "... is called refraction when ...". */
 export function definedTerm(sentence: string): string | undefined {
@@ -273,7 +299,7 @@ const DIALOGUE = /^["“][^"”]{0,200}?[,.!?]["”]|["”],? (he|she|they|I|we)
  */
 export function sentenceWeight(sentence: string): number {
   const s = sentence.trim();
-  if (DROP.some((r) => r.test(s))) return 0;
+  if (DROP.some((r) => r.test(s)) || (LINK.test(s) && !CAUSE.test(s)) || isBoilerplate(s)) return 0;
   // A question in a book sets up its answer; the answer is the card.
   if (/\?["”’)]*$/.test(s)) return 0;
   let w = 1;
