@@ -129,7 +129,7 @@ try {
   // 1. Landing.
   const t0 = Date.now();
   await page.goto(`${BASE}/`);
-  await page.getByText("Anything you want to learn, turned into lessons.").waitFor();
+  await page.getByText("Anything you want to learn, turned into lessons, a book and slides.").waitFor();
   check("landing renders", true, `${Date.now() - t0} ms`);
 
   // 2. Onboarding (spec 6.2 / 8.6).

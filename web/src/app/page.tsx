@@ -26,6 +26,8 @@ export default function Landing() {
   const home = shot("ios-home.png");
   const pathShot = shot("ios-path.png");
   const lesson = shot("ios-lesson.png");
+  const bookPage = shot("book-page.png");
+  const bookSlide = shot("book-slide.png");
   return (
     <div className="overflow-x-hidden">
       <header className="mx-auto flex h-[72px] w-full max-w-[1120px] items-center justify-between px-4 sm:px-6">
@@ -43,7 +45,7 @@ export default function Landing() {
       <main>
         <section className="mx-auto w-full max-w-[1120px] px-4 pt-8 sm:px-6 sm:pt-14">
           <div className="mx-auto max-w-[760px] text-center">
-            <h1 className="display text-[40px] min-[400px]:text-[44px] lg:text-[48px]">Anything you want to learn, turned into lessons.</h1>
+            <h1 className="display text-[40px] min-[400px]:text-[44px] lg:text-[48px]">Anything you want to learn, turned into lessons, a book and slides.</h1>
             <p className="mx-auto mt-5 max-w-[600px] text-[18px] leading-relaxed text-muted sm:text-[19px]">
               Drop in book screenshots, class slides, PDFs, or a photo of the whiteboard. OpenStudy sorts it, builds the lessons, and plans your study days until it sticks.
             </p>
@@ -99,6 +101,42 @@ export default function Landing() {
             </figure>
           </div>
         </section>
+
+        {/* Spec 45: real screens of a sample set, read as a book and played as slides. */}
+        {bookPage && bookSlide && (
+          <section className="mx-auto w-full max-w-[1120px] px-4 pt-20 sm:px-6 sm:pt-28">
+            <div className="mx-auto grid max-w-[980px] items-center gap-10 lg:grid-cols-[560px_1fr]">
+              {/* The book page sits over the slide's bottom corner, below its sentence. */}
+              <div className="relative order-2 pb-[30%] pl-[18%] lg:order-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={bookSlide}
+                  alt="A slide from a study set: Criticism is futile because it puts a person on the defensive."
+                  width={2000}
+                  height={1250}
+                  loading="lazy"
+                  className="block w-full rounded-[20px] border-2 border-line bg-paper"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={bookPage}
+                  alt="The same set as a book: Chapter 1, Handling People, with its key ideas."
+                  width={840}
+                  height={1040}
+                  loading="lazy"
+                  className="absolute bottom-0 left-0 block w-[40%] rounded-[16px] border-2 border-line bg-paper shadow-[0_12px_32px_rgba(20,20,15,0.12)]"
+                />
+              </div>
+              <div className="order-1 lg:order-2">
+                <h2 className="text-[30px] font-black leading-tight tracking-tight sm:text-[36px]">Read it as a book, play it as slides</h2>
+                <p className="mt-3 max-w-[420px] text-[18px] leading-relaxed text-muted">
+                  Every set becomes a short book made from your own pages: key ideas first, then the terms, questions to check yourself and a final quiz. Save it as a PDF, or play
+                  it full screen before the exam.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className="mx-auto w-full max-w-[1120px] px-4 pt-20 sm:px-6 sm:pt-28">
           <div className="mx-auto grid max-w-[980px] items-center gap-10 lg:grid-cols-[1fr_520px]">
