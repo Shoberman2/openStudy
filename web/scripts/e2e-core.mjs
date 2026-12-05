@@ -358,6 +358,25 @@ try {
     await shot("path-dark");
     await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   }
+  // The set as a book and as slides (spec 45), with the focus question answered.
+  await focusSheet.waitFor({ state: "hidden" }).catch(() => undefined);
+  await page.getByTestId("open-book").click();
+  await page.getByTestId("study-book").waitFor();
+  {
+    const book = await textOf();
+    check("the set reads as a book: contents, a chapter, its key ideas (spec 45)", /Contents/.test(book) && /Chapter 1: /.test(book) && /Key Ideas|Terms to Know/.test(book));
+  }
+  await shot("book");
+  await page.goto(`${BASE}${projectHref}/slides`);
+  await page.getByTestId("slideshow").waitFor();
+  {
+    const first = await page.getByText(/^1 of \d+$/).innerText();
+    await page.keyboard.press("ArrowRight");
+    const second = await page.getByText(/^2 of \d+$/).count();
+    check("the set plays as slides, moved with the arrow keys (spec 45)", /^1 of \d+$/.test(first) && second === 1, first);
+  }
+  await shot("slides");
+  await page.goto(`${BASE}${projectHref}`);
   await page.getByTestId("practice-test").click();
   await page.getByRole("progressbar", { name: "Test progress" }).waitFor();
   check("practice test opens at two ready lessons", true);

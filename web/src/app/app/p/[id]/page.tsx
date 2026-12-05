@@ -59,6 +59,7 @@ export default function ProjectPage() {
   const canTest = readyCount >= PRACTICE_TEST_READY_LESSONS;
   const cardCount = (lid: string) => lib.cards.filter((c) => c.lessonId === lid).length;
   const themes = lessons.filter((l) => l.kind === "theme");
+  const hasBook = themes.some((l) => cardCount(l.id) > 0);
   // Spec 13.5: ask once, right after a set is built.
   // Asked once the first drill is done, so creating a set leads straight to questions (17.2).
   const askFocus = focusOpen || (!project.focusAsked && !project.sample && themes.length >= 2 && lessons.some((l) => l.sessions > 0));
@@ -156,6 +157,19 @@ export default function ProjectPage() {
               </span>
             )}
           </div>
+          {/* The set as a book and as slides (spec 45), once a topic has cards to read. */}
+          {hasBook && (
+            <div className="grid grid-cols-2 gap-4 sm:col-span-2">
+              <Link href={`/app/p/${project.id}/book`} className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-book">
+                <span className="block text-[14px] font-bold text-muted">Book</span>
+                <span className="mt-1 block text-[17px] font-extrabold text-blue">Read it</span>
+              </Link>
+              <Link href={`/app/p/${project.id}/slides`} className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-slides">
+                <span className="block text-[14px] font-bold text-muted">Slides</span>
+                <span className="mt-1 block text-[17px] font-extrabold text-blue">Play them</span>
+              </Link>
+            </div>
+          )}
         </section>
 
         {pages.length > 0 && (

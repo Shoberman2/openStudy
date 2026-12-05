@@ -74,7 +74,7 @@ function blankedStatement(card: Card): string {
   return c ? replaceTerm(card.statement, c, "____") : card.statement;
 }
 
-function factQuestion(card: Card): string {
+export function factQuestion(card: Card): string {
   // A definition card's answer is its term, so asking "What is <term>?" would give it away: show the definition.
   if (card.term && card.definition && normalizeAnswer(factAnswer(card)) === normalizeAnswer(card.term)) {
     const d = card.definition.replace(/[.\s]+$/, "");
@@ -86,7 +86,7 @@ function factQuestion(card: Card): string {
   return card.question?.trim() || blankedStatement(card);
 }
 
-function factAnswer(card: Card): string {
+export function factAnswer(card: Card): string {
   return card.answer?.trim() || (clozeOf(card) ? displayTerm(card, clozeOf(card)!) : card.statement);
 }
 
