@@ -5,6 +5,7 @@ import { buildOffline, type BuildResult } from "@/engine/builder";
 import { CATEGORY_NAMES } from "@/engine/categories";
 import { localAnswer, retrieve, type Passage } from "@/engine/ask";
 import { buildProject, wordLessons, type ClassPage } from "@/engine/classbuilder";
+import { studyPages } from "@/engine/importance";
 import { withPictures } from "@/engine/pictures";
 import { groupPages, orderByPageNumber, type GroupPage, type SuggestedGroup } from "@/engine/grouping";
 import type { Page, Profile, ProjectType } from "@/engine/types";
@@ -181,9 +182,11 @@ export async function buildLessons(
     const other = rest.length ? await buildLessons(project, rest, profile) : { result: { lessons: [], quotes: [] }, smart: false };
     return { result: { lessons: [...wordLessons(wordPages), ...other.result.lessons], quotes: other.result.quotes }, smart: other.smart };
   }
+  // A book's copyright page, contents, notes or index is not sent to be built from (spec 44).
+  const study = project.type === "class" ? pages : studyPages(pages);
   const res = await post<BuildResult>("/api/build", {
     project: { title: project.title, author: project.author, type: project.type },
-    pages: pages.map((p) => ({ id: p.id, text: [p.heading, p.text].filter(Boolean).join("\n") })),
+    pages: study.map((p) => ({ id: p.id, text: [p.heading, p.text].filter(Boolean).join("\n") })),
     profile: { goals: profile.goals, practice: profile.practice },
     wantQuotes: true,
   });

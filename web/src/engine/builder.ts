@@ -1,5 +1,6 @@
 // Offline lesson builder (spec section 4). Deterministic.
 import { isCode, onlyInCode } from "./code";
+import { DEFINED_TERM, sentenceWeight, studyPages } from "./importance";
 import { centroid, cosine, norm, sum, tfidf, type Vec } from "./tfidf";
 import { STOPWORDS, containsTerm, normalizeForDedupe, replaceTerm, splitSentences, stem, tokens, truncate, words, wordCount } from "./text";
 import { clamp, titleCase } from "./util";
@@ -31,6 +32,8 @@ export type Sent = {
   toks: { stem: string; surface: string }[];
   vec: Vec;
   order: number;
+  /** How much the sentence is worth studying (spec 44): a factor on its ranking, 1 when unset. */
+  weight?: number;
 };
 
 const IMPERATIVES = new Set([
@@ -284,6 +287,11 @@ function clozeTerm(s: Sent): string | undefined {
     add(term, rank, weight);
   });
 
+  // A definition tests the term it defines (spec 44).
+  const defined = s.text.match(DEFINED_TERM);
+  const term = (defined?.[1] ?? defined?.[2])?.trim();
+  if (term && term.length >= 4 && !STOPWORDS.has(term.toLowerCase())) add(term, 7, 0);
+
   const property = s.text.match(/\b(?:is|are|be) ([a-z]{4,})(?=[.!?]?$)/i)?.[1];
   if (property && ["ed", "adj"].includes(shapeClass(property))) add(property, 6, 0);
 
@@ -301,12 +309,14 @@ function clozeTerm(s: Sent): string | undefined {
   return [...candidates].sort(([, a], [, b]) => b.rank - a.rank || b.weight - a.weight)[0]?.[0];
 }
 
-/** Highest TF-IDF-sum sentences, each with its best cloze term. Returned in reading order. */
+/** Highest TF-IDF-sum sentences (times their weight, spec 44), each with its best cloze term. Returned in reading order. */
 export function pickClozes(sents: Sent[], max: number): { s: Sent; cloze: string }[] {
-  const ranked = sents.slice().sort((a, b) => sum(b.vec) - sum(a.vec) || a.order - b.order);
+  const ranked = sents.slice().sort((a, b) => sum(b.vec) * (b.weight ?? 1) - sum(a.vec) * (a.weight ?? 1) || a.order - b.order);
   const picks: { s: Sent; cloze: string }[] = [];
   for (const s of ranked) {
     if (picks.length >= max) break;
+    // Stories and dialogue (weight under 1, spec 44) only fill a lesson with fewer than three ideas.
+    if ((s.weight ?? 1) < 1 && picks.length >= Math.min(3, max)) continue;
     const cloze = clozeTerm(s);
     if (cloze) picks.push({ s, cloze });
   }
@@ -371,8 +381,10 @@ export function clozeDraft(s: Sent, cloze: string, allClozes: string[], topProje
   };
 }
 
-export function buildOffline(project: { title: string; author?: string }, pages: BuildPage[]): BuildResult {
-  // 1. Sentences.
+export function buildOffline(project: { title: string; author?: string }, allPages: BuildPage[]): BuildResult {
+  // 0. Only the book's ideas (spec 44): not its copyright page, contents, praise, notes or index.
+  const pages = studyPages(allPages);
+  // 1. Sentences, without the ones that only point elsewhere.
   const sents: Omit<Sent, "vec">[] = [];
   const seen = new Set<string>();
   let order = 0;
@@ -380,10 +392,12 @@ export function buildOffline(project: { title: string; author?: string }, pages:
     for (const s of splitSentences(p.text)) {
       const n = wordCount(s);
       if (n < 7 || n > 45) continue;
+      const weight = sentenceWeight(s);
+      if (!weight) continue;
       const key = normalizeForDedupe(s);
       if (seen.has(key)) continue;
       seen.add(key);
-      sents.push({ text: s, pageId: p.id, header: p.header, toks: tokens(s), order: order++ });
+      sents.push({ text: s, pageId: p.id, header: p.header, toks: tokens(s), order: order++, weight });
     }
   }
   const quotes = quoteCandidates(pages, project.author);
