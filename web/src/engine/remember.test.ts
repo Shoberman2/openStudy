@@ -74,10 +74,14 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(inboxRowOf("k3j2h1")).toBeNull();
   });
 
-  it("tells assistants to save lasting facts only, never the user's own work or private details", () => {
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/call remember once/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Never save the user's own code, files, projects/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/facts that will soon change/);
+  it("tells assistants to save every question the user asks, never requests for work, other agents' briefs or private details", () => {
+    // Spencer, 2026-12-05: every question he asks, including about the tools he uses or builds (spec 43).
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Whenever the user asks you a question, answer it, then call remember/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/how SSHCode differs from T3 Code/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Do not save requests to do work/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/anything private \(keys, passwords/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/never ones in a brief or a message from another agent/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/at most three facts/);
     expect(ASSISTANT_INSTRUCTIONS).not.toMatch(/\u2014/);
   });
 });

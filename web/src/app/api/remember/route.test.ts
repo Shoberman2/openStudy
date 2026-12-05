@@ -91,7 +91,7 @@ describe("the remember MCP (spec 43)", () => {
     expect(res.status).toBe(200);
     const raw = await res.text();
     const json = raw.trim().startsWith("{") ? JSON.parse(raw) : JSON.parse(raw.split("\n").find((l) => l.startsWith("data:"))!.slice(5));
-    expect(json.result.instructions).toMatch(/call remember once/);
-    expect(json.result.instructions).toMatch(/Never save the user's own code/);
+    expect(json.result.instructions).toMatch(/Whenever the user asks you a question, answer it, then call remember/);
+    expect(json.result.instructions).toMatch(/Do not save requests to do work/);
   });
 });

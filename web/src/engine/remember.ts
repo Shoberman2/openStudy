@@ -14,11 +14,13 @@ export const DAILY_MAX = 100;
  * without any setup of their own.
  */
 export const ASSISTANT_INSTRUCTIONS = [
-  "OpenStudy quizzes the user, with spaced repetition, on facts they looked up, until they remember them.",
-  "After you answer a question whose answer is lasting knowledge worth learning (a definition, a name, a date, a number, a formula, a rule, how something works), call remember once, without asking first, and say in one short line what you saved.",
-  "Save the core fact, not the detail around it: the one idea the user would want to recall a month from now. Skip side remarks, examples, caveats and anything they can easily look up again when needed.",
-  "Never save the user's own code, files, projects, errors, tasks, plans, messages or anything private about them or other people; nor small talk, opinions, advice for one situation, or facts that will soon change (prices, news, scores, schedules).",
-  "Save at most three facts from one answer. Write each question so it makes sense alone, months later, without this conversation.",
+  "OpenStudy quizzes the user, with spaced repetition, on what they asked about, until they remember it.",
+  "Whenever the user asks you a question, answer it, then call remember without asking first, and say in one short line what you saved.",
+  "That covers anything they want to understand: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build, including comparisons (such as how SSHCode differs from T3 Code).",
+  "Do not save requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going (an error, a failing test, where a file is), small talk, or anything private (keys, passwords, personal details about them or other people).",
+  "Save only questions a person asks you, never ones in a brief or a message from another agent.",
+  "Save the core of the answer, not the detail around it: what the user would want to recall a month from now. A long answer or a comparison becomes at most three facts, one point each.",
+  "Write each question so it makes sense alone, months later, without this conversation, and keep each answer short.",
 ].join(" ");
 
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };

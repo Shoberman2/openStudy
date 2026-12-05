@@ -68,8 +68,8 @@ export function AssistantSection() {
       <div className="rounded-[16px] bg-shelf p-4">
         <p className="text-[18px] font-extrabold">Learn what you ask your AI</p>
         <p className="mt-1 text-[16px] font-semibold text-muted">
-          Connect Claude Code, Codex, Cursor or another assistant that takes MCP servers. When you ask it something worth knowing, it saves the question and the answer to Looked
-          Up, and you are quizzed on it from the next day.
+          Connect Claude Code, Codex, Cursor or another assistant that takes MCP servers. When you ask it a question, it saves the question and the answer to Looked Up, and you
+          are quizzed on it from the next day.
         </p>
 
         {info === undefined && <p className="mt-3 text-[16px] font-semibold text-muted">Checking your key...</p>}
