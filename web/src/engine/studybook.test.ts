@@ -12,11 +12,11 @@ const CARNEGIE = "smpcarnegi";
 const BIO = "smpbio101";
 
 // A set built the way the app builds one, from notes.
-function builtSet(texts: string[]): { lib: Library; id: string } {
-  const pages = texts.map((text, i) => ({ id: `note${i}`, text }));
+function builtSet(texts: string[], type: "other" | "class" = "other"): { lib: Library; id: string } {
+  const pages = texts.map((text, i) => ({ id: `note${i}`, text, ...(type === "class" ? { kind: "note" as const, sourceName: "notes.txt" } : {}) }));
   const id = "builtset";
-  const made = materialize(id, buildProject({ title: "Notes", type: "other" }, pages), []);
-  return { lib: createProject(lib(), { title: "Notes", focus: "ideas", quotesAsked: true, type: "other" }, [], { ...made, projectId: id }), id };
+  const made = materialize(id, buildProject({ title: "Notes", type }, pages), []);
+  return { lib: createProject(lib(), { title: "Notes", focus: "ideas", quotesAsked: true, type }, [], { ...made, projectId: id }), id };
 }
 
 describe("A study set as a book (spec 45)", () => {
@@ -245,5 +245,33 @@ describe("Built sets as a book (spec 45, review round 1)", () => {
     const book: StudyBook = { title: "Seven", type: "class", pages: 7, chapters: [1, 2, 3, 4, 5, 6, 7].map(chapter), quiz: [], glossary: [], quotes: [] };
     const slides = bookSlides(book);
     expect(slides[slides.length - 1]).toMatchObject({ kind: "recap", lines: [1, 2, 3, 4, 5, 6, 7].map((n) => `Idea ${n}.`) });
+  });
+
+  it("prints a definition sentence once, under Terms to Know (review round 4)", () => {
+    for (const sentence of ["Mitosis is the process by which a cell divides.", "Mitosis means the process by which a cell divides."]) {
+      const { lib: l, id } = builtSet([sentence], "class");
+      const book = studyBook(l, id)!;
+      const printed = book.chapters.flatMap((c) => [c.summary, ...c.keyIdeas, ...c.more.flat(), ...c.terms.map((t) => t.definition)]).filter(Boolean);
+      const mentions = printed.filter((x) => /cell divides/.test(x));
+      expect(mentions.length, `${sentence}: ${JSON.stringify(book.chapters.map((c) => ({ s: c.summary, k: c.keyIdeas, t: c.terms })))}`).toBe(1);
+      expect(book.chapters.flatMap((c) => c.terms.map((t) => t.term))).toContain("Mitosis");
+    }
+  });
+
+  it("captions a picture with what its card says it shows (review round 4)", () => {
+    const l = lib();
+    const theme = l.lessons.find((x) => x.projectId === BIO && x.kind === "theme")!;
+    const project = l.projects.find((x) => x.id === BIO)!;
+    const withPicture: Library = {
+      ...l,
+      projects: [...l.projects, { ...project, id: "p", title: "Cells" }],
+      pages: [...l.pages, { ...l.pages[0], id: "pg", projectId: "p", text: "Mitochondria diagram", image: "img-1", heading: undefined, header: undefined }],
+      lessons: [...l.lessons, { ...theme, id: "l", projectId: "p", title: "Pictures", summary: "" }],
+      cards: [...l.cards, { id: "pic", lessonId: "l", projectId: "p", pageId: "pg", kind: "picture", statement: "Mitochondria diagram", question: "What does this page show?", srs: newSrs() }],
+    };
+    const book = studyBook(withPicture, "p")!;
+    expect(book.chapters[0].figures[0].caption).toBe("Mitochondria diagram");
+    const slides = bookSlides(book);
+    expect(slides[slides.length - 1]).toMatchObject({ kind: "recap", lines: ["Mitochondria diagram"] });
   });
 });

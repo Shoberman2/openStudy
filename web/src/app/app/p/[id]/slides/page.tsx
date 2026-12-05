@@ -129,7 +129,8 @@ export default function SlidesPage() {
         aria-label={`Slide ${at + 1} of ${total}`}
       >
         <div className="my-auto flex w-full justify-center">
-          <SlideView key={at} slide={slide} />
+          {/* Keyed by what the slide is, so a different slide at the same place (the deck changed) starts fresh. */}
+        <SlideView key={`${at}:${JSON.stringify(slide)}`} slide={slide} />
         </div>
       </main>
       {/* Which chapter this slide is from, under the slide, never above its words. */}

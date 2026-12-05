@@ -4,7 +4,7 @@ import { isCode } from "./code";
 import { factAnswer, factQuestion, isConcept } from "./exercises";
 import { sentenceWeight } from "./importance";
 import { projectLessons } from "./library";
-import { normalizeForDedupe } from "./text";
+import { normalizeForDedupe, truncate } from "./text";
 import type { Card, Lesson, Library, ProjectType } from "./types";
 
 export type BookQuestion = { id: string; prompt: string; choices: string[]; answer: string; chapter: number };
@@ -112,8 +112,17 @@ function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string,
     return !!lead && (k === lead || (lead.length >= 20 && k.startsWith(lead)));
   };
   const central = ideas.find((c) => isLead(c.statement));
-  // A summary that is one of the terms is printed under Terms to Know instead.
-  const termLead = !central && cards.filter(isTerm).some((c) => isLead(c.statement) || isLead(c.definition!) || isLead(`${c.term} ${c.definition}`));
+  // A summary that is one of the terms ("Mitosis is the process by which a cell divides", "Osmosis: water
+  // moving ...") is printed under Terms to Know instead.
+  const termLead =
+    !central &&
+    cards.filter(isTerm).some((c) => {
+      const [t, d] = [c.term!.trim(), c.definition!.trim()];
+      const nt = normalizeForDedupe(t);
+      const nd = normalizeForDedupe(d);
+      if (nt && nd && lead.startsWith(nt) && lead.endsWith(nd)) return true;
+      return [c.statement, d, `${t} ${d}`, `${t} is ${d}`, `${t} are ${d}`, `${t} means ${d}`, `${t} refers to ${d}`].some(isLead);
+    });
   const summary = central || termLead ? "" : lesson.summary.trim();
   // The most important ideas first; the rest keep the order of the pages. The central idea leads, so the
   // slides (which show the first two) keep it too.
@@ -133,9 +142,16 @@ function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string,
     lastPage = c.pageId;
   }
   const terms = cards.filter(isTerm).map((c) => ({ term: c.term!.trim(), definition: c.definition!.trim(), code: isCode(c.term!) }));
+  // A picture's caption: the heading it was asked about, else what the card says it shows ("Mitochondria
+  // diagram"), unless the chapter already prints those words as an idea.
+  const printed = new Set(ideas.map((c) => normalizeForDedupe(c.statement)));
   const figures = cards
     .filter((c) => c.kind === "picture" && c.pageId && images.has(c.pageId))
-    .map((c) => ({ cardId: c.id, image: images.get(c.pageId!)!, caption: c.question?.replace(/^What's on this page about (.+)\?$/, "$1").replace(/^What does this page show\?$/, "") || "" }));
+    .map((c) => {
+      const heading = c.question?.match(/^What's on this page about (.+)\?$/)?.[1];
+      const shows = c.statement.trim() && !printed.has(normalizeForDedupe(c.statement)) ? truncate(c.statement.trim(), 140) : "";
+      return { cardId: c.id, image: images.get(c.pageId!)!, caption: heading || shows };
+    });
   const check = cards
     .map((c, i) => ({ c, i }))
     .sort((a, b) => questionRank(a.c) - questionRank(b.c) || a.i - b.i)
