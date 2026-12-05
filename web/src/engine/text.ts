@@ -56,12 +56,14 @@ export function splitSentences(text: string): string[] {
   if (!clean) return [];
   const out: string[] = [];
   let start = 0;
-  const re = /[.?!]+["'”’)]*(?=\s+["'“‘(]?[A-Z])/g;
+  // Only from the first mark of a run ("...", "?!"), so a long run of dots is read once, not once per dot.
+  const re = /(?<![.?!])[.?!]+["'”’)]*(?=\s+["'“‘(]?[A-Z])/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(clean))) {
     const end = m.index + m[0].length;
-    const before = clean.slice(start, m.index);
-    const lastWord = (before.split(/\s+/).pop() ?? "").toLowerCase().replace(/^["'(“]/, "");
+    // The word before the mark, found from the mark back, so skipped abbreviations cost nothing extra.
+    const from = Math.max(start, clean.lastIndexOf(" ", m.index - 1) + 1);
+    const lastWord = clean.slice(from, m.index).toLowerCase().replace(/^["'(“]/, "");
     if (m[0].startsWith(".") && (ABBREVIATIONS.includes(lastWord) || /^[a-z]$/.test(lastWord))) continue;
     out.push(clean.slice(start, end).trim());
     start = end;

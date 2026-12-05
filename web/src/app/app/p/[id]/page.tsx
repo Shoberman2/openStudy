@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { asidePages } from "@/engine/importance";
 import { withoutSkipped } from "@/engine/salience";
 import { appendPilotEvent } from "@/engine/pilot";
 import { markBuilt, nextBite, pagesGained, readingOrder, restrictBuild, STARTER_PAGES, unbuiltPageIds } from "@/engine/triage";
@@ -71,7 +72,11 @@ export default function ProjectPage() {
     // The next 12 in reading order, so a set is built front to back.
     const ids = nextBite(lib, project.id);
     const bite = readingOrder(lib.pages.filter((p) => ids.includes(p.id)));
-    const { result } = await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(bite), lib.profile);
+    // Only a book's contents, notes or index are left (spec 44): nothing in them to learn, so they stop waiting.
+    const onlyAside = project.type !== "class" && lessons.length > 0 && asidePages(bite).size === bite.length;
+    const { result } = onlyAside
+      ? { result: { lessons: [], quotes: [] } }
+      : await buildLessons({ title: project.title, author: project.author, type: project.type }, toBuildPages(bite), lib.profile);
     try {
       // Against what every tab has stored: pages another tab already built, moved or deleted are left out.
       await commitChange((l) => {

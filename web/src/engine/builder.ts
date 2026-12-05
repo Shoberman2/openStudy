@@ -1,5 +1,6 @@
 // Offline lesson builder (spec section 4). Deterministic.
 import { isCode, onlyInCode } from "./code";
+import { definedTerm, sentenceWeight, studyPages, withoutPointers } from "./importance";
 import { centroid, cosine, norm, sum, tfidf, type Vec } from "./tfidf";
 import { STOPWORDS, containsTerm, normalizeForDedupe, replaceTerm, splitSentences, stem, tokens, truncate, words, wordCount } from "./text";
 import { clamp, titleCase } from "./util";
@@ -31,6 +32,8 @@ export type Sent = {
   toks: { stem: string; surface: string }[];
   vec: Vec;
   order: number;
+  /** How much the sentence is worth studying (spec 44): a factor on its ranking, 1 when unset. */
+  weight?: number;
 };
 
 const IMPERATIVES = new Set([
@@ -213,11 +216,20 @@ export function shapeClass(w: string): string {
   return "other";
 }
 
+// Quote marks off both ends, in one pass (a regex anchored at the end retries from every mark of a run).
+function trimQuotes(text: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && "\"“‘'".includes(text[from])) from++;
+  while (to > from && "\"”’'".includes(text[to - 1])) to--;
+  return text.slice(from, to);
+}
+
 export function quoteCandidates(pages: BuildPage[], attribution?: string, max = 20): QuoteDraft[] {
   const out: QuoteDraft[] = [];
   const seen = new Set<string>();
   const push = (pageId: string, text: string) => {
-    const t = text.trim().replace(/^["“‘']+|["”’']+$/g, "").trim();
+    const t = trimQuotes(text.trim()).trim();
     const key = normalizeForDedupe(t);
     if (!key || seen.has(key)) return;
     seen.add(key);
@@ -225,9 +237,10 @@ export function quoteCandidates(pages: BuildPage[], attribution?: string, max = 
   };
   // 1. Verbatim Notes excerpts.
   for (const p of pages) if (p.verbatim && wordCount(p.text) <= 60 && wordCount(p.text) >= 4) push(p.id, p.text);
-  // 2. Text inside quotation marks.
+  // 2. Text inside quotation marks. An opening mark ends the search too, so a run of marks that never
+  // close is read once, not once per mark.
   for (const p of pages) {
-    const re = /[“"]([^”"]+)[”"]/g;
+    const re = /[“"]([^“”"]+)[”"]/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(p.text))) {
       const n = wordCount(m[1]);
@@ -284,6 +297,10 @@ function clozeTerm(s: Sent): string | undefined {
     add(term, rank, weight);
   });
 
+  // A definition tests the term it defines (spec 44).
+  const term = definedTerm(s.text);
+  if (term && term.length >= 4 && !STOPWORDS.has(term.toLowerCase()) && s.text.includes(term)) add(term, 7, 0);
+
   const property = s.text.match(/\b(?:is|are|be) ([a-z]{4,})(?=[.!?]?$)/i)?.[1];
   if (property && ["ed", "adj"].includes(shapeClass(property))) add(property, 6, 0);
 
@@ -301,12 +318,20 @@ function clozeTerm(s: Sent): string | undefined {
   return [...candidates].sort(([, a], [, b]) => b.rank - a.rank || b.weight - a.weight)[0]?.[0];
 }
 
-/** Highest TF-IDF-sum sentences, each with its best cloze term. Returned in reading order. */
+/** Highest TF-IDF-sum sentences (times their weight, spec 44), each with its best cloze term. Returned in reading order. */
 export function pickClozes(sents: Sent[], max: number): { s: Sent; cloze: string }[] {
-  const ranked = sents.slice().sort((a, b) => sum(b.vec) - sum(a.vec) || a.order - b.order);
+  const ranked = sents.slice().sort((a, b) => sum(b.vec) * (b.weight ?? 1) - sum(a.vec) * (a.weight ?? 1) || a.order - b.order);
   const picks: { s: Sent; cloze: string }[] = [];
-  for (const s of ranked) {
+  // Ideas first; stories and dialogue (weight under 1, spec 44) only fill a lesson with fewer than three.
+  const ideas = ranked.filter((s) => (s.weight ?? 1) >= 1);
+  const asides = ranked.filter((s) => (s.weight ?? 1) < 1);
+  for (const s of ideas) {
     if (picks.length >= max) break;
+    const cloze = clozeTerm(s);
+    if (cloze) picks.push({ s, cloze });
+  }
+  for (const s of asides) {
+    if (picks.length >= Math.min(3, max)) break;
     const cloze = clozeTerm(s);
     if (cloze) picks.push({ s, cloze });
   }
@@ -371,19 +396,27 @@ export function clozeDraft(s: Sent, cloze: string, allClozes: string[], topProje
   };
 }
 
-export function buildOffline(project: { title: string; author?: string }, pages: BuildPage[]): BuildResult {
-  // 1. Sentences.
+export function buildOffline(project: { title: string; author?: string }, allPages: BuildPage[]): BuildResult {
+  // 0. Only the book's ideas (spec 44): not its copyright page, contents, praise, notes or index.
+  const pages = studyPages(allPages);
+  // 1. Sentences, without the ones that only point elsewhere.
   const sents: Omit<Sent, "vec">[] = [];
   const seen = new Set<string>();
   let order = 0;
   for (const p of pages) {
-    for (const s of splitSentences(p.text)) {
+    for (const raw of splitSentences(p.text)) {
+      // Longer than any card can be (45 words): not read further.
+      if (raw.length > 600) continue;
+      // "As we saw in Chapter 1, wetlands slow storm surges" is studied as "Wetlands slow storm surges".
+      const s = withoutPointers(raw);
       const n = wordCount(s);
       if (n < 7 || n > 45) continue;
+      const weight = sentenceWeight(s);
+      if (!weight) continue;
       const key = normalizeForDedupe(s);
       if (seen.has(key)) continue;
       seen.add(key);
-      sents.push({ text: s, pageId: p.id, header: p.header, toks: tokens(s), order: order++ });
+      sents.push({ text: s, pageId: p.id, header: p.header, toks: tokens(s), order: order++, weight });
     }
   }
   const quotes = quoteCandidates(pages, project.author);
