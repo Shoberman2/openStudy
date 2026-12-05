@@ -5,7 +5,7 @@ import { buildOffline, type BuildResult } from "@/engine/builder";
 import { CATEGORY_NAMES } from "@/engine/categories";
 import { localAnswer, retrieve, type Passage } from "@/engine/ask";
 import { buildProject, wordLessons, type ClassPage } from "@/engine/classbuilder";
-import { studyPages } from "@/engine/importance";
+import { isBodyPage, studyPages } from "@/engine/importance";
 import { withPictures } from "@/engine/pictures";
 import { groupPages, orderByPageNumber, type GroupPage, type SuggestedGroup } from "@/engine/grouping";
 import type { Page, Profile, ProjectType } from "@/engine/types";
@@ -195,7 +195,8 @@ export async function buildLessons(
   const off = project.type === "class" ? { quotes: [] } : buildOffline(project, pages);
   const seen = new Set(res.quotes.map((q) => q.text.toLowerCase()));
   const quotes = [...res.quotes, ...off.quotes.filter((q) => !seen.has(q.text.toLowerCase()))].slice(0, 20);
-  return { result: withPictures({ lessons: res.lessons, quotes }, study), smart: true };
+  // A photo of a book's copyright page or contents gives no picture card, even alone (spec 44).
+  return { result: withPictures({ lessons: res.lessons, quotes }, project.type === "class" ? pages : pages.filter(isBodyPage)), smart: true };
 }
 
 /** Read an image with Claude vision (spec 8.2). Returns null when unavailable so callers fall back to OCR. */

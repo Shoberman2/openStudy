@@ -18,7 +18,7 @@ import {
   type Sent,
 } from "./builder";
 import { cleanFileTitle } from "./formats";
-import { studyPages } from "./importance";
+import { isBodyPage } from "./importance";
 import { withPictures } from "./pictures";
 import { centroid, cosine, tfidf } from "./tfidf";
 import { normalizeForDedupe, splitSentences, tokens, truncate, wordCount } from "./text";
@@ -353,7 +353,7 @@ export function buildProject(project: { title: string; author?: string; type?: P
   const hasFiles = pages.some((p) => p.kind && p.kind !== "screenshot" && p.kind !== "note");
   const asClass = project.type === "class" || (project.type !== "book" && hasFiles);
   const built = asClass ? buildClass(project, pages) : buildOffline(project, pages);
-  // A photo of a book's copyright page or contents gives no picture card either (spec 44).
-  return withPictures(conceptCards(built), asClass ? pages : studyPages(pages));
+  // A photo of a book's copyright page or contents gives no picture card, even alone (spec 44).
+  return withPictures(conceptCards(built), asClass ? pages : pages.filter(isBodyPage));
 }
 

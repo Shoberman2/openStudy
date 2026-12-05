@@ -99,15 +99,19 @@ export const REASON_COPY: Record<TriageReason, string> = {
 export const STARTER_PAGES = 12;
 
 /**
- * The starter bite of a set: pages holding starred ideas first, then the rest in reading order, and a
- * book's pages around its ideas (`aside`: contents, notes, index, spec 44) last.
+ * The starter bite of a set: a book's pages with its ideas before the pages around them (`aside`:
+ * contents, notes, index, spec 44), and within each, pages holding starred ideas first (spec 23).
  */
 export function starterPageIds(pageIds: string[], starredPages: Set<string> = new Set(), limit = STARTER_PAGES, aside: Set<string> = new Set()): string[] {
   if (pageIds.length <= limit) return pageIds.slice();
-  const first = pageIds.filter((id) => starredPages.has(id));
-  const rest = pageIds.filter((id) => !starredPages.has(id) && !aside.has(id));
-  const last = pageIds.filter((id) => !starredPages.has(id) && aside.has(id));
-  const picked = new Set([...first, ...rest, ...last].slice(0, limit));
+  const tier = (id: string) => (aside.has(id) ? 2 : 0) + (starredPages.has(id) ? 0 : 1);
+  const picked = new Set(
+    pageIds
+      .map((id, i) => ({ id, i }))
+      .sort((a, b) => tier(a.id) - tier(b.id) || a.i - b.i)
+      .slice(0, limit)
+      .map((x) => x.id),
+  );
   // Kept in reading order, so lessons follow the source.
   return pageIds.filter((id) => picked.has(id));
 }

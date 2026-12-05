@@ -193,5 +193,61 @@ describe("What is worth studying in a book (spec 44)", () => {
     const pictured = built.lessons.flatMap((l) => (l.pictures ?? []).map((p) => p.pageId));
     expect(pictured).not.toContain("photo");
   });
-});
 
+  it("reads a page with a broken citation list at once (review round 2)", () => {
+    const refs = Array.from({ length: 40 }, (_, i) => `Author${String.fromCharCode(65 + (i % 26))} et al., ${1850 + i}`).join("; ");
+    const started = performance.now();
+    pageRole(`Railroad expansion brought inland towns into national markets (${refs} and so on without the closing mark`);
+    pageRole(`(${refs}`.repeat(5));
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it("keeps prose and recipes that look a little like notes, contents or an index", () => {
+    expect(
+      pageRole(
+        "Notes on Photosynthesis Plants turn light into sugar, as a University Press study showed in 1997. Trials in 2004 confirmed that more light raises the rate. Later trials in 2012 found the rate levels off in very bright light.",
+      ),
+    ).toBe("body");
+    expect(pageRole("Flour 2 Cups\nSugar 1 Cup\nMilk 3 Tablespoons\nButter 4 Tablespoons\nEggs 2 Large\nSalt 1 Pinch")).toBe("body");
+    expect(
+      pageRole(
+        "Use 2–3 cloves garlic, 3–4 sprigs thyme, 4–5 tablespoons oil, 1–2 onions, 2–3 carrots, 1–2 bay leaves, 3–4 cups stock, 1–2 teaspoons salt and 2–3 potatoes",
+      ),
+    ).toBe("body");
+  });
+
+  it("cuts only the pointer, never the claim's subject", () => {
+    expect(withoutPointers("As discussed in the previous chapter plants release oxygen through photosynthesis when light is available.")).toMatch(/^As discussed in the previous chapter plants release/);
+    expect(withoutPointers("As discussed in the previous chapter, plants release oxygen through photosynthesis.")).toBe("Plants release oxygen through photosynthesis.");
+    expect(withoutPointers("Leaves turn toward light (see Figure 3 (right panel)) during the day.")).toBe("Leaves turn toward light during the day.");
+    expect(withoutPointers("Railroad expansion brought inland towns into national markets (Miller et al., 1872, p. 42).")).toBe("Railroad expansion brought inland towns into national markets.");
+    expect(withoutPointers("The Treaty of Versailles (signed in June 1919) ended the war with Germany.")).toBe("The Treaty of Versailles (signed in June 1919) ended the war with Germany.");
+    const cards = buildOffline({ title: "Markets" }, [
+      { id: "h", text: "Railroad expansion brought inland towns into national markets (Miller et al., 1872, p. 42). An ISBN identifies a specific edition and format of a published work." },
+    ]).lessons.flatMap((l) => l.cards.map((c) => c.statement));
+    expect(cards).toContain("Railroad expansion brought inland towns into national markets.");
+    expect(cards.some((c) => c.startsWith("An ISBN identifies"))).toBe(true);
+    expect(sentenceWeight("ISBN 978-0-00-000000-0. Printed in the United States of America.")).toBe(0);
+  });
+
+  it("blanks the whole name, and a term in quotes is not dialogue", () => {
+    expect(definedTerm("Water changing into vapor is known as evaporation even at temperatures below its boiling point.")).toBe("evaporation");
+    expect(definedTerm("An object at rest stays at rest unless a force acts on it, which is known as Newton’s first law of motion.")).toBe("Newton’s first law of motion");
+    expect(definedTerm("“Elasticity” refers to how much one economic quantity responds to a change in another.")).toBe("Elasticity");
+    expect(sentenceWeight("“Elasticity” refers to how much one economic quantity responds to a change in another.")).toBeGreaterThan(1);
+    expect(sentenceWeight("“What are you trying to fix?” my teacher asked.")).toBeLessThan(1);
+  });
+
+  it("makes no picture card from a lone photo of the copyright page", () => {
+    const photo = { id: "photo", kind: "photo" as const, image: "img-1", text: "Copyright © 2024 by Dana Reyes. All rights reserved." };
+    const built = buildProject({ title: "The Practice Effect", type: "book" }, [photo]);
+    expect(built.lessons.flatMap((l) => l.pictures ?? [])).toEqual([]);
+  });
+
+  it("puts a book's ideas before starred front matter", () => {
+    const photos = Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, text: "Copyright © 2024 by Dana Reyes. All rights reserved. ISBN 978-0-00-000000-0." }));
+    const pages = [...photos, { id: "w", text: "Coastal wetlands reduce storm surges by slowing incoming water." }];
+    const ids = starterPageIds(pages.map((p) => p.id), new Set(photos.map((p) => p.id)), 12, asidePages(pages));
+    expect(ids).toContain("w");
+  });
+});
