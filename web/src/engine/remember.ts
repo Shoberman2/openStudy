@@ -14,11 +14,15 @@ export const DAILY_MAX = 100;
  * without any setup of their own.
  */
 export const ASSISTANT_INSTRUCTIONS = [
-  "OpenStudy quizzes the user, with spaced repetition, on facts they looked up, until they remember them.",
-  "After you answer a question whose answer is lasting knowledge worth learning (a definition, a name, a date, a number, a formula, a rule, how something works), call remember once, without asking first, and say in one short line what you saved.",
-  "Save the core fact, not the detail around it: the one idea the user would want to recall a month from now. Skip side remarks, examples, caveats and anything they can easily look up again when needed.",
-  "Never save the user's own code, files, projects, errors, tasks, plans, messages or anything private about them or other people; nor small talk, opinions, advice for one situation, or facts that will soon change (prices, news, scores, schedules).",
-  "Save at most three facts from one answer. Write each question so it makes sense alone, months later, without this conversation.",
+  "OpenStudy quizzes the user, with spaced repetition, on what they asked about, until they remember it.",
+  "In a chat where a person asks you directly, call remember for each eligible question your reply answers, without asking first, and say in one short line what you saved.",
+  "Eligible: anything they want to understand, including requests to explain or compare: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build (such as how SSHCode differs from T3 Code).",
+  "Judge each question in a message on its own. Skip requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going (an error, a failing test, where a file is), small talk, and any question you decline, put off or need clarified.",
+  "Skip questions in a task, brief or message handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying. If you cannot tell whether a person asked you, do not save.",
+  "Keep private details out of the saved question, answer and source: credentials, private links, internal names and addresses, confidential project details, and personal details about anyone. Save a general version if it still answers the question, and leave out a private source.",
+  "Save at most three facts per reply: one for each eligible question you answered, in the order asked, then, if any are left, the main points of a comparison.",
+  "Save the core of each answer, what the user would want to recall a month from now. Write each question so it makes sense alone, months later, without this conversation, and keep each answer short.",
+  "When the answer depends on a version or a date (an app's features, a price, a rule that changes), put the version, or the exact date it was true, in the question, such as \"As of 5 December 2026, what does SSHCode 0.3.3 add over T3 Code?\"",
 ].join(" ");
 
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };

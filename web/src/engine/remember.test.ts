@@ -74,10 +74,19 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(inboxRowOf("k3j2h1")).toBeNull();
   });
 
-  it("tells assistants to save lasting facts only, never the user's own work or private details", () => {
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/call remember once/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Never save the user's own code, files, projects/);
-    expect(ASSISTANT_INSTRUCTIONS).toMatch(/facts that will soon change/);
+  it("tells assistants to save every question the user asks, never requests for work, other agents' briefs or private details", () => {
+    // Spencer, 2026-12-05: every question he asks, including about the tools he uses or builds (spec 43).
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/In a chat where a person asks you directly, call remember for each eligible question your reply answers/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/including requests to explain or compare/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/how SSHCode differs from T3 Code/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Judge each question in a message on its own\. Skip requests to do work/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/any question you decline, put off or need clarified/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/handed to you by another agent, a schedule or an automation/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/If you cannot tell whether a person asked you, do not save/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Keep private details out of the saved question, answer and source/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/Save a general version if it still answers the question/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/one for each eligible question you answered, in the order asked/);
+    expect(ASSISTANT_INSTRUCTIONS).toMatch(/put the version, or the exact date it was true, in the question/);
     expect(ASSISTANT_INSTRUCTIONS).not.toMatch(/\u2014/);
   });
 });

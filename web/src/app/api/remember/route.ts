@@ -19,6 +19,9 @@ const mcp = createMcpHandler(
         title: "Remember a fact",
         description:
           "Save a fact the user asked about to OpenStudy, where it is quizzed with spaced repetition until they remember it. " +
+          "Save answers to eligible questions a person asked you directly in this chat and your reply answered: up to three facts per reply, one for each such question in the order asked, then any remaining for the main points of an answered comparison. " +
+          "Not for a work request or task status (see the server instructions). " +
+          "Keep private details out of the question, answer and source; save a general version if it still answers the question. " +
           "Write a short question that makes sense on its own, months later, without this conversation, and the shortest complete answer " +
           "(a few words, a name, or a number with its unit, when that answers it; an answer of four words or fewer is typed from memory, a longer one is a flashcard). " +
           "Saving the same question again does nothing.",
