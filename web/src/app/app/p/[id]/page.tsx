@@ -14,6 +14,7 @@ import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
 import { currentLesson, defineWord, extendProject, logEvent, projectLessons, setFocus, wordsToDefine } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
+import { pageSets } from "@/engine/lookup";
 import { studyBook } from "@/engine/studybook";
 import { newSrs } from "@/engine/srs";
 import { normalizeForDedupe, splitSentences, truncate, wordCount } from "@/engine/text";
@@ -436,6 +437,8 @@ function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; pr
   const [quotePage, setQuotePage] = useState<LibPage | null>(null);
   const [movePage, setMovePage] = useState<LibPage | null>(null);
   const project = lib.projects.find((p) => p.id === projectId)!;
+  // Where a page can move: another study set, never Looked Up (spec 19).
+  const moveTo = pageSets(lib.projects).filter((p) => p.id !== projectId);
   const quoteKeys = new Set(lib.cards.filter((c) => c.projectId === projectId && c.kind === "quote").map((c) => normalizeForDedupe(c.statement)));
 
   const markQuote = (page: LibPage, text: string) => {
@@ -465,7 +468,7 @@ function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; pr
                   Mark as quote
                 </button>
               )}
-              {lib.projects.length > 1 && (
+              {moveTo.length > 0 && (
                 <button className="text-[16px] font-bold text-muted hover:text-ink" onClick={() => setMovePage(p)}>
                   Move
                 </button>
@@ -511,9 +514,7 @@ function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; pr
           <>
             <h3 className="pr-8 text-[22px] font-black">Move to another study set</h3>
             <div className="mt-4 grid grid-cols-1 gap-2.5">
-              {lib.projects
-                .filter((p) => p.id !== projectId)
-                .map((p) => (
+              {moveTo.map((p) => (
                   <button
                     key={p.id}
                     className="tile"

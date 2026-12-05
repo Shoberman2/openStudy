@@ -13,7 +13,14 @@ export const LOOKED_UP_TITLE = "Looked Up";
 /** The id prefix of a fact an assistant saved (spec 43): `rmb-` and its inbox row id. */
 export const ASSISTANT_FACT_PREFIX = "rmb-";
 
-export const isLookup = (x: { projectId: string }) => x.projectId === LOOKED_UP_ID;
+/** A fact saved with Remember a Fact: a card in Looked Up's own lesson. Anything else in the Looked Up set (pages
+ *  filed there before it stopped taking pages, or brought back by an old backup) studies as an ordinary card. */
+export const isLookup = (c: { lessonId: string }) => c.lessonId === LOOKED_UP_LESSON_ID;
+
+/** The sets imported pages can be filed or moved into: every set but Looked Up, which holds saved facts only.
+ *  It plays its cards as looked-up facts, the plan never schedules it, and Home opens it as Remember a Fact,
+ *  so pages put there could not be studied or found. */
+export const pageSets = <P extends { id: string }>(projects: P[]): P[] => projects.filter((p) => p.id !== LOOKED_UP_ID);
 
 /** `from: "assistant"` when an AI assistant saved it (spec 43). */
 export type Fact = { question: string; answer: string; source?: string; from?: "assistant" };
