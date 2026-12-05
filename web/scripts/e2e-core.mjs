@@ -129,8 +129,27 @@ try {
   // 1. Landing.
   const t0 = Date.now();
   await page.goto(`${BASE}/`);
-  await page.getByText("Anything you want to learn, turned into lessons.").waitFor();
+  await page.getByText("Anything you want to learn, turned into lessons, a book and slides.").waitFor();
   check("landing renders", true, `${Date.now() - t0} ms`);
+  {
+    // The book and slides section (spec 45) is there, showing the slide and the book page, and both screens load.
+    const section = page.getByTestId("landing-book");
+    const shown = (await section.count()) === 1;
+    if (shown) await section.scrollIntoViewIfNeeded();
+    const loaded = shown
+      ? await section.evaluate((el) =>
+          Promise.all(
+            [...el.querySelectorAll("img")].map((img) => {
+              img.loading = "eager";
+              const ok = () => `${new URL(img.currentSrc || img.src).pathname}:${img.naturalWidth > 0}`;
+              return img.decode().then(ok, ok);
+            }),
+          ),
+        )
+      : [];
+    const want = ["/book-page.png:true", "/book-slide.png:true"];
+    check("landing shows the book and slides with both screens loaded (spec 45)", JSON.stringify([...loaded].sort()) === JSON.stringify(want), JSON.stringify(loaded));
+  }
 
   // 2. Onboarding (spec 6.2 / 8.6).
   await page.goto(`${BASE}/app`);
