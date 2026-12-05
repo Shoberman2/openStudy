@@ -235,7 +235,8 @@ export default function BookPage() {
             <section className="mt-16 rounded-[20px] bg-shelf p-6 text-center print:hidden">
               <h2 className="text-[24px] font-black leading-tight">Make It Stick</h2>
               <p className="mt-2 text-[17px] text-muted">Reading is the start. A few minutes of practice a day keeps it.</p>
-              <Link href={`/app/learn/${next.id}`} className="btn btn-block mt-5">
+              {/* A long topic title wraps onto a second line instead of widening the page. */}
+              <Link href={`/app/learn/${next.id}`} className="btn btn-block mt-5 !h-auto min-h-[52px] !whitespace-normal py-3 text-center leading-snug">
                 {next.sessions === 0 ? `Start ${next.title}` : `Continue ${next.title}`}
               </Link>
             </section>

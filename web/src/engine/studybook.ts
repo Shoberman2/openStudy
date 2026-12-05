@@ -106,8 +106,15 @@ function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string,
   // central sentence, cut short with "…" when long) stands for that idea: the idea is printed in full as
   // the first key idea, and the summary is not printed.
   const lead = normalizeForDedupe(lesson.summary.replace(/…\s*$/, ""));
-  const central = lead.length >= 20 ? ideas.find((c) => normalizeForDedupe(c.statement).startsWith(lead)) : undefined;
-  const summary = central ? "" : lesson.summary.trim();
+  // The same words, or (for a summary of 20 characters or more, which may be cut short) their start.
+  const isLead = (text: string) => {
+    const k = normalizeForDedupe(text);
+    return !!lead && (k === lead || (lead.length >= 20 && k.startsWith(lead)));
+  };
+  const central = ideas.find((c) => isLead(c.statement));
+  // A summary that is one of the terms is printed under Terms to Know instead.
+  const termLead = !central && cards.filter(isTerm).some((c) => isLead(c.statement) || isLead(c.definition!) || isLead(`${c.term} ${c.definition}`));
+  const summary = central || termLead ? "" : lesson.summary.trim();
   // The most important ideas first; the rest keep the order of the pages. The central idea leads, so the
   // slides (which show the first two) keep it too.
   const key = ideas
@@ -234,6 +241,6 @@ export function bookSlides(book: StudyBook): Slide[] {
   const recap = book.chapters.map(
     (ch) => ch.keyIdeas[0] ?? (ch.terms[0] ? `${ch.terms[0].term}: ${ch.terms[0].definition}` : ch.figures.find((f) => f.caption)?.caption || ch.title),
   );
-  slides.push({ kind: "recap", lines: recap.slice(0, 6) });
+  slides.push({ kind: "recap", lines: recap });
   return slides;
 }

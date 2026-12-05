@@ -19,7 +19,7 @@ export default function SlidesPage() {
     const book = ready ? studyBook(lib, id) : null;
     return book ? { book, list: bookSlides(book) } : null;
   }, [ready, lib, id]);
-  const [at, setAt] = useState(0);
+  const [chosen, setAt] = useState(0);
   const [full, setFull] = useState(false);
   // The iPhone has no full screen for a page, so the button only shows where it works.
   const [canFull, setCanFull] = useState(() => typeof document !== "undefined" && !!document.fullscreenEnabled);
@@ -27,6 +27,8 @@ export default function SlidesPage() {
   const stage = useRef<HTMLElement>(null);
   const logged = useRef({ opened: false, done: false });
   const total = slides?.list.length ?? 0;
+  // The deck is rebuilt when the set changes (a page deleted in another tab): stay on a slide it has.
+  const at = Math.max(0, Math.min(chosen, total - 1));
   const last = total > 0 && at === total - 1;
   const next = currentLesson(projectLessons(lib, id));
 
@@ -46,7 +48,7 @@ export default function SlidesPage() {
     update((l) => logEvent(l, "slides_done", { count: total }));
   }, [last, total, update]);
 
-  const go = useCallback((d: number) => setAt((i) => Math.max(0, Math.min(total - 1, i + d))), [total]);
+  const go = useCallback((d: number) => setAt((i) => Math.max(0, Math.min(total - 1, Math.min(i, total - 1) + d))), [total]);
   // Every slide starts at its first line, however far the last one was scrolled.
   useEffect(() => {
     stage.current?.scrollTo(0, 0);

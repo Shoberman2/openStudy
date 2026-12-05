@@ -216,4 +216,34 @@ describe("Built sets as a book (spec 45, review round 1)", () => {
     expect(slides.map((s) => s.kind)).toEqual(["title", "chapter", "figure", "recap"]);
     expect(slides[3]).toMatchObject({ lines: ["Cell diagram"] });
   });
+
+  it("prints a short lead or a term's lead once (review round 3)", () => {
+    const l = lib();
+    const theme = l.lessons.find((x) => x.projectId === BIO && x.kind === "theme")!;
+    const project = l.projects.find((x) => x.id === BIO)!;
+    const base = { lessonId: "l", projectId: "p", kind: "fact" as const, srs: newSrs() };
+    const setOf = (summary: string, cards: Card[]): Library => ({
+      ...l,
+      projects: [...l.projects, { ...project, id: "p", title: "Short" }],
+      lessons: [...l.lessons, { ...theme, id: "l", projectId: "p", summary }],
+      cards: [...l.cards, ...cards],
+    });
+    const ice = studyBook(setOf("Ice floats on water.", [{ ...base, id: "a", statement: "Ice floats on water.", cloze: "floats" }]), "p")!;
+    expect(ice.chapters[0]).toMatchObject({ summary: "", keyIdeas: ["Ice floats on water."] });
+    const osmosis = studyBook(
+      setOf("Osmosis: water moving across a membrane.", [
+        { ...base, id: "b", statement: "Osmosis: water moving across a membrane.", term: "Osmosis", definition: "water moving across a membrane.", answer: "Osmosis" },
+      ]),
+      "p",
+    )!;
+    expect(osmosis.chapters[0].summary).toBe("");
+    expect(osmosis.chapters[0].terms.map((t) => t.term)).toEqual(["Osmosis"]);
+  });
+
+  it("gives every chapter a recap line, seven or more (review round 3)", () => {
+    const chapter = (n: number) => ({ lessonId: `l${n}`, n, title: `Topic ${n}`, summary: "", keyIdeas: [`Idea ${n}.`], more: [], terms: [], figures: [], check: [], canYou: [] });
+    const book: StudyBook = { title: "Seven", type: "class", pages: 7, chapters: [1, 2, 3, 4, 5, 6, 7].map(chapter), quiz: [], glossary: [], quotes: [] };
+    const slides = bookSlides(book);
+    expect(slides[slides.length - 1]).toMatchObject({ kind: "recap", lines: [1, 2, 3, 4, 5, 6, 7].map((n) => `Idea ${n}.`) });
+  });
 });
