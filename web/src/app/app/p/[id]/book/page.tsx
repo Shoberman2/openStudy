@@ -74,7 +74,8 @@ export default function BookPage() {
         />
       </div>
       <Page>
-        <article className="book pb-6 text-[18px] leading-relaxed" data-testid="study-book">
+        {/* A long term (a DNA sequence, a URL) wraps instead of widening the page. */}
+        <article className="book pb-6 text-[18px] leading-relaxed [overflow-wrap:anywhere]" data-testid="study-book">
           <header className="pb-12 pt-6 text-center">
             <h1 className="text-[40px] font-black leading-[1.05] tracking-tight">{book.title}</h1>
             {book.author && <p className="mt-3 text-[18px] font-bold text-muted">{book.type === "book" ? `by ${book.author}` : book.author}</p>}
@@ -189,7 +190,9 @@ export default function BookPage() {
               <h2 id="final-quiz-title" className="text-[30px] font-black leading-tight tracking-tight">
                 Final Quiz
               </h2>
-              <p className="mt-2 text-muted">A question from every chapter. Answer each one before you open it.</p>
+              <p className="mt-2 text-muted">
+                {new Set(book.quiz.map((q) => q.chapter)).size === book.chapters.length ? "A question from every chapter. " : ""}Answer each one before you open it.
+              </p>
               <Questions questions={book.quiz} showChapter />
             </section>
           )}

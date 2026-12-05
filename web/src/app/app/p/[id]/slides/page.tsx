@@ -24,6 +24,7 @@ export default function SlidesPage() {
   // The iPhone has no full screen for a page, so the button only shows where it works.
   const [canFull, setCanFull] = useState(() => typeof document !== "undefined" && !!document.fullscreenEnabled);
   const root = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLElement>(null);
   const logged = useRef({ opened: false, done: false });
   const total = slides?.list.length ?? 0;
   const last = total > 0 && at === total - 1;
@@ -46,6 +47,10 @@ export default function SlidesPage() {
   }, [last, total, update]);
 
   const go = useCallback((d: number) => setAt((i) => Math.max(0, Math.min(total - 1, i + d))), [total]);
+  // Every slide starts at its first line, however far the last one was scrolled.
+  useEffect(() => {
+    stage.current?.scrollTo(0, 0);
+  }, [at]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -114,7 +119,8 @@ export default function SlidesPage() {
       </div>
       {/* A short slide sits in the middle; a tall one starts at its first line and scrolls. */}
       <main
-        className="flex min-h-0 flex-1 touch-pan-y flex-col items-center overflow-y-auto px-6 py-6"
+        ref={stage}
+        className="flex min-h-0 flex-1 touch-pan-y flex-col items-center overflow-y-auto px-6 py-6 [overflow-wrap:anywhere]"
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         aria-roledescription="slide"

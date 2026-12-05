@@ -186,4 +186,34 @@ describe("Built sets as a book (spec 45, review round 1)", () => {
     expect(ids).toEqual(["c"]);
     expect(book.chapters[0].check[0].chapter).toBe(1);
   });
+
+  it("leads with the central idea when the summary is one, so the slides keep it (review round 2)", () => {
+    const l = lib();
+    const ch1 = l.lessons.filter((x) => x.projectId === CARNEGIE && x.kind === "theme").sort((a, b) => a.order - b.order)[0];
+    const before = studyBook(l, CARNEGIE)!.chapters[0];
+    // The idea the weights rank last becomes the summary.
+    const last = before.more.flat().pop() ?? before.keyIdeas[before.keyIdeas.length - 1];
+    const withLead = { ...l, lessons: l.lessons.map((x) => (x.id === ch1.id ? { ...x, summary: last } : x)) };
+    const book = studyBook(withLead, CARNEGIE)!;
+    expect(book.chapters[0].summary).toBe("");
+    expect(book.chapters[0].keyIdeas[0]).toBe(last);
+    const slides = bookSlides(book);
+    expect(slides.some((s) => s.kind === "idea" && s.chapter === 1 && s.text === last)).toBe(true);
+    expect(slides[slides.length - 1]).toMatchObject({ kind: "recap" });
+  });
+
+  it("ends a pictures-only set with a recap too (review round 2)", () => {
+    const book: StudyBook = {
+      title: "Cells",
+      type: "class",
+      pages: 1,
+      chapters: [{ lessonId: "l", n: 1, title: "Pictures", summary: "", keyIdeas: [], more: [], terms: [], figures: [{ cardId: "c", image: "img", caption: "Cell diagram" }], check: [], canYou: [] }],
+      quiz: [],
+      glossary: [],
+      quotes: [],
+    };
+    const slides = bookSlides(book);
+    expect(slides.map((s) => s.kind)).toEqual(["title", "chapter", "figure", "recap"]);
+    expect(slides[3]).toMatchObject({ lines: ["Cell diagram"] });
+  });
 });

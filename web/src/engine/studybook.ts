@@ -108,12 +108,13 @@ function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string,
   const lead = normalizeForDedupe(lesson.summary.replace(/…\s*$/, ""));
   const central = lead.length >= 20 ? ideas.find((c) => normalizeForDedupe(c.statement).startsWith(lead)) : undefined;
   const summary = central ? "" : lesson.summary.trim();
-  // The most important ideas first; the rest keep the order of the pages.
+  // The most important ideas first; the rest keep the order of the pages. The central idea leads, so the
+  // slides (which show the first two) keep it too.
   const key = ideas
     .map((c, i) => ({ c, i, w: c === central ? Infinity : sentenceWeight(c.statement) || 1 }))
     .sort((a, b) => b.w - a.w || a.i - b.i)
     .slice(0, ideas.length > KEY_IDEAS ? KEY_IDEAS : ideas.length)
-    .sort((a, b) => a.i - b.i)
+    .sort((a, b) => (a.c === central ? -1 : b.c === central ? 1 : a.i - b.i))
     .map((x) => x.c);
   const keyIds = new Set(key.map((c) => c.id));
   const more: string[][] = [];
@@ -229,7 +230,10 @@ export function bookSlides(book: StudyBook): Slide[] {
     if (ch.check[0]) slides.push({ kind: "question", chapter: ch.n, question: ch.check[0] });
   }
   for (const quote of book.quotes.slice(0, SLIDE_QUOTES)) slides.push({ kind: "quote", quote });
-  const recap = book.chapters.map((ch) => ch.keyIdeas[0] ?? (ch.terms[0] ? `${ch.terms[0].term}: ${ch.terms[0].definition}` : "")).filter(Boolean);
-  if (recap.length) slides.push({ kind: "recap", lines: recap.slice(0, 6) });
+  // A line per chapter: its first idea, else its first term, else what its picture shows, else its title.
+  const recap = book.chapters.map(
+    (ch) => ch.keyIdeas[0] ?? (ch.terms[0] ? `${ch.terms[0].term}: ${ch.terms[0].definition}` : ch.figures.find((f) => f.caption)?.caption || ch.title),
+  );
+  slides.push({ kind: "recap", lines: recap.slice(0, 6) });
   return slides;
 }
