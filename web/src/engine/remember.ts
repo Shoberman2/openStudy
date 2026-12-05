@@ -36,9 +36,6 @@ export function cleanFact(input: { question?: string; answer?: string; source?: 
   return source ? { question, answer, source } : { question, answer };
 }
 
-/** The same question, whatever its case, spacing or closing question mark. */
-export const sameQuestion = (a: string, b: string) => tidy(a).toLowerCase().replace(/\?+$/, "") === tidy(b).toLowerCase().replace(/\?+$/, "");
-
 /** The card id a saved fact gets: the same on every device, so a fact is never added twice. */
 export const inboxCardId = (rowId: string) => `${ASSISTANT_FACT_PREFIX}${rowId}`;
 /** The inbox row a Looked Up card came from, or null when the user saved it themselves. */
@@ -52,7 +49,7 @@ export function takeRemembered(lib: Library, rows: InboxRow[]): { lib: Library; 
   const have = new Set(lib.cards.map((c) => c.id));
   let next = lib;
   let added = 0;
-  for (const row of [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+  for (const row of [...rows].sort((a, b) => byTime(a.created_at, b.created_at))) {
     const id = inboxCardId(row.id);
     if (have.has(id)) continue;
     const at = new Date(row.created_at);
@@ -66,7 +63,43 @@ export function takeRemembered(lib: Library, rows: InboxRow[]): { lib: Library; 
   return { lib: next, added };
 }
 
-/** The newest saved time among these rows, for the device's cursor. */
-export function newestAt(rows: InboxRow[], since: string | undefined): string | undefined {
-  return rows.reduce<string | undefined>((m, r) => (!m || r.created_at > m ? r.created_at : m), since);
+/**
+ * How far a device has read the account's inbox: the newest saved time read, and the rows read at
+ * exactly that time. The next read asks for rows saved at that time or later and skips those, so a
+ * row is taken once per device: a fact deleted or reset away is not added back by a later read.
+ */
+export type InboxCursor = { at: string; ids: string[] };
+
+// Saved times are Postgres timestamps in one format (UTC, "+00:00"), which sort by code unit; a
+// locale comparison would not (it can put "." before "+").
+const byTime = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The rows of a read that this device has not taken yet. */
+export function unreadRows(rows: InboxRow[], cursor: InboxCursor | null): InboxRow[] {
+  if (!cursor) return rows;
+  const seen = new Set(cursor.ids);
+  return rows.filter((r) => byTime(r.created_at, cursor.at) > 0 || (r.created_at === cursor.at && !seen.has(r.id)));
+}
+
+/** The cursor once these rows are taken. */
+export function advanceCursor(rows: InboxRow[], cursor: InboxCursor | null): InboxCursor | null {
+  let at = cursor?.at;
+  let ids = cursor ? [...cursor.ids] : [];
+  for (const r of rows) {
+    if (!at || byTime(r.created_at, at) > 0) {
+      at = r.created_at;
+      ids = [r.id];
+    } else if (r.created_at === at && !ids.includes(r.id)) ids.push(r.id);
+  }
+  return at ? { at, ids } : null;
+}
+
+/** A stored cursor, or null when there is none or it is unreadable (the device then reads every row). */
+export function parseCursor(raw: string | null): InboxCursor | null {
+  try {
+    const c = raw ? (JSON.parse(raw) as Partial<InboxCursor>) : null;
+    return c && typeof c.at === "string" && Array.isArray(c.ids) ? { at: c.at, ids: c.ids.filter((x): x is string => typeof x === "string") } : null;
+  } catch {
+    return null;
+  }
 }

@@ -119,15 +119,15 @@ export default function RememberPage() {
                     Next quiz {shortDate(c.srs.due)}
                     {deleting === c.id ? (
                       <>
-                        <button className="min-h-[44px] font-bold text-red" onClick={() => void forget(c.id)}>
+                        <button className="min-h-[44px] text-[16px] font-bold text-red" onClick={() => void forget(c.id)}>
                           Delete this fact
                         </button>
-                        <button className="min-h-[44px] font-bold" onClick={() => setDeleting(null)}>
+                        <button className="min-h-[44px] text-[16px] font-bold" onClick={() => setDeleting(null)}>
                           Keep it
                         </button>
                       </>
                     ) : (
-                      <button className="min-h-[44px] font-bold hover:text-ink" onClick={() => (setDeleting(c.id), setDeleteMsg(""))} aria-label={`Delete ${c.question}`}>
+                      <button className="min-h-[44px] text-[16px] font-bold hover:text-ink" onClick={() => (setDeleting(c.id), setDeleteMsg(""))} aria-label={`Delete ${c.question}`}>
                         Delete
                       </button>
                     )}

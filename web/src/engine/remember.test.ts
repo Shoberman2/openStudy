@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyLibrary } from "./library";
 import { LOOKED_UP_ID, lookedUpFacts } from "./lookup";
-import { ASSISTANT_INSTRUCTIONS, cleanFact, inboxCardId, inboxRowOf, newestAt, sameQuestion, takeRemembered, type InboxRow } from "./remember";
+import { advanceCursor, ASSISTANT_INSTRUCTIONS, cleanFact, inboxCardId, inboxRowOf, parseCursor, takeRemembered, unreadRows, type InboxRow } from "./remember";
 
 const row = (id: string, at: string, question = `Question ${id}?`, answer = `Answer ${id}`, source: string | null = null): InboxRow => ({ id, question, answer, source, created_at: at });
 
@@ -13,11 +13,6 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(cleanFact({ question: "Q", answer: "" })).toEqual({ error: "empty" });
     expect(cleanFact({ question: "Q".repeat(301), answer: "A" })).toEqual({ error: "too_long" });
     expect(cleanFact({ question: "Q", answer: "A".repeat(601) })).toEqual({ error: "too_long" });
-  });
-
-  it("treats a question that differs only in case, spacing or its question mark as the same", () => {
-    expect(sameQuestion("How far is the Moon?", "how far  is the moon")).toBe(true);
-    expect(sameQuestion("How far is the Moon?", "How far is the Sun?")).toBe(false);
   });
 
   it("adds each saved fact to Looked Up once, oldest first, first quizzed the day after it was saved", () => {
@@ -41,9 +36,37 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(lookedUpFacts(again.lib)).toHaveLength(3);
   });
 
-  it("moves the device's cursor to the newest fact read", () => {
-    expect(newestAt([row("a", "2026-12-04T21:00:00+00:00"), row("b", "2026-12-04T22:00:00+00:00")], undefined)).toBe("2026-12-04T22:00:00+00:00");
-    expect(newestAt([], "2026-12-04T20:00:00+00:00")).toBe("2026-12-04T20:00:00+00:00");
+  it("takes each row once per device, including two saved in the same instant", () => {
+    const t1 = "2026-12-04T21:00:00.5+00:00";
+    const t2 = "2026-12-04T22:00:00+00:00";
+    const first = [row("a", t1), row("b", t2)];
+    const c1 = advanceCursor(unreadRows(first, null), null);
+    expect(c1).toEqual({ at: t2, ids: ["b"] });
+    // The next read asks from t2 on: b again, c saved in the same instant, d later.
+    const second = [row("b", t2), row("c", t2), row("d", "2026-12-04T22:00:00.000001+00:00")];
+    const fresh = unreadRows(second, c1);
+    expect(fresh.map((r) => r.id)).toEqual(["c", "d"]);
+    expect(advanceCursor(fresh, c1)).toEqual({ at: "2026-12-04T22:00:00.000001+00:00", ids: ["d"] });
+    // A whole second sorts before a fraction of it (a locale comparison can get this wrong).
+    expect(advanceCursor([row("e", "2026-12-04T23:00:00.25+00:00"), row("f", "2026-12-04T23:00:00+00:00")], null)).toEqual({ at: "2026-12-04T23:00:00.25+00:00", ids: ["e"] });
+    expect(advanceCursor([], c1)).toEqual(c1);
+    expect(advanceCursor([], null)).toBeNull();
+  });
+
+  it("a fact deleted or reset away is not taken again by a later read", () => {
+    const rows = [row("a", "2026-12-04T21:00:00+00:00")];
+    const taken = takeRemembered(emptyLibrary(), unreadRows(rows, null));
+    const cursor = advanceCursor(rows, null);
+    // Deleted (or the library reset): the card is gone, the cursor stays.
+    const after = { ...taken.lib, cards: [] };
+    expect(takeRemembered(after, unreadRows(rows, cursor)).added).toBe(0);
+  });
+
+  it("reads a stored cursor, or none when it is missing or damaged", () => {
+    expect(parseCursor(JSON.stringify({ at: "t", ids: ["a", 3] }))).toEqual({ at: "t", ids: ["a"] });
+    expect(parseCursor(null)).toBeNull();
+    expect(parseCursor("2026-12-04T21:00:00+00:00")).toBeNull();
+    expect(parseCursor("{")).toBeNull();
   });
 
   it("knows which Looked Up cards came from the inbox", () => {

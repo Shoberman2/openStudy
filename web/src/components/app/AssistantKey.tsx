@@ -79,10 +79,14 @@ export function AssistantSection() {
           <div className="mt-4">
             <p className="text-[16px] font-bold">Your key. Copy it now: it is shown only this once.</p>
             <Copyable label="Copy key" text={fresh} />
-            <p className="mt-4 text-[16px] font-bold">For Claude Code, run this in Terminal:</p>
-            <Copyable label="Copy command" text={`claude mcp add --transport http --scope user openstudy ${url} --header "Authorization: Bearer ${fresh}"`} />
+            <p className="mt-4 text-[16px] font-bold">For Claude Code, run this in Terminal (it replaces an older OpenStudy key):</p>
+            <Copyable
+              label="Copy command"
+              text={`claude mcp remove --scope user openstudy 2>/dev/null; claude mcp add --transport http --scope user openstudy ${url} --header "Authorization: Bearer ${fresh}"`}
+            />
             <p className="mt-4 text-[16px] font-semibold text-muted">
-              For another assistant, add an MCP server at {url} with the header Authorization: Bearer and your key.
+              For another assistant, add an MCP server at {url} with the header Authorization: Bearer and your key. The key can only add facts to your Looked Up, never read
+              anything.
             </p>
           </div>
         )}
@@ -93,7 +97,7 @@ export function AssistantSection() {
           </p>
         )}
 
-        {msg && <p className="mt-3 text-[15px] font-semibold text-muted">{msg}</p>}
+        {msg && <p className="mt-3 text-[16px] font-semibold text-muted">{msg}</p>}
 
         {info !== undefined && info !== "failed" && (
           <div className="mt-4 flex flex-col gap-1">

@@ -2,9 +2,10 @@
 
 // Remember from your assistant (spec 43): while signed in, brings the facts an assistant saved for the
 // account into Looked Up: on sign-in, when the tab comes back into view, and every five minutes. Each
-// fact is added once (its card id comes from its row), and this device remembers how far it has read.
+// fact is taken once per device (the cursor keeps the rows read), so a fact deleted or reset away is
+// not added back; its card id comes from its row, so another device or tab never adds it twice.
 import { useEffect } from "react";
-import { newestAt, takeRemembered, type InboxRow } from "@/engine/remember";
+import { advanceCursor, parseCursor, takeRemembered, unreadRows, type InboxRow } from "@/engine/remember";
 import { supabase } from "./auth";
 import { useUserId } from "./cloud-backup";
 import { useLibrary } from "./store";
@@ -26,16 +27,18 @@ export function RememberInbox() {
       try {
         const sb = await supabase();
         if (!sb || !alive) return;
-        const since = localStorage.getItem(cursorKey(userId)) ?? undefined;
-        // From the last one read on (inclusive: two facts saved in the same instant are both read).
+        const cursor = parseCursor(localStorage.getItem(cursorKey(userId)));
+        // From the last saved time read on, inclusive (two facts saved in the same instant are both
+        // read); the rows already taken at that time are skipped.
         let q = sb.from("remember_inbox").select("id,question,answer,source,created_at").eq("user_id", userId).order("created_at", { ascending: true }).limit(500);
-        if (since) q = q.gte("created_at", since);
+        if (cursor) q = q.gte("created_at", cursor.at);
         const { data, error } = await q;
-        if (error || !alive || !data?.length) return;
-        const rows = data as InboxRow[];
+        if (error || !alive || !data) return;
+        const rows = unreadRows(data as InboxRow[], cursor);
+        if (!rows.length) return;
         await commitChange((l) => takeRemembered(l, rows).lib, resetEpoch());
-        const newest = newestAt(rows, since);
-        if (newest && alive) localStorage.setItem(cursorKey(userId), newest);
+        const next = advanceCursor(rows, cursor);
+        if (next && alive) localStorage.setItem(cursorKey(userId), JSON.stringify(next));
       } catch {
         // A Reset or a failed read: the next run tries again.
       } finally {

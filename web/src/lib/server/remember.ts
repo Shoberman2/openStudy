@@ -2,7 +2,7 @@ import "server-only";
 // Remember from your assistant (spec 43): each account's assistant key, and the inbox rows the
 // remember MCP adds for the account it belongs to.
 import { createHash, randomBytes } from "node:crypto";
-import { DAILY_MAX, sameQuestion, type CleanFact } from "@/engine/remember";
+import { DAILY_MAX, type CleanFact } from "@/engine/remember";
 import { adminClient } from "./billing";
 
 const KEY_PREFIX = "osr_";
@@ -57,16 +57,20 @@ export async function removeKey(userId: string): Promise<void> {
 
 export type SaveResult = "saved" | "already_saved" | "daily_max";
 
-/** Adds one fact to the account's inbox, unless the same question is there or the day's limit is reached. */
-export async function saveFact(userId: string, fact: CleanFact, now: Date = new Date()): Promise<SaveResult> {
-  const db = adminClient();
-  const { data, error } = await db.from("remember_inbox").select("question,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(5000);
+/**
+ * Adds one fact to the account's inbox, unless the same question is there (case and a closing
+ * question mark aside) or the day's limit is reached. One database call under a lock per account
+ * (`remember_save`), so two saves at once cannot both get past either check.
+ */
+export async function saveFact(userId: string, fact: CleanFact): Promise<SaveResult> {
+  const { data, error } = await adminClient().rpc("remember_save", {
+    p_user: userId,
+    p_question: fact.question,
+    p_answer: fact.answer,
+    p_source: fact.source ?? null,
+    p_daily_max: DAILY_MAX,
+  });
   if (error) throw error;
-  const rows = (data ?? []) as { question: string; created_at: string }[];
-  if (rows.some((r) => sameQuestion(r.question, fact.question))) return "already_saved";
-  const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
-  if (rows.filter((r) => r.created_at >= dayAgo).length >= DAILY_MAX) return "daily_max";
-  const { error: insertError } = await db.from("remember_inbox").insert({ user_id: userId, question: fact.question, answer: fact.answer, source: fact.source ?? null });
-  if (insertError) throw insertError;
-  return "saved";
+  if (data === "saved" || data === "already_saved" || data === "daily_max") return data;
+  throw new Error("remember_save answered something unexpected");
 }
