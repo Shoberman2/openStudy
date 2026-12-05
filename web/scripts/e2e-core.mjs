@@ -487,10 +487,25 @@ try {
   const sortTitles = await page.locator("input").evaluateAll((els) => els.map((e) => e.value));
   check("Sort groups excerpts by their book", sortTitles.includes("The Sign of the Four") && sortTitles.includes("Grokking Algorithms"), sortTitles.filter(Boolean).join(", "));
   {
-    // Looked Up (spec 19) holds saved facts only: Sort never offers it as a set to file pages into.
-    const picker = page.getByLabel("Add to an existing study set").first();
-    const options = (await picker.count()) ? await picker.locator("option").allInnerTexts() : [];
-    check("Sort does not offer Looked Up as a set for imported pages (spec 19)", options.length > 1 && !options.some((o) => /Looked Up/.test(o)), options.join(" | "));
+    // Looked Up (spec 19) holds saved facts only: no Sort group offers it as a set to file pages into, and a
+    // set's Pages tab never offers it as a place to move a page.
+    const pickers = await page.getByLabel("Add to an existing study set").evaluateAll((els) => els.map((s) => [...s.options].map((o) => o.value).filter(Boolean)));
+    check(
+      "Sort does not offer Looked Up as a set for imported pages (spec 19)",
+      pickers.length > 0 && pickers.every((ids) => ids.length > 0 && !ids.includes("lookedup")),
+      `${pickers.length} pickers, ${JSON.stringify(pickers[0] ?? [])}`,
+    );
+    await page.goto(`${BASE}/app`);
+    await page.locator('a[href^="/app/p/"]', { hasText: "R-basics" }).first().click();
+    await page.waitForURL(/\/app\/p\//);
+    await page.getByRole("tab", { name: "Pages" }).click();
+    await page.getByRole("button", { name: "Move", exact: true }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Move page" });
+    await sheet.getByText("Move to another study set").waitFor();
+    const moveTo = await sheet.locator("button.tile").allInnerTexts();
+    check("a page cannot be moved into Looked Up (spec 19)", moveTo.length > 0 && !moveTo.some((t) => /Looked Up/.test(t)), moveTo.join(" | "));
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
   }
 
   // 8e. Bulk import that holds up (spec 21), in its own browser profile: 300 files, leaving the screen

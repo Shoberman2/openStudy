@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTyped, quantity } from "./check";
 import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
-import { forgetFact, LOOKED_UP_ID, lookedUpFacts, lookupExercise, rememberFact } from "./lookup";
+import { forgetFact, LOOKED_UP_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
 import { buildPlan } from "./plan";
 import { buildPractice, buildSession } from "./session";
 
@@ -70,5 +70,11 @@ describe("Remember a Fact (spec 19)", () => {
     expect(both.events.at(-1)).toMatchObject({ name: "fact_deleted", props: { from: "assistant" } });
     // Not a Looked Up card, or already gone: nothing changes.
     expect(forgetFact(both, "rmb-row-1", NOW)).toBe(both);
+  });
+
+  it("is never a set to file or move imported pages into, even next to a set titled Looked Up", () => {
+    const sets = [{ id: LOOKED_UP_ID, title: "Looked Up" }, { id: "a1", title: "Biology" }, { id: "b2", title: "Looked Up" }];
+    expect(pageSets(sets).map((p) => p.id)).toEqual(["a1", "b2"]);
+    expect(pageSets([{ id: LOOKED_UP_ID }])).toEqual([]);
   });
 });

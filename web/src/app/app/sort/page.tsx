@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BuildResult, QuoteDraft } from "@/engine/builder";
 import { LOOSE_NOTES, UNSORTED } from "@/engine/grouping";
 import { matchingProject } from "@/engine/identity";
-import { LOOKED_UP_ID } from "@/engine/lookup";
+import { pageSets } from "@/engine/lookup";
 import { detectionSummary } from "@/engine/summary";
 import { wordEntries } from "@/engine/classbuilder";
 import { sortDoneProps } from "@/engine/events";
@@ -144,11 +144,6 @@ function titleList(gs: { title: string }[]): string {
   if (names.length <= 3) return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
 }
-
-// Imported pages are filed into study sets only. Looked Up (spec 19) holds the facts you saved: it plays them
-// as their own questions, Home opens it as Remember a Fact and the plan never schedules it, so pages filed
-// there could not be studied or found.
-const fileable = <P extends { id: string }>(projects: P[]): P[] => projects.filter((p) => p.id !== LOOKED_UP_ID);
 
 export default function SortPage() {
   const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
@@ -301,7 +296,7 @@ export default function SortPage() {
   }, [rankedGroups, visible, choices]);
   // Which suggested sets are sure enough to file in one action (spec 23).
   const triage = useMemo(
-    () => (visible ? triageGroups(visible, new Map(inbox.map((p) => [p.id, p])), fileable(lib.projects)) : new Map<string, Triage>()),
+    () => (visible ? triageGroups(visible, new Map(inbox.map((p) => [p.id, p])), pageSets(lib.projects)) : new Map<string, Triage>()),
     [visible, inbox, lib.projects],
   );
 
@@ -460,7 +455,7 @@ export default function SortPage() {
   /** Builds each set from its starter bite and files it, one at a time (File suggested sets, Create all). */
   const fileMany = async (list: Group[], progress: (p: { i: number; n: number; title: string }) => void) => {
     const since = resetEpoch();
-    let projects = fileable(lib.projects);
+    let projects = pageSets(lib.projects);
     const out = { sets: 0, created: 0, pages: 0, waiting: 0, smart: false, categories: new Set<string>(), stopped: false, failed: false };
     setSaveError(false);
     for (const [i, g] of list.entries()) {
@@ -484,7 +479,7 @@ export default function SortPage() {
         break;
       }
       if (!r) continue;
-      projects = fileable(r.lib.projects);
+      projects = pageSets(r.lib.projects);
       out.sets++;
       if (!match) out.created++;
       out.pages += r.ids.length;
@@ -544,7 +539,7 @@ export default function SortPage() {
     setSaveError(false);
     const since = resetEpoch();
     // A big set starts from a starter bite that holds the shortlisted ideas (spec 23); the rest wait.
-    const match = matchingProject(fileable(lib.projects), g.title.trim(), g.author);
+    const match = matchingProject(pageSets(lib.projects), g.title.trim(), g.author);
     const project = { title: match?.title ?? g.title.trim(), author: (match?.author ?? g.author) || undefined, type: match?.type ?? g.type };
     const { ids: starter, result } = await buildStarter(
       g.pageIds,
@@ -736,7 +731,7 @@ export default function SortPage() {
             )}
             <div className="mt-6 grid grid-cols-1 gap-5">
               {visible.map((g) => {
-                const match = matchingProject(fileable(lib.projects), g.title.trim(), g.author);
+                const match = matchingProject(pageSets(lib.projects), g.title.trim(), g.author);
                 const wordCount = g.pageIds.every((id) => byId.get(id)?.words?.length) ? wordEntries(g.pageIds.map((id) => byId.get(id)!)).length : 0;
                 return (
                   <section key={g.key} className="rounded-[20px] bg-shelf p-4 sm:p-5" data-testid="sort-group">
@@ -808,18 +803,18 @@ export default function SortPage() {
                           Create study set
                         </button>
                       )}
-                      {fileable(lib.projects).length > 0 ? (
+                      {pageSets(lib.projects).length > 0 ? (
                         <select
                           className="input !h-[52px] !py-0 font-bold"
                           aria-label="Add to an existing study set"
                           value=""
                           onChange={(e) => {
-                            const p = fileable(lib.projects).find((x) => x.id === e.target.value);
+                            const p = pageSets(lib.projects).find((x) => x.id === e.target.value);
                             if (p) void addToExisting(g, p);
                           }}
                         >
                           <option value="">Add to a study set</option>
-                          {fileable(lib.projects).map((p) => (
+                          {pageSets(lib.projects).map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.title}
                             </option>
