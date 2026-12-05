@@ -14,6 +14,7 @@ import { sendEvents, signedOutNow } from "@/lib/events";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
+import { AssistantSection } from "@/components/app/AssistantKey";
 
 export default function ProfilePage() {
   const { lib, ready, update, commitChange, resetEpoch } = useLibrary();
@@ -208,6 +209,8 @@ export default function ProfilePage() {
             </div>
           )}
         </section>
+
+        {account.billing === "on" && account.signedIn && <AssistantSection key={account.userId} />}
       </Page>
     </>
   );
