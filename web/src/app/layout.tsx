@@ -8,7 +8,7 @@ const newsreader = Newsreader({ variable: "--font-newsreader", subsets: ["latin"
 const caveat = Caveat({ variable: "--font-hand", subsets: ["latin"], weight: ["600", "700"] });
 
 export const metadata: Metadata = {
-  title: "OpenStudy: anything you want to learn, turned into lessons, a book and slides",
+  title: "OpenStudy: anything you want to learn, turned into lessons",
   description:
     "Drop in book screenshots, class slides, PDFs, or a photo of the whiteboard. OpenStudy sorts it, builds the lessons, and plans your study days until it sticks.",
 };
