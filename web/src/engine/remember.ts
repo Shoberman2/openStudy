@@ -25,6 +25,19 @@ export const ASSISTANT_INSTRUCTIONS = [
   "When the answer depends on a version or a date (an app's features, a price, a rule that changes), put the version, or the exact date it was true, in the question, such as \"As of 5 December 2026, what does SSHCode 0.3.3 add over T3 Code?\"",
 ].join(" ");
 
+/** The tool's own description. Some assistants (Codex) are never shown the server instructions, only this,
+ *  so it carries the same rules in short: when to save without asking, what to skip, the limit and privacy. */
+export const TOOL_DESCRIPTION = [
+  "Call this after you answer a question the user asked you directly in this chat, without asking first, then say in one short line what you saved: OpenStudy quizzes them on it with spaced repetition until they remember it.",
+  "Save anything they want to understand, including requests to explain or compare: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build.",
+  "Skip requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going, small talk, any question you decline, put off or need clarified, and questions handed to you by another agent, a schedule or an automation.",
+  "Up to three facts per reply: one for each such question in the order asked, then any remaining for the main points of an answered comparison.",
+  "Keep private details (credentials, private links, internal names and addresses, personal details) out of the question, answer and source; save a general version if it still answers the question.",
+  "When the answer depends on a version or a date, put it in the question.",
+  "Write a short question that makes sense on its own, months later, without this conversation, and the shortest complete answer (a few words, a name, or a number with its unit, when that answers it; an answer of four words or fewer is typed from memory, a longer one is a flashcard).",
+  "Saving the same question again does nothing.",
+].join(" ");
+
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };
 export type CleanFact = { question: string; answer: string; source?: string };
 

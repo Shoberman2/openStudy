@@ -3,7 +3,7 @@
 // Write-only: it reads nothing back. Auth: Authorization: Bearer <assistant key from Profile>.
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { z } from "zod";
-import { ASSISTANT_INSTRUCTIONS, cleanFact, DAILY_MAX, LIMITS } from "@/engine/remember";
+import { ASSISTANT_INSTRUCTIONS, cleanFact, DAILY_MAX, LIMITS, TOOL_DESCRIPTION } from "@/engine/remember";
 import { billingEnabled } from "@/lib/server/billing";
 import { saveFact, userForKey } from "@/lib/server/remember";
 
@@ -17,14 +17,7 @@ const mcp = createMcpHandler(
       "remember",
       {
         title: "Remember a fact",
-        description:
-          "Save a fact the user asked about to OpenStudy, where it is quizzed with spaced repetition until they remember it. " +
-          "Save answers to eligible questions a person asked you directly in this chat and your reply answered: up to three facts per reply, one for each such question in the order asked, then any remaining for the main points of an answered comparison. " +
-          "Not for a work request or task status (see the server instructions). " +
-          "Keep private details out of the question, answer and source; save a general version if it still answers the question. " +
-          "Write a short question that makes sense on its own, months later, without this conversation, and the shortest complete answer " +
-          "(a few words, a name, or a number with its unit, when that answers it; an answer of four words or fewer is typed from memory, a longer one is a flashcard). " +
-          "Saving the same question again does nothing.",
+        description: TOOL_DESCRIPTION,
         inputSchema: z.object({
           question: z.string().min(1).max(LIMITS.question).describe("The question, standing on its own, e.g. \"How far is the Moon from Earth?\""),
           answer: z.string().min(1).max(LIMITS.answer).describe("The shortest complete answer, e.g. \"About 238,900 miles\""),
