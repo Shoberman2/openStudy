@@ -295,9 +295,18 @@ export function nextBite(lib: Library, projectId: string, limit = STARTER_PAGES)
   const ordered = readingOrder(lib.pages.filter((p) => waiting.has(p.id)));
   const type = lib.projects.find((p) => p.id === projectId)?.type;
   const aside = type === "class" ? new Set<string>() : asidePages(ordered);
-  return [...ordered.filter((p) => !aside.has(p.id)), ...ordered.filter((p) => aside.has(p.id))]
-    .slice(0, limit)
-    .map((p) => p.id);
+  // The same order as the starter: ideas before the pages around them, starred first within each.
+  const starred = new Set(
+    Object.entries(web(lib).choices ?? {})
+      .filter(([, c]) => c.d === "star")
+      .map(([k]) => ideaPage(k)),
+  );
+  return starterPageIds(
+    ordered.map((p) => p.id),
+    starred,
+    limit,
+    aside,
+  );
 }
 
 /**

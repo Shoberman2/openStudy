@@ -11,7 +11,15 @@ export type PageRole = "body" | "front" | "contents" | "index" | "notes" | "prai
 const count = (text: string, re: RegExp) => (text.match(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`)) ?? []).length;
 const hits = (text: string, res: RegExp[]) => res.filter((r) => r.test(text)).length;
 
-// The copyright page.
+// The copyright page. A lesson about publishing names copyright and ISBNs too, so a page also needs
+// one of its own marks: a © year, an ISBN number, "all rights reserved", the printer's line.
+const FRONT_MARK = [
+  /©\s?\d{4}|\bcopyright (©\s?)?\d{4}/i,
+  /\bISBN[\s:-]{0,3}\d[\d\s-]{8,20}/i,
+  /\ball rights reserved\b/i,
+  /\b10 9 8 7 6 5 4 3 2 1\b|\b1 3 5 7 9 10 8 6 4 2\b/,
+  /\bcataloging[- ]in[- ]publication\b/i,
+];
 const FRONT = [
   /\bcopyright\b|©/i,
   /\ball rights reserved\b/i,
@@ -26,14 +34,25 @@ const FRONT = [
 ];
 // Marks of a reference: a history page has years, but not page ranges, journals and "ibid" too.
 const CITATION = [/\b(1[5-9]|20)\d{2}\b/, /\bpp?\. ?\d/, /\bibid\b/i, /\bet al\b/i, /\b(University|Press|Journal|Proceedings|Quarterly|Review of)\b/, /https?:\/\/|\bdoi:/i, /\bvol\. ?\d/i];
-// A citation inside a sentence, "(Miller et al., 1872; Carter, 1881, p. 42)", is part of the prose, not a
-// note. Found in one pass over each parenthesis, so text without its closing mark cannot stall a page.
+// A citation inside a sentence, "(Miller et al., 1872; Carter, 1881)", is part of the prose, not a note.
+// Found in one pass over each parenthesis, so text without its closing mark cannot stall a page.
 const PAREN = /\(([^()]{1,300})\)/g;
-// One reference: a name (with "et al." or a second name), a year, maybe a page. "(signed in June 1919)" is not one.
-const REFERENCE = /^\s*(?:see |cf\.? |e\.g\.,? )?[A-Z][\p{L}'’-]+(?: et al\.?| (?:and|&) [A-Z][\p{L}'’-]+)?,? (?:1[5-9]|20)\d{2}[a-z]?(?:, ?pp?\. ?\d+(?:[-–]\d+)?)?\s*$/u;
-const isCitation = (inner: string) => inner.split(";").every((part) => REFERENCE.test(part));
+// One reference: a name ("de Vries" too), maybe "et al." or a second name, a year, maybe a page.
+const NAME = "(?:(?:de|van|von|der|den|da|di|du|la|le|del|della|dos|das|bin|ibn|al|el) )*[A-Z][\\p{L}'’-]+";
+const REFERENCE = new RegExp(
+  `^\\s*(?:see |cf\\.? |e\\.g\\.,? )?${NAME}(?<more> et al\\.?| (?:and|&) ${NAME})?,? (?:1[5-9]|20)\\d{2}(?<suffix>[a-z])?(?<page>, ?pp?\\. ?\\d+(?:[-–]\\d+)?)?\\s*$`,
+  "u",
+);
+// Only what is surely a citation: several references, "et al.", two authors, a page or "2004a".
+// "(Paris, 1919)" reads the same as "(Smith, 1919)", so a lone name and year stay.
+const isCitation = (inner: string) => {
+  const parts = inner.split(";").map((part) => part.match(REFERENCE));
+  if (parts.some((m) => !m)) return false;
+  return parts.length > 1 || parts.some((m) => m!.groups!.more || m!.groups!.suffix || m!.groups!.page);
+};
+const spaced = (text: string) => text.replace(/[^\S\n]+/g, " ").replace(/ ([.,;:!?])/g, "$1");
 /** The text without its in-sentence citations. */
-export const withoutCitations = (text: string) => text.replace(PAREN, (all, inner: string) => (isCitation(inner) ? "" : all)).replace(/\s+([.,;:!?])/g, "$1");
+export const withoutCitations = (text: string) => spaced(text.replace(PAREN, (all, inner: string) => (isCitation(inner) ? " " : all)));
 const PRAISE = /\b(author of|bestselling|best-selling|New York Times|Washington Post|Wall Street Journal|a must[- ]read|riveting|captivating|page[- ]turner)\b/i;
 const ATTRIBUTION = /[—–] ?[A-Z][a-z]+ [A-Z]/;
 // Thanking people for the book, not gratitude as a subject ("Saying thank you lifts your mood" and
@@ -44,9 +63,10 @@ const ABOUT = /\b(lives|lived) (in|with)\b|\b(is|was) (a|an|the) ([a-z-]+ ){0,2}
 
 // A page's own wording that it is one of the parts around a book's ideas. Each heading counts only with
 // a sign in the text too, so a chapter headed "Sources of Error" or "Index Funds" is still read.
+// Under its heading, a short book's contents or index counts too ("Preface 1 Methods 4 Results 9").
 const HEADING: [PageRole, RegExp, (t: Signals) => boolean][] = [
-  ["contents", /^(table of )?contents\b/i, (t) => t.pageNumbers >= 3 && t.rising && !t.prose],
-  ["index", /^index\b/i, (t) => t.indexEntries >= 3 && t.runs >= 1 && t.median >= 10 && !t.prose],
+  ["contents", /^(table of )?contents\b/i, (t) => t.pageNumbers >= 3 && (t.rising || t.risingAny) && !t.prose],
+  ["index", /^index\b/i, (t) => t.indexEntries >= 3 && t.runs >= 1 && !t.prose],
   ["notes", /^(notes|endnotes|bibliography|references|sources|works cited|further reading)\b/i, (t) => t.citations >= 3 && t.citationKinds >= 2 && !t.prose],
   ["praise", /^(advance )?praise for\b/i, (t) => t.praise >= 1 || t.attributions >= 1],
   ["thanks", /^acknowledge?ments\b/i, (t) => t.thanks >= 1],
@@ -57,13 +77,15 @@ type Signals = {
   pageNumbers: number;
   /** Page numbers of 10 or more that go up, as a table of contents' do. */
   rising: boolean;
+  /** Any page numbers that go up. */
+  risingAny: boolean;
   indexEntries: number;
   runs: number;
   /** The middle of the page's numbers: an index points to pages, a recipe counts small amounts. */
   median: number;
   citations: number;
   citationKinds: number;
-  /** Mostly full sentences: a page that reads as prose is not a list of references or pages. */
+  /** Written in sentences: a page that reads as prose is not a list of references or pages. */
   prose: boolean;
   praise: number;
   attributions: number;
@@ -76,8 +98,8 @@ const median = (xs: number[]) => {
   const s = xs.slice().sort((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
-function rises(xs: number[]): boolean {
-  const big = xs.filter((x) => x >= 10);
+function rises(xs: number[], least = 10): boolean {
+  const big = xs.filter((x) => x >= least);
   if (big.length < 3) return false;
   let up = 0;
   for (let i = 1; i < big.length; i++) if (big[i] >= big[i - 1]) up++;
@@ -89,23 +111,27 @@ function rises(xs: number[]): boolean {
  * wording (and its running header), so the same page is always read the same way.
  */
 export function pageRole(text: string, heading?: string): PageRole {
-  const body = text.trim();
+  // One space between words and one line break between lines, so every rule below reads in one pass.
+  const body = text.replace(/[^\S\n]+/g, " ").replace(/ ?\n[\s]*/g, "\n").trim();
   const n = Math.max(1, wordCount(body));
   const prose = withoutCitations(body);
   const sentenceEnds = count(prose, /[a-z][.!?]["”’)]?(\s|$)/);
-  const titled = [...body.matchAll(/(?:^|\s)(\d{1,3})(?=\s+[A-Z0-9]|\s*$)/g)].map((m) => Number(m[1]));
+  // Prose is full of small words (the, of, and, is); a list of pages or references has few.
+  const small = (prose.toLowerCase().match(/[a-z]+/g) ?? []).filter((w) => STOPWORDS.has(w)).length;
+  const titled = [...body.matchAll(/(?:^|\s)(\d{1,3})(?=\s[A-Z0-9]|$)/g)].map((m) => Number(m[1]));
   const t: Signals = {
     // A table of contents: page numbers before the next title ("Feedback That Teaches 45 Part Two"),
     // going up, not quantities ("2 cups rice", "Flour 2 Cups Sugar 1 Cup").
     pageNumbers: titled.length,
     rising: rises(titled),
+    risingAny: rises(titled, 0),
     // An index: entries with page numbers ("habit loop, 19-21, 47"), with runs and ranges of them.
     indexEntries: count(body, /[a-z)\]],? \d{1,4}(?:[-–]\d{1,4})?(?=[,;\s]|$)/i),
     runs: count(body, /\b\d{1,4}[-–]\d{1,4}\b|\b\d{1,4}, \d{1,4}\b/),
     median: median((body.match(/\b\d{1,4}\b/g) ?? []).map(Number)),
     citations: CITATION.reduce((s, re) => s + count(prose, re), 0),
     citationKinds: hits(prose, CITATION),
-    prose: sentenceEnds / n >= 0.05,
+    prose: sentenceEnds / n >= 0.05 || small / n >= 0.3,
     praise: count(body, PRAISE),
     attributions: count(body, ATTRIBUTION),
     thanks: count(body, ACK),
@@ -116,7 +142,7 @@ export function pageRole(text: string, heading?: string): PageRole {
     .map((l) => l.trim())
     .filter(Boolean);
   for (const [role, re, sign] of HEADING) if (start.some((l) => re.test(l)) && sign(t)) return role;
-  if (hits(body, FRONT) >= 2) return "front";
+  if (hits(body, FRONT) >= 2 && hits(body, FRONT_MARK) >= (t.prose ? 2 : 1)) return "front";
   if (t.indexEntries >= 8 && t.indexEntries / n > 0.12 && t.runs >= 3 && t.median >= 10 && sentenceEnds / n < 0.03) return "index";
   if (t.pageNumbers >= 5 && t.pageNumbers / n > 0.08 && t.rising && sentenceEnds / n < 0.03) return "contents";
   // Notes are lists of references, not sentences that cite their sources.
@@ -169,11 +195,11 @@ const LEAD_REF = new RegExp(
   "i",
 );
 // "(see Figure 3)", "(see Figure 3 (right panel))".
-const SEE_ALSO = /\s*\((?:see|cf\.?|compare) (?:[^()]|\([^()]*\))*\)/gi;
+const SEE_ALSO = /\((?:see|cf\.?|compare) (?:[^()]|\([^()]{0,80}\)){0,200}\)/gi;
 
 /** The sentence without what only points elsewhere: "As we saw in Chapter 1, ", "(see Figure 3)" and "(Miller, 1872)". */
 export function withoutPointers(sentence: string): string {
-  const s = withoutCitations(sentence.replace(SEE_ALSO, "")).trim();
+  const s = withoutCitations(sentence.replace(/\s+/g, " ").replace(SEE_ALSO, " ")).trim();
   const m = s.match(LEAD_REF);
   if (!m || m[0].length >= s.length) return s;
   const rest = s.slice(m[0].length);
@@ -182,22 +208,24 @@ export function withoutPointers(sentence: string): string {
 
 // Lines that only point somewhere else.
 const DROP = [
-  /https?:\/\/|www\.|\S+@\S+\.\w/i,
-  /\ball rights reserved\b|\bISBN[\s:-]*[\d-]{9,}|\bcopyright (©|\(c\)|\d{4})|©\s?\d{4}/i,
-  /\bibid\b|\bop\. cit\b|\bpp?\. ?\d/i,
+  /https?:\/\/|www\.|\b[\w.+-]{1,64}@[\w-]{1,63}\.\w/i,
+  /\ball rights reserved\b|\bISBN[\s:-]{0,3}\d[\d\s-]{8,20}|\bcopyright (©|\(c\)|\d{4})|©\s?\d{4}/i,
+  /\bibid\b|\bop\. cit\b/i,
   ACK,
   /\b(in|over) the (next|following|coming) (chapter|section|part|few chapters)\b/i,
   /\b(we|I)('ll| will| shall) (now )?(look at|explore|see|discuss|examine|turn to|return to|cover|begin|dive into|get to)\b/i,
-  /^(see|as we saw in|as discussed in|as I mentioned in) (chapter|part|section|figure|table|page) \w+/i,
+  // A line that only sends the reader elsewhere: "See Chapter 4 for the exercises."
+  /^see (chapter|part|section|figure|table|page|appendix) \w+/i,
 ];
 // What a reader should come away with.
 // "Deliberate practice is the habit of ...", "Feedback refers to ...": the term comes first.
 const NAME_FIRST =
-  /^(?:(?:The|A|An) )?((?:[A-Z][a-z-]+|[a-z-]+)(?: [a-z-]+){0,3}) (?:is|are) (?:defined as|the (?:process|practice|idea|principle|ability|tendency|study|habit|act|state) of)\b|^(?:(?:The|A|An) )?((?:[A-Z][a-z-]+)(?: [a-z-]+){0,3}) (?:refers? to|means)\b/;
+  /^(?:(?:The|A|An) )?((?:[A-Z][\p{Ll}’'-]+|[\p{Ll}-]+)(?: [\p{Ll}’'-]+){0,4}) (?:is|are) (?:defined as|the (?:process|practice|idea|principle|ability|tendency|study|habit|act|state) of)\b|^(?:(?:The|A|An) )?((?:[A-Z][\p{Ll}’'-]+)(?: [\p{Ll}’'-]+){0,4}) (?:refers? to|means)\b/u;
 // "The bending of light is called refraction ...": the term is the name it is given.
 const NAME_GIVEN = /\b(?:is|are) (?:often |also |sometimes |usually |commonly )?(?:called|known as|termed|named) (?:an? |the )?["“]?([A-Za-z][\w'’-]*(?: [A-Za-z][\w'’-]*){0,5})/;
-// A name runs until a common word ("evaporation even at ..."), but "law of motion" keeps its "of".
-const nameStop = (w: string) => w.toLowerCase() !== "of" && STOPWORDS.has(w.toLowerCase());
+// A name runs until a common word ("evaporation even at ...") or a verb form ("acceleration measured in"),
+// but "law of motion" keeps its "of".
+const nameStop = (w: string, i: number) => (w.toLowerCase() !== "of" && STOPWORDS.has(w.toLowerCase())) || (i > 0 && /^[a-z]{3,}(ed|ing)$/.test(w));
 
 /** The term a definition defines, if the sentence is one: "refraction" in "... is called refraction when ...". */
 export function definedTerm(sentence: string): string | undefined {
@@ -212,11 +240,11 @@ export function definedTerm(sentence: string): string | undefined {
     return term || undefined;
   }
   // A term in quotes at the start: “Elasticity” refers to ...
-  const m = sentence.replace(/^["“']([^"”']{1,60})["”']/, "$1").match(NAME_FIRST);
+  const m = sentence.replace(/^["“]([^"”]{1,60})["”]/, "$1").match(NAME_FIRST);
   return (m?.[1] ?? m?.[2])?.trim().replace(/^(the|a|an) /i, "") || undefined;
 }
 
-const DEFINITION = /\b(is|are) (defined as|called|known as|termed)\b|\brefers? to\b|\bis (the|a) (process|practice|idea|principle|ability|tendency|study|habit|act|state) of\b|\b\w+ means\b/i;
+const DEFINITION = /\b(is|are) (defined as|called|known as|termed)\b|\brefers? to\b|\bis (the|a) (process|practice|idea|principle|ability|tendency|study|habit|act|state) of\b|\b\w{1,40} means\b/i;
 const PRINCIPLE =
   /\bthe (key|main|most important|central|core|biggest|fundamental) (idea|point|lesson|principle|rule|reason|step|insight|truth|factor|takeaway)\b|\bthe (first|second|third|final|last) (principle|rule|law|lesson|step)\b|\b(in short|in other words|the point is|the bottom line|to sum up|in summary|the lesson is|remember that|the truth is|the secret is)\b/i;
 const NUMBERED = /\bthere are (two|three|four|five|six|seven|eight|nine|ten|\d+) (main |key |basic |simple |common )?[a-z]+/i;

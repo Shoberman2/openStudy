@@ -395,6 +395,8 @@ export function buildOffline(project: { title: string; author?: string }, allPag
   let order = 0;
   for (const p of pages) {
     for (const raw of splitSentences(p.text)) {
+      // Longer than any card can be (45 words): not read further.
+      if (raw.length > 600) continue;
       // "As we saw in Chapter 1, wetlands slow storm surges" is studied as "Wetlands slow storm surges".
       const s = withoutPointers(raw);
       const n = wordCount(s);

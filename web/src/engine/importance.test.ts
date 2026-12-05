@@ -250,4 +250,86 @@ describe("What is worth studying in a book (spec 44)", () => {
     const ids = starterPageIds(pages.map((p) => p.id), new Set(photos.map((p) => p.id)), 12, asidePages(pages));
     expect(ids).toContain("w");
   });
+
+  it("reads very long or broken OCR in linear time (review round 3)", () => {
+    const pad = " ".repeat(50 * 1024);
+    const token = "a".repeat(50 * 1024);
+    const started = performance.now();
+    pageRole(`Photosynthesis${pad}matters.`);
+    pageRole(`${token}@${token}`);
+    withoutPointers(`Leaves turn${pad}(see Figure 3 ${pad} toward light.`);
+    sentenceWeight(token);
+    sentenceWeight(`${token}@${token}`);
+    definedTerm(`${token} is called ${token}`);
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+
+  it("keeps a page in sentences, and a lesson about publishing, as study material", () => {
+    expect(
+      pageRole(
+        "Notes on Photosynthesis A review published by a University Press in 1997 found that plants grown under brighter light made more sugar, and a follow-up study in 2004 showed that the gain stopped once the leaves could not use any more light.",
+      ),
+    ).toBe("body");
+    expect(
+      pageRole(
+        "Copyright protects original expression but not the facts or ideas behind it. An ISBN identifies a specific edition and format of a book. Publishers print the copyright notice and the ISBN on the back of the title page, along with the Library of Congress data.",
+      ),
+    ).toBe("body");
+    expect(pageRole(BOOK.copyright)).toBe("front");
+  });
+
+  it("keeps a claim whose pointer has no comma, and a claim with a cited page", () => {
+    const built = buildOffline({ title: "Plants and railroads" }, [
+      {
+        id: "p",
+        text: "As discussed in Chapter 2 plants release oxygen through photosynthesis when light is available. Railroads (de Vries, 1990, p. 42) expanded national markets by lowering transportation costs.",
+      },
+    ]);
+    const statements = built.lessons.flatMap((l) => l.cards.map((c) => c.statement));
+    expect(statements.some((s) => s.includes("plants release oxygen"))).toBe(true);
+    expect(statements).toContain("Railroads expanded national markets by lowering transportation costs.");
+  });
+
+  it("keeps a place and date in parentheses, and the spaces around a cut", () => {
+    expect(withoutPointers("The peace conference (Paris, 1919) established the framework for the League of Nations.")).toBe(
+      "The peace conference (Paris, 1919) established the framework for the League of Nations.",
+    );
+    expect(withoutPointers("Leaves turn toward light(see Figure 3)during the day.")).toBe("Leaves turn toward light during the day.");
+    expect(withoutPointers("Markets grew (Miller and Hughes, 1890) after the railroad came.")).toBe("Markets grew after the railroad came.");
+  });
+
+  it("knows a short book's contents and index by their heading and their lists", () => {
+    expect(pageRole("Contents Preface 1 Introduction 4 Methods 7 Results 9")).toBe("contents");
+    expect(pageRole("Index acids, 2–3 bases, 4–5 buffers, 6 cells, 1, 8 enzymes, 7–9")).toBe("index");
+  });
+
+  it("blanks a defined name that runs into a verb form, or sits in quotes with an apostrophe", () => {
+    expect(definedTerm("This quantity is called acceleration measured in meters per second squared.")).toBe("acceleration");
+    expect(definedTerm("“Newton’s first law of motion” refers to the tendency of objects to keep doing what they are doing.")).toBe("Newton’s first law of motion");
+  });
+
+  it("gives no picture card for a lone copyright photo in an other set either", () => {
+    const photo = { id: "photo", kind: "photo" as const, image: "img-1", text: "Copyright © 2024 by Dana Reyes. All rights reserved." };
+    expect(buildProject({ title: "Misc", type: "other" }, [photo]).lessons.flatMap((l) => l.pictures ?? [])).toEqual([]);
+  });
+
+  it("orders Find more ideas as the starter does: starred first among the ideas", () => {
+    const now = "2026-12-05T12:00:00.000Z";
+    const pages = [
+      { id: "cr", text: BOOK.copyright },
+      { id: "plain", text: "Coastal wetlands reduce storm surges by slowing incoming water." },
+      { id: "star", text: "Mangrove roots trap sediment and build up the shoreline over time." },
+    ];
+    const lib = {
+      projects: [{ id: "s", title: "Coasts", color: "blue", createdAt: now, focus: "ideas", quotesAsked: true, type: "book" }],
+      pages: pages.map((p, i) => ({ ...p, projectId: "s", kind: "photo", createdAt: new Date(Date.parse(now) + i).toISOString() })),
+      webStudy: {
+        schema: 1,
+        unbuilt: Object.fromEntries(pages.map((p) => [p.id, { projectId: "s", at: now }])),
+        choices: { "star:0": { d: "star", at: now } },
+      },
+    } as unknown as Library;
+    expect(nextBite(lib, "s", 1)).toEqual(["star"]);
+    expect(starterPageIds(["cr", "plain", "star"], new Set(["star"]), 1, asidePages(pages))).toEqual(["star"]);
+  });
 });
