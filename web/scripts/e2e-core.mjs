@@ -486,6 +486,12 @@ try {
   await page.getByRole("button", { name: /^Create (study set|all)/ }).first().waitFor({ timeout: 15_000 });
   const sortTitles = await page.locator("input").evaluateAll((els) => els.map((e) => e.value));
   check("Sort groups excerpts by their book", sortTitles.includes("The Sign of the Four") && sortTitles.includes("Grokking Algorithms"), sortTitles.filter(Boolean).join(", "));
+  {
+    // Looked Up (spec 19) holds saved facts only: Sort never offers it as a set to file pages into.
+    const picker = page.getByLabel("Add to an existing study set").first();
+    const options = (await picker.count()) ? await picker.locator("option").allInnerTexts() : [];
+    check("Sort does not offer Looked Up as a set for imported pages (spec 19)", options.length > 1 && !options.some((o) => /Looked Up/.test(o)), options.join(" | "));
+  }
 
   // 8e. Bulk import that holds up (spec 21), in its own browser profile: 300 files, leaving the screen
   // mid-import, a stale second tab writing meanwhile, the same files again, a reload mid-import,
