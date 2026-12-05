@@ -112,14 +112,17 @@ export default function SlidesPage() {
           <span className="w-[72px]" aria-hidden />
         )}
       </div>
+      {/* A short slide sits in the middle; a tall one starts at its first line and scrolls. */}
       <main
-        className="flex flex-1 touch-pan-y items-center justify-center overflow-y-auto px-6 py-6"
+        className="flex min-h-0 flex-1 touch-pan-y flex-col items-center overflow-y-auto px-6 py-6"
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         aria-roledescription="slide"
         aria-label={`Slide ${at + 1} of ${total}`}
       >
-        <SlideView key={at} slide={slide} />
+        <div className="my-auto flex w-full justify-center">
+          <SlideView key={at} slide={slide} />
+        </div>
       </main>
       {/* Which chapter this slide is from, under the slide, never above its words. */}
       <p className="mx-auto w-full max-w-[640px] truncate px-4 text-center text-[16px] font-bold text-muted" aria-hidden={!chapter}>
@@ -170,8 +173,8 @@ function SlideView({ slide }: { slide: Slide }) {
     case "terms":
       return (
         <dl className="w-full max-w-[820px] space-y-6">
-          {slide.terms.map((t) => (
-            <div key={t.term}>
+          {slide.terms.map((t, i) => (
+            <div key={i}>
               <dt className={`text-[clamp(22px,3vw,36px)] font-black leading-tight ${t.code ? "code" : ""}`}>{t.term}</dt>
               <dd className="mt-1 text-[clamp(18px,2.2vw,26px)] font-semibold leading-snug text-muted">{t.definition}</dd>
             </div>
@@ -194,8 +197,8 @@ function SlideView({ slide }: { slide: Slide }) {
         <div className="w-full max-w-[820px]">
           <h2 className={`${big} text-center`}>What to Remember</h2>
           <ul className="mt-8 list-disc space-y-4 pl-7 text-[clamp(18px,2.3vw,26px)] font-bold leading-snug marker:text-blue">
-            {slide.lines.map((l) => (
-              <li key={l}>{l}</li>
+            {slide.lines.map((l, i) => (
+              <li key={i}>{l}</li>
             ))}
           </ul>
         </div>
@@ -222,6 +225,11 @@ function QuestionSlide({ prompt, choices, answer }: { prompt: string; choices: s
   const [picked, setPicked] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   const done = shown || picked !== null;
+  // The button pressed goes away (or is disabled), so the answer takes the focus and is read out.
+  const result = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (done) result.current?.focus();
+  }, [done]);
   return (
     <div className="w-full max-w-[820px]">
       <p className={`text-center ${statement}`}>{prompt}</p>
@@ -239,7 +247,9 @@ function QuestionSlide({ prompt, choices, answer }: { prompt: string; choices: s
           ))}
         </div>
       ) : done ? (
-        <p className="mt-8 text-center text-[clamp(20px,2.6vw,30px)] font-extrabold text-green">{answer}</p>
+        <p ref={result} tabIndex={-1} role="status" className="mt-8 text-center text-[clamp(20px,2.6vw,30px)] font-extrabold text-green outline-none">
+          {answer}
+        </p>
       ) : (
         <div className="mt-8 text-center">
           <button className="btn btn-secondary" onClick={() => setShown(true)}>
@@ -248,7 +258,12 @@ function QuestionSlide({ prompt, choices, answer }: { prompt: string; choices: s
         </div>
       )}
       {picked !== null && (
-        <p className={`mt-5 text-center text-[18px] font-extrabold ${picked === answer ? "text-green" : "text-red"}`} role="status">
+        <p
+          ref={result}
+          tabIndex={-1}
+          className={`mt-5 text-center text-[18px] font-extrabold outline-none ${picked === answer ? "text-green" : "text-red"}`}
+          role="status"
+        >
           {picked === answer ? "Right." : `The answer is ${answer}.`}
         </p>
       )}

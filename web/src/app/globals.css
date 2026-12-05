@@ -445,10 +445,11 @@ a.spine:hover {
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
-/* Printing a study book (spec 45): always ink on white paper, whatever the screen's theme. */
+/* Printing a study book (spec 45): always ink on white paper, whatever the screen's theme. Only the
+   book's page: printing any other page is left as it was. */
 @media print {
-  :root,
-  :root[data-theme="dark"] {
+  :root:has(.book),
+  :root[data-theme="dark"]:has(.book) {
     color-scheme: light !important;
     --paper: #ffffff;
     --shelf: #f4f3ef;
@@ -457,16 +458,19 @@ a.spine:hover {
     --line: #e5e4df;
     --page-paper: #ffffff;
   }
-  html,
-  body {
+  html:has(.book),
+  html:has(.book) body {
     background: #ffffff !important;
     color: #141414;
+  }
+  .book {
+    page: study-book;
   }
   .book h2,
   .book h3 {
     break-after: avoid;
   }
-  @page {
+  @page study-book {
     margin: 18mm 16mm;
   }
 }

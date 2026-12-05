@@ -43,7 +43,8 @@ export const QUIZ_QUESTIONS = 10;
 const CAN_YOU = 4;
 
 const isTerm = (c: Card) => !!(c.term && c.definition);
-const isIdea = (c: Card) => c.kind === "fact" && !isTerm(c) && !isConcept(c) && !!c.statement.trim();
+// An idea to read: a fact's statement, concepts included (the reader meets the idea before it is asked).
+const isIdea = (c: Card) => c.kind === "fact" && !isTerm(c) && !!c.statement.trim();
 
 // A stable order for the choices of a question, from the card's id, so the answer is not always first.
 function shuffled<T>(xs: T[], seed: string): T[] {
@@ -72,21 +73,44 @@ export function bookQuestion(card: Card, chapter: number): BookQuestion | null {
 // Questions worth asking first: ones about an idea (concept), then ones with choices.
 const questionRank = (c: Card) => (isConcept(c) ? 0 : c.distractors?.length ? 1 : 2);
 
-function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string, string>): BookChapter {
-  // The summary leads the chapter. A summary made from one of its ideas (offline builds take the most
-  // central sentence) stands for that idea, so the idea is not printed twice.
-  const summary = lesson.summary.trim();
-  const lead = normalizeForDedupe(summary.replace(/…$/, ""));
+// The book's questions: each card's, unless another card asks the same with a different answer ("When
+// water freezes, then what?" asked of three statements has no one answer). The same question with the
+// same answer is asked once. Chapter numbers are set where a question is placed.
+function questionsOf(cards: Card[]): Map<string, BookQuestion> {
+  const all = cards.map((c) => bookQuestion(c, 0)).filter((q): q is BookQuestion => !!q);
+  const answers = new Map<string, Set<string>>();
+  for (const q of all) {
+    const k = normalizeForDedupe(q.prompt);
+    answers.set(k, (answers.get(k) ?? new Set()).add(normalizeForDedupe(q.answer)));
+  }
+  const out = new Map<string, BookQuestion>();
+  const asked = new Set<string>();
+  for (const q of all) {
+    const k = normalizeForDedupe(q.prompt);
+    if (answers.get(k)!.size > 1 || asked.has(k)) continue;
+    asked.add(k);
+    out.set(q.id, q);
+  }
+  return out;
+}
+
+function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string, string>, questions: Map<string, BookQuestion>): BookChapter {
   const seen = new Set<string>();
   const ideas = cards.filter(isIdea).filter((c) => {
     const k = normalizeForDedupe(c.statement);
-    if (seen.has(k) || (lead.length >= 20 && k.startsWith(lead))) return false;
+    if (seen.has(k)) return false;
     seen.add(k);
     return true;
   });
+  // The summary leads the chapter. A summary made from one of its ideas (offline builds take the most
+  // central sentence, cut short with "…" when long) stands for that idea: the idea is printed in full as
+  // the first key idea, and the summary is not printed.
+  const lead = normalizeForDedupe(lesson.summary.replace(/…\s*$/, ""));
+  const central = lead.length >= 20 ? ideas.find((c) => normalizeForDedupe(c.statement).startsWith(lead)) : undefined;
+  const summary = central ? "" : lesson.summary.trim();
   // The most important ideas first; the rest keep the order of the pages.
   const key = ideas
-    .map((c, i) => ({ c, i, w: sentenceWeight(c.statement) || 1 }))
+    .map((c, i) => ({ c, i, w: c === central ? Infinity : sentenceWeight(c.statement) || 1 }))
     .sort((a, b) => b.w - a.w || a.i - b.i)
     .slice(0, ideas.length > KEY_IDEAS ? KEY_IDEAS : ideas.length)
     .sort((a, b) => a.i - b.i)
@@ -107,9 +131,10 @@ function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string,
   const check = cards
     .map((c, i) => ({ c, i }))
     .sort((a, b) => questionRank(a.c) - questionRank(b.c) || a.i - b.i)
-    .map(({ c }) => bookQuestion(c, n))
+    .map(({ c }) => questions.get(c.id))
     .filter((q): q is BookQuestion => !!q)
-    .slice(0, CHECK_QUESTIONS);
+    .slice(0, CHECK_QUESTIONS)
+    .map((q) => ({ ...q, chapter: n }));
   const canYou: string[] = [];
   const named = terms.slice(0, 3).map((t) => t.term);
   if (named.length) canYou.push(`Say what ${listOf(named)} ${named.length === 1 ? "means" : "mean"} without looking.`);
@@ -129,8 +154,11 @@ export function studyBook(lib: Library, projectId: string): StudyBook | null {
   for (const c of lib.cards) if (c.projectId === projectId) byLesson.set(c.lessonId, [...(byLesson.get(c.lessonId) ?? []), c]);
   const lessons = projectLessons(lib, projectId);
   const chapters: BookChapter[] = [];
-  for (const l of lessons.filter((x) => x.kind === "theme")) {
-    const ch = chapterOf(l, chapters.length + 1, byLesson.get(l.id) ?? [], images);
+  const themes = lessons.filter((x) => x.kind === "theme");
+  // Questions are read across the whole set, so no question is asked twice in the book.
+  const questions = questionsOf(themes.flatMap((l) => byLesson.get(l.id) ?? []));
+  for (const l of themes) {
+    const ch = chapterOf(l, chapters.length + 1, byLesson.get(l.id) ?? [], images, questions);
     if (ch.keyIdeas.length || ch.terms.length || ch.figures.length) chapters.push(ch);
   }
   if (!chapters.length) return null;
@@ -139,8 +167,9 @@ export function studyBook(lib: Library, projectId: string): StudyBook | null {
   const pools = chapters.map((ch) =>
     (byLesson.get(ch.lessonId) ?? [])
       .filter((c) => !asked.has(c.id))
-      .map((c) => bookQuestion(c, ch.n))
-      .filter((q): q is BookQuestion => !!q),
+      .map((c) => questions.get(c.id))
+      .filter((q): q is BookQuestion => !!q)
+      .map((q) => ({ ...q, chapter: ch.n })),
   );
   const quiz: BookQuestion[] = [];
   for (let round = 0; quiz.length < QUIZ_QUESTIONS && pools.some((p) => p.length > round); round++)
@@ -195,7 +224,7 @@ export function bookSlides(book: StudyBook): Slide[] {
   for (const ch of book.chapters) {
     slides.push({ kind: "chapter", n: ch.n, title: ch.title, summary: ch.summary });
     for (const text of ch.keyIdeas.slice(0, SLIDE_IDEAS)) slides.push({ kind: "idea", chapter: ch.n, text });
-    for (let i = 0; i < Math.min(ch.terms.length, SLIDE_TERMS * 2); i += SLIDE_TERMS) slides.push({ kind: "terms", chapter: ch.n, terms: ch.terms.slice(i, i + SLIDE_TERMS) });
+    for (let i = 0; i < ch.terms.length; i += SLIDE_TERMS) slides.push({ kind: "terms", chapter: ch.n, terms: ch.terms.slice(i, i + SLIDE_TERMS) });
     if (ch.figures[0]) slides.push({ kind: "figure", chapter: ch.n, figure: ch.figures[0] });
     if (ch.check[0]) slides.push({ kind: "question", chapter: ch.n, question: ch.check[0] });
   }

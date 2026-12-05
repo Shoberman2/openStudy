@@ -24,11 +24,22 @@ export default function BookPage() {
     update((l) => logEvent(l, "book_opened", { lessons: book.chapters.length }));
   }, [book, update]);
 
-  // A printed book shows every answer: the questions' answers open before printing.
+  // A printed book shows every answer: the answers open before printing, and close again after it,
+  // except the ones the reader had opened.
   useEffect(() => {
-    const open = () => document.querySelectorAll<HTMLDetailsElement>("details[data-answer]").forEach((d) => (d.open = true));
-    window.addEventListener("beforeprint", open);
-    return () => window.removeEventListener("beforeprint", open);
+    let opened = new Set<HTMLDetailsElement>();
+    const answers = () => [...document.querySelectorAll<HTMLDetailsElement>("details[data-answer]")];
+    const before = () => {
+      opened = new Set(answers().filter((d) => d.open));
+      answers().forEach((d) => (d.open = true));
+    };
+    const after = () => answers().forEach((d) => (d.open = opened.has(d)));
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
   }, []);
 
   if (!ready) return <Loading />;
@@ -111,8 +122,8 @@ export default function BookPage() {
                 <>
                   <h3 className="mt-8 text-[20px] font-black">Key Ideas</h3>
                   <ul className="mt-3 list-disc space-y-3 pl-6 marker:text-blue">
-                    {ch.keyIdeas.map((idea) => (
-                      <li key={idea} className="font-bold leading-snug">
+                    {ch.keyIdeas.map((idea, i) => (
+                      <li key={i} className="font-bold leading-snug">
                         {idea}
                       </li>
                     ))}
@@ -123,8 +134,8 @@ export default function BookPage() {
               {ch.more.length > 0 && (
                 <>
                   <h3 className="mt-8 text-[20px] font-black">More From Your Pages</h3>
-                  {ch.more.map((para) => (
-                    <p key={para[0]} className="mt-3">
+                  {ch.more.map((para, i) => (
+                    <p key={i} className="mt-3">
                       {para.join(" ")}
                     </p>
                   ))}
@@ -139,8 +150,8 @@ export default function BookPage() {
                 <>
                   <h3 className="mt-8 text-[20px] font-black">Terms to Know</h3>
                   <dl className="mt-3 space-y-3">
-                    {ch.terms.map((t) => (
-                      <div key={t.term}>
+                    {ch.terms.map((t, i) => (
+                      <div key={i}>
                         <dt className={`font-black ${t.code ? "code" : ""}`}>{t.term}</dt>
                         <dd className="text-muted">{t.definition}</dd>
                       </div>
@@ -207,8 +218,8 @@ export default function BookPage() {
                 Lines Worth Knowing
               </h2>
               <ul className="mt-4 space-y-6">
-                {book.quotes.map((q) => (
-                  <li key={q.text}>
+                {book.quotes.map((q, i) => (
+                  <li key={i}>
                     <blockquote className="serif text-[22px] leading-snug">{q.text}</blockquote>
                     {q.by && <p className="mt-1 text-[16px] font-bold text-muted">{q.by}</p>}
                   </li>
@@ -280,8 +291,13 @@ function Figure({ figure }: { figure: BookFigure }) {
   if (!url) return null;
   return (
     <figure className="mt-8 break-inside-avoid">
+      {/* On paper a tall picture fits one page with its caption. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt={figure.caption || "A page from your notes"} className="w-full rounded-[16px] border-2 border-line object-contain" />
+      <img
+        src={url}
+        alt={figure.caption || "A page from your notes"}
+        className="w-full rounded-[16px] border-2 border-line object-contain print:mx-auto print:max-h-[200mm] print:w-auto print:max-w-full"
+      />
       {figure.caption && <figcaption className="mt-2 text-[16px] font-bold text-muted">{figure.caption}</figcaption>}
     </figure>
   );

@@ -14,6 +14,7 @@ import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
 import { currentLesson, defineWord, extendProject, logEvent, projectLessons, setFocus, wordsToDefine } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
+import { studyBook } from "@/engine/studybook";
 import { newSrs } from "@/engine/srs";
 import { normalizeForDedupe, splitSentences, truncate, wordCount } from "@/engine/text";
 import type { Lesson, Library, Page as LibPage, Project } from "@/engine/types";
@@ -59,7 +60,8 @@ export default function ProjectPage() {
   const canTest = readyCount >= PRACTICE_TEST_READY_LESSONS;
   const cardCount = (lid: string) => lib.cards.filter((c) => c.lessonId === lid).length;
   const themes = lessons.filter((l) => l.kind === "theme");
-  const hasBook = themes.some((l) => cardCount(l.id) > 0);
+  // The tiles show when there is a book to open, so they never lead to an empty one.
+  const hasBook = themes.some((l) => cardCount(l.id) > 0) && !!studyBook(lib, project.id);
   // Spec 13.5: ask once, right after a set is built.
   // Asked once the first drill is done, so creating a set leads straight to questions (17.2).
   const askFocus = focusOpen || (!project.focusAsked && !project.sample && themes.length >= 2 && lessons.some((l) => l.sessions > 0));
@@ -157,14 +159,15 @@ export default function ProjectPage() {
               </span>
             )}
           </div>
-          {/* The set as a book and as slides (spec 45), once a topic has cards to read. */}
+          {/* The set as a book and as slides (spec 45), once a topic has cards to read. Prefetched in full
+              when seen, so they open without a network too. */}
           {hasBook && (
             <div className="grid grid-cols-2 gap-4 sm:col-span-2">
-              <Link href={`/app/p/${project.id}/book`} className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-book">
+              <Link href={`/app/p/${project.id}/book`} prefetch className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-book">
                 <span className="block text-[14px] font-bold text-muted">Book</span>
                 <span className="mt-1 block text-[17px] font-extrabold text-blue">Read it</span>
               </Link>
-              <Link href={`/app/p/${project.id}/slides`} className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-slides">
+              <Link href={`/app/p/${project.id}/slides`} prefetch className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-slides">
                 <span className="block text-[14px] font-bold text-muted">Slides</span>
                 <span className="mt-1 block text-[17px] font-extrabold text-blue">Play them</span>
               </Link>

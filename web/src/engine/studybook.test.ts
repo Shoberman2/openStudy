@@ -1,14 +1,23 @@
 import { describe, expect, it } from "vitest";
 import sample from "../data/sample-library.json";
-import { normalizeLibrary } from "./library";
+import { buildProject } from "./classbuilder";
+import { createProject, materialize, normalizeLibrary } from "./library";
 import { newSrs } from "./srs";
 import { normalizeForDedupe } from "./text";
-import { bookQuestion, bookSlides, CHECK_QUESTIONS, KEY_IDEAS, QUIZ_QUESTIONS, studyBook } from "./studybook";
+import { bookQuestion, bookSlides, CHECK_QUESTIONS, KEY_IDEAS, QUIZ_QUESTIONS, studyBook, type StudyBook } from "./studybook";
 import type { Card, Library } from "./types";
 
 const lib = (): Library => normalizeLibrary(sample as never, new Date("2026-12-05T12:00:00Z"));
 const CARNEGIE = "smpcarnegi";
 const BIO = "smpbio101";
+
+// A set built the way the app builds one, from notes.
+function builtSet(texts: string[]): { lib: Library; id: string } {
+  const pages = texts.map((text, i) => ({ id: `note${i}`, text }));
+  const id = "builtset";
+  const made = materialize(id, buildProject({ title: "Notes", type: "other" }, pages), []);
+  return { lib: createProject(lib(), { title: "Notes", focus: "ideas", quotesAsked: true, type: "other" }, [], { ...made, projectId: id }), id };
+}
 
 describe("A study set as a book (spec 45)", () => {
   it("makes a chapter of every topic, in the set's order, with its most important ideas first", () => {
@@ -107,5 +116,74 @@ describe("A study set as slides (spec 45)", () => {
     const terms = slides.filter((s) => s.kind === "terms");
     expect(terms.length).toBeGreaterThan(0);
     for (const s of terms) if (s.kind === "terms") expect(s.terms.length).toBeLessThanOrEqual(4);
+  });
+
+  it("puts every term on a slide, four to a slide", () => {
+    const terms = Array.from({ length: 9 }, (_, i) => ({ term: `Word ${i + 1}`, definition: `Meaning ${i + 1}`, code: false }));
+    const book: StudyBook = {
+      title: "Words",
+      type: "class",
+      pages: 1,
+      chapters: [{ lessonId: "l", n: 1, title: "Words", summary: "", keyIdeas: [], more: [], terms, figures: [], check: [], canYou: [] }],
+      quiz: [],
+      glossary: [],
+      quotes: [],
+    };
+    const shown = bookSlides(book).flatMap((s) => (s.kind === "terms" ? s.terms.map((t) => t.term) : []));
+    expect(shown).toEqual(terms.map((t) => t.term));
+  });
+});
+
+describe("Built sets as a book (spec 45, review round 1)", () => {
+  it("reads a one-card set: its one idea, printed once in full", () => {
+    const statement = "Water moves through a semipermeable membrane toward the side with the higher solute concentration.";
+    const { lib: l, id } = builtSet([statement]);
+    expect(l.cards.filter((c) => c.projectId === id).length).toBeGreaterThan(0);
+    const book = studyBook(l, id)!;
+    expect(book).not.toBeNull();
+    const printed = book.chapters.flatMap((c) => [c.summary, ...c.keyIdeas, ...c.more.flat()]).filter(Boolean);
+    expect(printed).toEqual([statement]);
+    // A long summary cut short with "…" still stands for its idea, printed in full.
+    const lesson = l.lessons.find((x) => x.projectId === id && x.kind === "theme")!;
+    const cut = { ...l, lessons: l.lessons.map((x) => (x.id === lesson.id ? { ...x, summary: `${statement.slice(0, 40)}…` } : x)) };
+    expect(studyBook(cut, id)!.chapters[0]).toMatchObject({ summary: "", keyIdeas: [statement] });
+  });
+
+  it("prints a concept's idea for reading, not only as a quiz answer", () => {
+    const { lib: l, id } = builtSet([
+      "When water freezes, the molecules form a crystal lattice. When water freezes, it expands by about nine percent. When water freezes, dissolved air is trapped as bubbles. Ice floats because it is less dense than liquid water. Lakes freeze from the top down because ice floats.",
+    ]);
+    const cards = l.cards.filter((c) => c.projectId === id && c.kind === "fact");
+    const book = studyBook(l, id)!;
+    const printed = book.chapters.flatMap((c) => [...c.keyIdeas, ...c.more.flat()]).map(normalizeForDedupe);
+    for (const c of cards.filter((x) => x.concept)) expect(printed, c.statement).toContain(normalizeForDedupe(c.statement));
+    // No question is asked twice in the book, and none with more than one answer among the set's cards.
+    const asked = [...book.chapters.flatMap((c) => c.check), ...book.quiz].map((q) => normalizeForDedupe(q.prompt));
+    expect(new Set(asked).size).toBe(asked.length);
+    for (const q of [...book.chapters.flatMap((c) => c.check), ...book.quiz]) {
+      const same = cards.map((c) => bookQuestion(c, 0)).filter((x) => x && normalizeForDedupe(x.prompt) === normalizeForDedupe(q.prompt));
+      expect(new Set(same.map((x) => normalizeForDedupe(x!.answer))).size, q.prompt).toBe(1);
+    }
+  });
+
+  it("drops a question that several cards ask with different answers", () => {
+    const base = { lessonId: "l", projectId: "p", kind: "fact" as const, srs: newSrs() };
+    const l = lib();
+    const lesson = { ...l.lessons.find((x) => x.projectId === CARNEGIE && x.kind === "theme")!, id: "l", projectId: "p", summary: "Freezing." };
+    const cards: Card[] = [
+      { ...base, id: "a", statement: "When water freezes, it expands.", question: "When water freezes, then what?", answer: "It expands" },
+      { ...base, id: "b", statement: "When water freezes, it forms a lattice.", question: "When water freezes, then what?", answer: "It forms a lattice" },
+      { ...base, id: "c", statement: "Ice floats on water.", cloze: "floats" },
+    ];
+    const withSet: Library = {
+      ...l,
+      projects: [...l.projects, { ...l.projects.find((x) => x.id === CARNEGIE)!, id: "p", title: "Ice" }],
+      lessons: [...l.lessons, lesson],
+      cards: [...l.cards, ...cards],
+    };
+    const book = studyBook(withSet, "p")!;
+    const ids = [...book.chapters.flatMap((c) => c.check), ...book.quiz].map((q) => q.id);
+    expect(ids).toEqual(["c"]);
+    expect(book.chapters[0].check[0].chapter).toBe(1);
   });
 });
