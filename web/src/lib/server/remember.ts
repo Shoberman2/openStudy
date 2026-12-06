@@ -74,3 +74,14 @@ export async function saveFact(userId: string, fact: CleanFact): Promise<SaveRes
   if (data === "saved" || data === "already_saved" || data === "daily_max") return data;
   throw new Error("remember_save answered something unexpected");
 }
+
+/**
+ * Removes the account's saved facts with this question (case and a closing question mark aside, as
+ * saving compares them), and notes which rows went so every device takes them out of Looked Up
+ * (spec 51). Returns how many went; the MCP never tells the assistant.
+ */
+export async function forgetQuestion(userId: string, question: string): Promise<number> {
+  const { data, error } = await adminClient().rpc("remember_forget_question", { p_user: userId, p_question: question });
+  if (error) throw error;
+  return typeof data === "number" ? data : 0;
+}

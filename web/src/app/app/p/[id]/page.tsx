@@ -14,7 +14,8 @@ import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
 import { currentLesson, defineWord, extendProject, logEvent, projectLessons, setFocus, wordsToDefine } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
-import { pageSets } from "@/engine/lookup";
+import { LOOKED_UP_ID, pageSets } from "@/engine/lookup";
+import { deleteSet, orphanImages } from "@/engine/remove";
 import { studyBook } from "@/engine/studybook";
 import { newSrs } from "@/engine/srs";
 import { normalizeForDedupe, splitSentences, truncate, wordCount } from "@/engine/text";
@@ -41,6 +42,9 @@ export default function ProjectPage() {
   const [finding, setFinding] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [confirmDeleteSet, setConfirmDeleteSet] = useState(false);
+  const [deletingSet, setDeletingSet] = useState(false);
+  const [deleteSetFailed, setDeleteSetFailed] = useState(false);
 
   if (!ready) return <Loading />;
   const project = lib.projects.find((p) => p.id === id);
@@ -120,6 +124,30 @@ export default function ProjectPage() {
       if (from === t) return l;
       return logEvent({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }, "set_type_changed", { from, type: t });
     }, resetEpoch()).catch(() => undefined);
+
+  // Delete this set (spec 51): its pages, topics and cards go, then the images no page uses any more.
+  const deleteThisSet = async () => {
+    setDeletingSet(true);
+    setDeleteSetFailed(false);
+    const seen: { before?: Library } = {};
+    try {
+      const after = await commitChange((l) => {
+        seen.before = l;
+        return deleteSet(l, project.id);
+      }, resetEpoch());
+      if (seen.before) for (const key of orphanImages(seen.before, after)) void deleteImage(key);
+      setDetailsOpen(false);
+      router.replace("/app");
+    } catch {
+      setDeletingSet(false);
+      setDeleteSetFailed(true);
+    }
+  };
+  const closeDetails = () => {
+    setDetailsOpen(false);
+    setConfirmDeleteSet(false);
+    setDeleteSetFailed(false);
+  };
 
   return (
     <>
@@ -261,7 +289,7 @@ export default function ProjectPage() {
             )}
           </div>
         ) : (
-          <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
+          <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} commitChange={commitChange} resetEpoch={resetEpoch} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
         )}
       </Page>
 
@@ -279,7 +307,7 @@ export default function ProjectPage() {
         />
       )}
 
-      <Sheet open={detailsOpen} onClose={() => setDetailsOpen(false)} label="Details">
+      <Sheet open={detailsOpen} onClose={closeDetails} label="Details">
         <h3 className="pr-8 text-[24px] font-black leading-tight">Details</h3>
         <p className="mt-5 text-[14px] font-bold text-muted">This is a</p>
         <div className="mt-2 grid grid-cols-3 gap-1 rounded-full bg-shelf p-1" role="radiogroup" aria-label="Project type">
@@ -308,12 +336,34 @@ export default function ProjectPage() {
             <button
               className="mt-2 text-[16px] font-extrabold text-blue hover:underline"
               onClick={() => {
-                setDetailsOpen(false);
+                closeDetails();
                 setFocusOpen(true);
               }}
             >
               Change focus
             </button>
+          </div>
+        )}
+        {project.id !== LOOKED_UP_ID && (
+          <div className="mt-8">
+            {!confirmDeleteSet ? (
+              <button className="min-h-[44px] text-[16px] font-extrabold text-red hover:underline" onClick={() => setConfirmDeleteSet(true)}>
+                Delete this set
+              </button>
+            ) : (
+              <div className="rounded-[14px] bg-red-soft p-4" data-testid="delete-set-confirm">
+                <p className="text-[16px] font-semibold">Delete {project.title}? Its pages, topics and progress are removed from this browser.</p>
+                {deleteSetFailed && <p className="mt-2 text-[16px] font-semibold text-red">We could not delete it. Try again.</p>}
+                <div className="mt-3 flex gap-2">
+                  <button className="btn btn-red btn-sm" disabled={deletingSet} onClick={() => void deleteThisSet()}>
+                    {deletingSet ? "Deleting…" : "Delete set"}
+                  </button>
+                  <button className="btn btn-secondary btn-sm" disabled={deletingSet} onClick={() => (setConfirmDeleteSet(false), setDeleteSetFailed(false))}>
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Sheet>
@@ -441,7 +491,23 @@ function removePageCards(lib: Library, pageId: string): Library {
   return { ...lib, cards, lessons: lib.lessons.filter((l) => used.has(l.id) || l.kind === "quotes") };
 }
 
-function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; projectId: string; pages: LibPage[]; update: (fn: (l: Library) => Library) => void; onMoved: (pid: string) => void }) {
+function PagesTab({
+  lib,
+  projectId,
+  pages,
+  update,
+  commitChange,
+  resetEpoch,
+  onMoved,
+}: {
+  lib: Library;
+  projectId: string;
+  pages: LibPage[];
+  update: (fn: (l: Library) => Library) => void;
+  commitChange: (fn: (l: Library) => Library, since: string | undefined) => Promise<Library>;
+  resetEpoch: () => string | undefined;
+  onMoved: (pid: string) => void;
+}) {
   const [quotePage, setQuotePage] = useState<LibPage | null>(null);
   const [movePage, setMovePage] = useState<LibPage | null>(null);
   const project = lib.projects.find((p) => p.id === projectId)!;
@@ -450,13 +516,19 @@ function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; pr
   const quoteKeys = new Set(lib.cards.filter((c) => c.projectId === projectId && c.kind === "quote").map((c) => normalizeForDedupe(c.statement)));
 
   const markQuote = (page: LibPage, text: string) => {
-    update((l) => {
+    // On the stored library: a set deleted in another tab meanwhile gets no quote.
+    void commitChange((l) => {
+      const stored = l.projects.find((x) => x.id === projectId);
+      if (!stored || !l.pages.some((x) => x.id === page.id && x.projectId === projectId)) return l;
+      // A second click before the first is stored adds nothing.
+      const same = normalizeForDedupe(text);
+      if (l.cards.some((c) => c.projectId === projectId && c.kind === "quote" && normalizeForDedupe(c.statement) === same)) return l;
       const r = ensureQuotesLesson(l, projectId);
       return {
         ...r.lib,
-        cards: [...r.lib.cards, { id: newId(), lessonId: r.lessonId, projectId, pageId: page.id, kind: "quote", statement: text, attribution: project.author, srs: newSrs() }],
+        cards: [...r.lib.cards, { id: newId(), lessonId: r.lessonId, projectId, pageId: page.id, kind: "quote", statement: text, attribution: stored.author, srs: newSrs() }],
       };
-    });
+    }, resetEpoch()).catch(() => undefined);
   };
 
   return (
@@ -527,13 +599,25 @@ function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; pr
                     key={p.id}
                     className="tile"
                     onClick={() => {
-                      update((l) => {
-                        const stripped = removePageCards(l, movePage.id);
-                        const result = buildProject({ title: p.title, author: p.author, type: p.type }, toBuildPages([movePage]));
-                        return extendProject(stripped, p.id, [movePage.id], result, []);
-                      });
+                      const pageId = movePage.id;
                       setMovePage(null);
-                      onMoved(p.id);
+                      // On the stored library: only a page still in this set moves, and only into a set
+                      // that is still there (another tab may have moved it or deleted either set).
+                      let moved = false;
+                      void commitChange((l) => {
+                        moved = false;
+                        const page = l.pages.find((x) => x.id === pageId && x.projectId === projectId);
+                        const dest = l.projects.find((x) => x.id === p.id);
+                        if (!page || !dest) return l;
+                        moved = true;
+                        const stripped = removePageCards(l, pageId);
+                        const result = buildProject({ title: dest.title, author: dest.author, type: dest.type }, toBuildPages([page]));
+                        return extendProject(stripped, dest.id, [pageId], result, []);
+                      }, resetEpoch())
+                        .then((after) => {
+                          if (moved && after.pages.some((x) => x.id === pageId && x.projectId === p.id)) onMoved(p.id);
+                        })
+                        .catch(() => undefined);
                     }}
                   >
                     {p.title}

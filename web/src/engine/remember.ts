@@ -23,6 +23,7 @@ export const ASSISTANT_INSTRUCTIONS = [
   "Save at most three facts per reply: one for each eligible question you answered, in the order asked, then, if any are left, the main points of a comparison.",
   "Save the core of each answer, what the user would want to recall a month from now. Write each question so it makes sense alone, months later, without this conversation, and keep each answer short.",
   "When the answer depends on a version or a date (an app's features, a price, a rule that changes), put the version, or the exact date it was true, in the question, such as \"As of 5 December 2026, what does SSHCode 0.3.3 add over T3 Code?\"",
+  "When the user asks you to remove something you saved, or a fact you saved turns out wrong, call forget with the question as you saved it.",
 ].join(" ");
 
 /** The tool's own description. Some assistants (Codex) are never shown the server instructions, only this,
@@ -38,6 +39,25 @@ export const TOOL_DESCRIPTION = [
   "Write a short question that makes sense on its own, months later, without this conversation, and the shortest complete answer (a few words, a name, or a number with its unit, when that answers it; an answer of four words or fewer is typed from memory, a longer one is a flashcard).",
   "Saving the same question again does nothing.",
 ].join(" ");
+
+/** The forget tool's description (spec 51): an assistant takes back what it saved, when asked or when it was wrong. */
+export const FORGET_DESCRIPTION = [
+  "Removes a fact you saved to OpenStudy with remember, from Looked Up on every device the user has.",
+  "Call it when the user asks you to remove, delete or forget something you saved, or when you find a fact you saved was wrong or should not have been saved (then save the corrected fact with remember, if there is one).",
+  "Give the question exactly as you saved it. It removes only facts an assistant saved, never what the user saved themselves.",
+].join(" ");
+
+/** What forget always answers, whether or not the question was saved: the key never tells what is saved. */
+export const FORGET_REPLY = "If OpenStudy had that question saved, it is removed from Looked Up.";
+
+/**
+ * The question as a forget request gives it, tidied as saved questions are; null when empty or longer
+ * than a saved question can be. Closing question marks are not counted, as matching ignores them.
+ */
+export function cleanQuestion(input: string | undefined): string | null {
+  const q = tidy(input);
+  return q && q.replace(/\?+$/, "").length <= LIMITS.question ? q : null;
+}
 
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };
 export type CleanFact = { question: string; answer: string; source?: string };
