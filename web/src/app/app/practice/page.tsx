@@ -14,23 +14,21 @@ import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
 import { streakOf } from "@/engine/streak";
 import { freeCards, freeToStudy } from "@/engine/lookup";
-import { usePlusForSale } from "@/lib/account";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Paywall } from "@/components/app/Paywall";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
 
-/** Without Plus and nothing free due: the paywall, once the server says Plus is for sale (spec 24, 49). */
-function NothingFreeDue() {
-  const forSale = usePlusForSale();
+/** Without Plus and nothing free due: the paywall, once the gate has heard that Plus is for sale (spec 24, 49). */
+function NothingFreeDue({ forSale }: { forSale: boolean | null }) {
   const router = useRouter();
   const here = typeof window === "undefined" ? "/app/practice" : window.location.pathname + window.location.search;
   return <Page>{forSale ? <Paywall from="practice" returnTo={here} onClose={() => router.replace("/app")} /> : <Loading />}</Page>;
 }
 
-/** `freeOnly`: review the cards of the free sets alone (without Plus; spec 49). */
-function PracticePageSession({ freeOnly = false }: { freeOnly?: boolean }) {
+/** `freeOnly`: review the cards of the free sets alone (without Plus; spec 49), with the gate's sale answer. */
+function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: boolean; forSale?: boolean | null }) {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
@@ -106,7 +104,7 @@ function PracticePageSession({ freeOnly = false }: { freeOnly?: boolean }) {
     );
   }
   // Without Plus, nothing due in the free sets: the paywall, as before (spec 49).
-  if (!exercises.length && freeOnly) return <NothingFreeDue />;
+  if (!exercises.length && freeOnly) return <NothingFreeDue forSale={forSale} />;
   if (!exercises.length) {
     const next = nextDueDate(lib.cards);
     return (
@@ -138,7 +136,7 @@ export default function PracticePage() {
   const { lib, ready } = useLibrary();
   if (!ready) return <Loading />;
   return (
-    <PlusGate locked={lib.projects.some((p) => !freeToStudy(p))} from="practice" free={<PracticePageSession key="free" freeOnly />}>
+    <PlusGate locked={lib.projects.some((p) => !freeToStudy(p))} from="practice" free={(forSale) => <PracticePageSession key="free" freeOnly forSale={forSale} />}>
       <PracticePageSession key="all" />
     </PlusGate>
   );
