@@ -10,6 +10,8 @@ struct AskBox: View {
     @State private var question = ""
     @State private var asking = false
     @State private var outcome: Store.AskOutcome?
+    /// A question was asked here: the delayed focus never brings the keyboard back after that.
+    @State private var submitted = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -38,7 +40,7 @@ struct AskBox: View {
         .onAppear {
             // After the sheet has slid in, so the keyboard does not fight its animation; never once a
             // question has been asked, so the keyboard never covers an answer.
-            if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !asking && outcome == nil { focused = true } } }
+            if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !submitted { focused = true } } }
             #if DEBUG
             if autoFocus, let q = DebugLaunch.value("-ask") { question = q; Task { await run() } }
             #endif
@@ -76,6 +78,7 @@ struct AskBox: View {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !asking else { return }
         // In Dewey's sheet the keyboard goes away, so the answer under the field can be read.
+        submitted = true
         if autoFocus { focused = false }
         asking = true
         outcome = await store.ask(q, projectId: projectId)

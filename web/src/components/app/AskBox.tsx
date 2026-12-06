@@ -26,6 +26,8 @@ export function AskBox({
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{ question: string; r: AskResult } | null>(null);
+  /** Read out by screen readers: a live region mounted with the box, so the first answer is announced too. */
+  const [said, setSaid] = useState("");
   const titles = new Map(lib.projects.map((p) => [p.id, p.title]));
   const byId = new Map(pages.map((p) => [p.id, p]));
 
@@ -33,11 +35,13 @@ export function AskBox({
     const question = q.trim();
     if (!question || busy) return;
     setBusy(true);
+    setSaid("");
     const r = await askNotes(
       question,
       pages.map((p) => ({ id: p.id, title: titles.get(p.projectId ?? "") ?? "", text: p.text })),
     );
     setRes({ question, r });
+    setSaid(r.smart ? r.answer : !r.grounded ? "Your notes don't mention this yet." : r.fallback ? "Your notes don't answer this directly. Closest passages below." : "From your notes, passages below.");
     setBusy(false);
     update((l) => logEvent(l, "ask", { scope, smart: r.smart, grounded: r.smart || r.grounded }));
   };
@@ -66,8 +70,11 @@ export function AskBox({
           {busy ? <LoaderCircle size={18} className="animate-spin" /> : <MessageCircleQuestion size={18} strokeWidth={2.5} />} Ask
         </button>
       </form>
+      <p className="sr-only" aria-live="polite" role="status">
+        {said}
+      </p>
       {res && (
-        <div className="anim-fade mt-4" aria-live="polite">
+        <div className="anim-fade mt-4">
           {res.r.smart ? (
             <p className="text-[17px] font-semibold leading-snug">{res.r.answer}</p>
           ) : !res.r.grounded ? (
