@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="88 38 336 436">
+  <!-- Dewey, OpenStudy's owl. Body -->
+  <path d="M256 118C362 118 412 200 412 300C412 402 346 456 256 456C166 456 100 402 100 300C100 200 150 118 256 118Z" fill="#2F5BEA"/>
+  <!-- Wings -->
+  <path d="M126 246C92 292 96 384 152 430C180 392 178 300 126 246Z" fill="#1F43B8"/>
+  <path d="M386 246C420 292 416 384 360 430C332 392 334 300 386 246Z" fill="#1F43B8"/>
+  <!-- Belly and its feathers -->
+  <ellipse cx="256" cy="366" rx="90" ry="80" fill="#EAF0FF"/>
+  <g fill="none" stroke="#B4C6FF" stroke-width="6" stroke-linecap="round">
+    <path d="M216 344Q226 354 236 344"/><path d="M246 344Q256 354 266 344"/><path d="M276 344Q286 354 296 344"/>
+    <path d="M231 374Q241 384 251 374"/><path d="M261 374Q271 384 281 374"/>
+    <path d="M246 404Q256 414 266 404"/>
+  </g>
+  <!-- Feet -->
+  <g fill="#FFC531">
+    <circle cx="200" cy="452" r="10"/><circle cx="217" cy="458" r="10"/><circle cx="234" cy="452" r="10"/>
+    <circle cx="278" cy="452" r="10"/><circle cx="295" cy="458" r="10"/><circle cx="312" cy="452" r="10"/>
+  </g>
+  <!-- Face disc -->
+  <circle cx="204" cy="246" r="62" fill="#F7F9FF"/>
+  <circle cx="308" cy="246" r="62" fill="#F7F9FF"/>
+  <!-- Eyes -->
+  <circle cx="204" cy="248" r="41" fill="#FFC531"/>
+  <circle cx="308" cy="248" r="41" fill="#FFC531"/>
+  <circle cx="210" cy="250" r="25" fill="#141414"/>
+  <circle cx="302" cy="250" r="25" fill="#141414"/>
+  <circle cx="219" cy="239" r="8" fill="#FFFFFF"/>
+  <circle cx="311" cy="239" r="8" fill="#FFFFFF"/>
+  <circle cx="203" cy="261" r="3.5" fill="#FFFFFF"/>
+  <circle cx="295" cy="261" r="3.5" fill="#FFFFFF"/>
+  <!-- Beak -->
+  <path d="M236 290Q256 278 276 290L256 322Z" fill="#FFC531"/>
+  <path d="M244 304L256 322L268 304Q256 310 244 304Z" fill="#D49B10"/>
+  <!-- Graduation cap: band, board and its edge, button, tassel -->
+  <path d="M182 150Q256 172 330 150L324 102Q256 118 188 102Z" fill="#1B1B1F"/>
+  <path d="M110 92L256 138L402 92L402 101L256 147L110 101Z" fill="#0B0B0D"/>
+  <path d="M256 46L402 92L256 138L110 92Z" fill="#26262C" stroke="#4A4A55" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="256" cy="92" r="8" fill="#FFC531"/>
+  <path d="M256 92Q318 98 374 112L374 168" fill="none" stroke="#FFC531" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="363" y="162" width="22" height="42" rx="7" fill="#FFC531"/>
+  <rect x="363" y="190" width="22" height="5" fill="#D49B10"/>
+</svg>

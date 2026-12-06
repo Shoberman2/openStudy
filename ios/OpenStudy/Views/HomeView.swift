@@ -21,13 +21,14 @@ struct HomeView: View {
                 shelf
                 ConnectionsSection()
                 if !lib.projects.isEmpty {
-                    AskBox(projectId: nil, placeholder: "Ask my notes")
+                    AskDeweyCard()
                 }
             }
             .padding(.horizontal, 20)
             .padding(.top, 4)
             .padding(.bottom, 30)
         }
+        .debugScrolledToEnd()
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { store.writeAhead() }
@@ -263,5 +264,16 @@ struct AddSpine: View {
             }
         }
         .padding(.bottom, 4)
+    }
+}
+
+extension View {
+    /// DEBUG `-screen deweycard`: Home opens scrolled to the end, where Dewey is.
+    @ViewBuilder func debugScrolledToEnd() -> some View {
+        #if DEBUG
+        if DebugLaunch.screen == "deweycard" { defaultScrollAnchor(.bottom) } else { self }
+        #else
+        self
+        #endif
     }
 }

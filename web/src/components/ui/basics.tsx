@@ -2,7 +2,7 @@
 
 import { Quote, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { Project } from "@/engine/types";
 
 export function ProgressBar({ value, color = "blue", label }: { value: number; color?: "blue" | "green" | "yellow"; label?: string }) {
@@ -44,28 +44,63 @@ export function Ring({ value, size = 44, stroke = 6, color = "var(--yellow)", ch
 export function Logo({ href = "/" }: { href?: string }) {
   return (
     <Link href={href} className="flex items-center gap-2 font-black text-[20px] tracking-tight text-ink no-underline">
-      <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-blue text-white" style={{ boxShadow: "0 3px 0 var(--blue-lip)" }}>
-        <span className="absolute left-[7px] top-[6px] h-[19px] w-[5px] rounded-[2px] bg-white" />
-        <span className="absolute left-[14px] top-[9px] h-[16px] w-[5px] rounded-[2px] bg-white/80" />
-        <span className="absolute left-[21px] top-[7px] h-[18px] w-[4px] rounded-[2px] bg-yellow" />
-      </span>
+      {/* Dewey, OpenStudy's owl (spec 46): transparent, no frame. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/dewey.svg" alt="" width={28} height={36} className="flex-none select-none" draggable={false} />
       OpenStudy
     </Link>
   );
 }
 
-export function Sheet({ open, onClose, children, label }: { open: boolean; onClose: () => void; children: ReactNode; label: string }) {
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A sheet over the page. With `returnFocus` (Dewey's sheet, spec 46) it is a full modal for the keyboard:
+ * focus moves into it, Tab and Shift+Tab stay inside, and closing gives focus back to `returnFocus`.
+ * Other sheets behave as before.
+ */
+export function Sheet({ open, onClose, children, label, returnFocus }: { open: boolean; onClose: () => void; children: ReactNode; label: string; returnFocus?: RefObject<HTMLElement | null> }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const trap = !!returnFocus;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (!returnFocus) return;
+    if (open) {
+      wasOpen.current = true;
+      // A field that focused itself (Dewey's) keeps the focus; otherwise the sheet takes it.
+      if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      returnFocus.current?.focus({ preventScroll: true });
+    }
+  }, [open, returnFocus]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return onClose();
+      const box = panel.current;
+      if (!trap || e.key !== "Tab" || !box) return;
+      // Every Tab is moved here, never left to the browser: Safari without keyboard navigation skips
+      // buttons, so its own next stop could be outside the sheet.
+      e.preventDefault();
+      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+      if (!items.length) return box.focus();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = at < 0 ? (e.shiftKey ? items.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+      items[next].focus();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, onClose, trap]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
       <button aria-label="Close" className="absolute inset-0 bg-black/40 cursor-default" onClick={onClose} />
-      <div className="anim-sheet relative w-full max-w-[560px] max-h-[88dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-paper p-5 pb-8 sm:p-7 border-2 border-line">
+      <div
+        ref={panel}
+        tabIndex={trap ? -1 : undefined}
+        className="anim-sheet relative w-full max-w-[560px] max-h-[88dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-paper p-5 pb-8 sm:p-7 border-2 border-line focus:outline-none"
+      >
         {/* 44px to tap; the icon stays where it was. */}
         <button onClick={onClose} aria-label="Close" className="absolute right-[11px] top-[11px] rounded-full p-[11px] text-muted hover:bg-shelf">
           <X size={22} strokeWidth={2.5} />
