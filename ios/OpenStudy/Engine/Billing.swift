@@ -4,6 +4,11 @@ import Foundation
 /// grace rule for when the server cannot be reached. Mirrors web/src/engine/billing.ts.
 public enum Billing {
     public static let productId = "com.openstudy.shelf.plus.monthly"
+    /// Looked Up's set id, as on the web (web/src/engine/lookup.ts).
+    public static let lookedUpId = "lookedup"
+    /// Free to study while Plus is for sale (spec 11.5, 49): the samples, and Looked Up, where the facts
+    /// your AI assistants save go. Mirrors `freeToStudy` on the web.
+    public static func freeToStudy(_ p: Project) -> Bool { p.sample == true || p.id == lookedUpId }
     /// How long a cached entitlement is trusted past its end date when the server cannot be reached.
     public static let offlineGrace: TimeInterval = 3 * 86_400
 

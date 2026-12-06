@@ -14,6 +14,8 @@ import { useLibrary } from "@/lib/store";
 export const PAYWALL_TITLE = "Keep everything you saved, and learn it.";
 export const PAYWALL_LINES = ["All your projects and lessons", "Your study plan and practice tests", "Smart organize and Ask your notes"];
 export const PAYWALL_PRICE = "7 days free, then $10 a month. Cancel anytime.";
+/** What stays free (spec 49): Looked Up, where your assistants' facts land. */
+export const PAYWALL_FREE = "Facts you look up or save from your AI assistants stay free to study.";
 
 const MESSAGES: Record<string, string> = {
   apple_subscriber: "You subscribe through the App Store. Manage it on your iPhone.",
@@ -119,6 +121,7 @@ export function Paywall({ from, onClose, returnTo }: { from: string; onClose: ()
         ))}
       </ul>
       <p className="mt-7 text-[17px] font-bold">{PAYWALL_PRICE}</p>
+      <p className="mt-1 text-[16px] text-muted">{PAYWALL_FREE}</p>
       {msg && <p className="mt-3 text-[15px] font-semibold text-red">{msg}</p>}
       <button className="btn btn-green btn-block mt-5" disabled={!!busy} onClick={() => void start()}>
         {busy === "trial" ? "Opening checkout..." : "Start free trial"}

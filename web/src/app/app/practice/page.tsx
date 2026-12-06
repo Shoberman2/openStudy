@@ -13,12 +13,22 @@ import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
 import { streakOf } from "@/engine/streak";
+import { freeCards, freeToStudy } from "@/engine/lookup";
 import { PlusGate } from "@/components/app/PlusGate";
+import { Paywall } from "@/components/app/Paywall";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
 
-function PracticePageSession() {
+/** Without Plus and nothing free due: the paywall, once the gate has heard that Plus is for sale (spec 24, 49). */
+function NothingFreeDue({ forSale }: { forSale: boolean | null }) {
+  const router = useRouter();
+  const here = typeof window === "undefined" ? "/app/practice" : window.location.pathname + window.location.search;
+  return <Page>{forSale ? <Paywall from="practice" returnTo={here} onClose={() => router.replace("/app")} /> : <Loading />}</Page>;
+}
+
+/** `freeOnly`: review the cards of the free sets alone (without Plus; spec 49), with the gate's sale answer. */
+function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: boolean; forSale?: boolean | null }) {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
@@ -42,12 +52,14 @@ function PracticePageSession() {
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
     // Cards studied since proof of recall began are asked from memory in a review (spec 26).
     const recall = new Set(Object.keys(lib.webStudy?.exposures ?? {}));
-    const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes, recall });
+    // Without Plus, the free sets' cards; "Practice both" needs both sets free, as on the iPhone (spec 49).
+    const cards = freeOnly ? freeCards(lib, a && b ? [a, b] : undefined) : lib.cards;
+    const ex = a && b ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
     setExercises(ex);
     const ids = ex.flatMap((e) => e.cardIds);
     drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
     drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
-  }, [ready, lib, drill]);
+  }, [ready, lib, drill, freeOnly]);
 
   const sourceFor = useCallback(
     (ex: Exercise): Source | null => {
@@ -91,6 +103,8 @@ function PracticePageSession() {
       />
     );
   }
+  // Without Plus, nothing due in the free sets: the paywall, as before (spec 49).
+  if (!exercises.length && freeOnly) return <NothingFreeDue forSale={forSale} />;
   if (!exercises.length) {
     const next = nextDueDate(lib.cards);
     return (
@@ -114,13 +128,16 @@ function PracticePageSession() {
   return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push("/app")} />;
 }
 
-/** Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5). */
+/**
+ * Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5).
+ * Without Plus it reviews the cards due in the free sets (the samples and Looked Up) first (spec 49).
+ */
 export default function PracticePage() {
   const { lib, ready } = useLibrary();
   if (!ready) return <Loading />;
   return (
-    <PlusGate locked={lib.projects.some((p) => !p.sample)} from="practice">
-      <PracticePageSession />
+    <PlusGate locked={lib.projects.some((p) => !freeToStudy(p))} from="practice" free={(forSale) => <PracticePageSession key="free" freeOnly forSale={forSale} />}>
+      <PracticePageSession key="all" />
     </PlusGate>
   );
 }
