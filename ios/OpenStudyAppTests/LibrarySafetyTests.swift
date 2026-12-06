@@ -184,7 +184,10 @@ final class LibrarySafetyTests: XCTestCase {
         account.pages[0].text = "Cells and tissues"
         account.pages[0].image = nil
         account.projects.append(Project(title: "Made after the copy", color: .allCases[2]))
+        // A topic made for History after the copy: History was deleted here, so it does not come back.
+        account.lessons.append(Lesson(projectId: account.projects[2].id, title: "Rome", summary: "", order: 0))
         XCTAssertTrue(store.settleFallback(with: account, newer: true))
+        XCTAssertTrue(store.library.lessons.isEmpty, "nothing comes back into a deleted set")
         XCTAssertEqual(store.library.projects.map(\.title), ["Biology 101", "Chemistry 2", "Made after the copy"],
                        "the account's for what was not changed here, what was made after the copy, and History stays deleted")
         XCTAssertEqual(store.library.profile.name, "Sam")

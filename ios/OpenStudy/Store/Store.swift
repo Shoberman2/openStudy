@@ -247,11 +247,17 @@ final class Store: ObservableObject {
             made.pages = account.pages.filter { p in !fallback.base.pages.contains { $0.id == p.id } }
             made.lessons = account.lessons.filter { l in !fallback.base.lessons.contains { $0.id == l.id } }
             made.cards = account.cards.filter { c in !fallback.base.cards.contains { $0.id == c.id } }
+            // Only for sets still here: nothing comes back into a set deleted on the iPhone since.
+            let sets = Set(lib.projects.map(\.id) + made.projects.map(\.id))
+            made.pages = made.pages.filter { $0.projectId.map(sets.contains) ?? true }
+            made.lessons = made.lessons.filter { sets.contains($0.projectId) }
+            made.cards = made.cards.filter { sets.contains($0.projectId) }
             made.events = []
             _ = lib.bringIn(made)
+            // Written before it is shown and before the note goes: a write the disk refuses changes nothing.
             if lib != library {
+                guard let data = try? lib.encoded(), writer.write(data, gen: writer.next()) else { return false }
                 library = lib
-                guard saveNow() else { return false }
             }
         }
         try? FileManager.default.removeItem(at: fallbackURL)
