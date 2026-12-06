@@ -231,22 +231,26 @@ final class Store: ObservableObject {
         try? data.write(to: scannedURL, options: .atomic)
     }
 
-    /// Photos "Find books in Photos" has looked at (spec 48): their ids only, on this iPhone, never exported.
-    var checkedBooksURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("checked-books.json") }
+    /// Photos "Find books in Photos" has looked at (spec 48): their ids only, on this iPhone, never exported,
+    /// in a folder kept out of the iPhone's backups.
+    var deviceOnlyURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("device-only", isDirectory: true) }
+    var checkedBooksURL: URL { deviceOnlyURL.appendingPathComponent("checked-books.json") }
 
     func loadCheckedBookIds() -> Set<String> {
         guard persist, let data = try? Data(contentsOf: checkedBooksURL), let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
         return Set(ids)
     }
 
-    func saveCheckedBookIds(_ ids: Set<String>) {
-        guard persist, let data = try? JSONEncoder().encode(ids.sorted()) else { return }
-        try? data.write(to: checkedBooksURL, options: .atomic)
-        // Never in a backup of this iPhone (the atomic write makes a new file, so mark it every time).
-        var url = checkedBooksURL
+    /// False when not written: in memory only, or the folder could not be kept out of backups first.
+    @discardableResult
+    func saveCheckedBookIds(_ ids: Set<String>) -> Bool {
+        guard persist, let data = try? JSONEncoder().encode(ids.sorted()) else { return false }
+        var dir = deviceOnlyURL
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try? url.setResourceValues(values)
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
+              (try? dir.setResourceValues(values)) != nil else { return false }
+        return (try? data.write(to: checkedBooksURL, options: .atomic)) != nil
     }
 
     // MARK: Derived

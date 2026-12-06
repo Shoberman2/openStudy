@@ -252,11 +252,14 @@ final class Importer: ObservableObject {
     }
 
     /// Reads `items` a batch at a time, adding each page in order and counting progress.
-    private func readAll<T>(_ items: [T], load: @escaping (T) async -> ImageInput?, added: (T, Bool) -> Void = { _, _ in }) async {
+    /// `still`: checked after each batch is read and before it is added (Find books stops at a Reset).
+    private func readAll<T>(_ items: [T], load: @escaping (T) async -> ImageInput?, added: (T, Bool) -> Void = { _, _ in },
+                            still: () -> Bool = { true }) async {
         var start = 0
         while start < items.count, !cancelled {
             let batch = items[start..<min(start + Self.readWidth, items.count)]
             let reads = await readBatch(batch, load: load)
+            guard still() else { cancelled = true; return }
             for (item, r) in zip(batch, reads) {
                 added(item, r.map(commit) ?? false)
                 done += 1
@@ -426,6 +429,7 @@ final class Importer: ObservableObject {
         let skip = store.knownAssetIds.union(checked)
         // Listing a big library takes a moment: off the main thread, so the screen keeps moving.
         let assets = await Task.detached { Self.newestPhotos(skipping: skip) }.value
+        guard store.resets == resets else { running = false; return }
         if cancelled { running = false; message = "Stopped early."; return }
         guard !assets.isEmpty else { running = false; message = "No new photos to check."; return }
         total = assets.count
@@ -452,7 +456,7 @@ final class Importer: ObservableObject {
             // A photo that could not be loaded (in iCloud, offline) is looked at again next time.
             if !unloaded.contains(a.localIdentifier) { checked.insert(a.localIdentifier) }
             if (done + 1) % 50 == 0, saveChecked(checked, resets: resets, pagesSince: found > savedFound) { savedFound = found }
-        })
+        }, still: { store.resets == resets })
         // Reset while the sweep ran: nothing of it is kept or logged for the empty library.
         guard store.resets == resets else { running = false; message = nil; return }
         saveChecked(checked, resets: resets, pagesSince: true)
@@ -474,8 +478,7 @@ final class Importer: ObservableObject {
         guard let store else { return false }
         guard store.resets == resets else { cancelled = true; return false }
         if pagesSince && !store.saveNow() && store.persists { return false }
-        store.saveCheckedBookIds(ids)
-        return true
+        return store.saveCheckedBookIds(ids)
     }
 
     /// Every photo, newest first, except the ones in `known`.

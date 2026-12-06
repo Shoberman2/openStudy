@@ -68,6 +68,14 @@ final class BookFinderTests: XCTestCase {
         let head = OCRLine(text: "48 ATOMIC HABITS", top: 0.06, bottom: 0.08, left: 0.12, right: 0.5)
         XCTAssertTrue(BookFinder.isBookPage([head] + text, phoneShaped: true), "a tall photo of a printed page")
         XCTAssertFalse(BookFinder.isBookPage([head] + text, phoneShaped: true, screenshot: true), "a screenshot needs the reading app's footer")
+        // A short report: its year is not a page number, and its page count says it is no book.
+        let report = OCRLine(text: "Quarterly Report 2026", top: 0.04, bottom: 0.07, left: 0.12, right: 0.6)
+        let count = OCRLine(text: "Page 3 of 12", top: last + 0.05, bottom: last + 0.075, left: 0.4, right: 0.6)
+        XCTAssertFalse(BookFinder.isBookPage([report] + text + [count], phoneShaped: true), "a tall photo of a short report")
+        XCTAssertFalse(BookFinder.isBookPage([report] + text, phoneShaped: false), "a year in a heading")
+        // A sentence with "3 of 12" in it is still book text.
+        let sentence = OCRLine(text: "In 3 of 12", top: 0.5, bottom: 0.52, left: 0.12, right: 0.3)
+        XCTAssertTrue(BookFinder.isBookPage([head] + text + [sentence], phoneShaped: false), "a sentence, not a page count")
         // A line ending in a number right after the text is not a page number.
         XCTAssertFalse(BookFinder.isBookPage(text + [OCRLine(text: "the war ended in 1945", top: last + 0.015, bottom: last + 0.045, left: 0.12, right: 0.45)], phoneShaped: false))
     }
@@ -82,6 +90,8 @@ final class BookFinderTests: XCTestCase {
 
     func testPageMarks() {
         for t in ["47", "Page 47", "47 of 300", "48 ATOMIC HABITS", "The Power of Habit 211"] { XCTAssertTrue(BookFinder.isPageMark(t), t) }
-        for t in ["Habits are the compound interest of self-improvement and they matter 12", "Chapter", "1,240"] { XCTAssertFalse(BookFinder.isPageMark(t), t) }
+        for t in ["Habits are the compound interest of self-improvement and they matter 12", "Chapter", "1,240", "Annual Report 2026", "2026"] { XCTAssertFalse(BookFinder.isPageMark(t), t) }
+        for t in ["Page 3 of 12", "3 of 12", "Quarterly Report · Page 3 of 12"] { XCTAssertTrue(BookFinder.isShortDocument(t), t) }
+        for t in ["Page 12 of 280", "Location 1234 of 5678", "we saw it in 3 of 12 of the cases we studied"] { XCTAssertFalse(BookFinder.isShortDocument(t), t) }
     }
 }

@@ -125,7 +125,8 @@ final class FindBooksTests: XCTestCase {
         // On disk: the kept pages, and the ids of the photos looked at, kept out of the phone's backups.
         let checked = try JSONDecoder().decode([String].self, from: Data(contentsOf: store.checkedBooksURL))
         XCTAssertEqual(Set(checked), Set((0..<all.count).map { all.object(at: $0).localIdentifier }))
-        XCTAssertEqual(try store.checkedBooksURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(store.checkedBooksURL.deletingLastPathComponent(), store.deviceOnlyURL)
+        XCTAssertEqual(try store.deviceOnlyURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         let relaunched = Store(persist: true, directory: dir)
         XCTAssertEqual(relaunched.library.pages.count, 3, "the pages were written before their photos were noted as looked at")
 
@@ -136,5 +137,33 @@ final class FindBooksTests: XCTestCase {
         XCTAssertEqual(again.message, "No new photos to check.")
         relaunched.reset()
         XCTAssertFalse(FileManager.default.fileExists(atPath: relaunched.checkedBooksURL.path))
+    }
+
+    /// A Reset while the sweep is reading stops it: nothing it read reaches the emptied library, and no ids
+    /// of photos it looked at are kept.
+    func testAResetDuringTheSweepKeepsNothingOfIt() async throws {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            throw XCTSkip("Photo access not granted to the host app")
+        }
+        guard PHAsset.fetchAssets(with: .image, options: nil).count >= 8 else { throw XCTSkip("Add the test media first") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("os-books-reset-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = Store(persist: true, directory: dir)
+        store.library = Library()
+        store.library.profile.onboarded = true
+        let importer = Importer()
+        importer.store = store
+        let sweep = Task { await importer.findBooksInPhotos() }
+        // Reset as soon as the photos are listed and the first ones are being read.
+        let deadline = Date().addingTimeInterval(20)
+        while importer.total == 0 && Date() < deadline { try await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertGreaterThan(importer.total, 0)
+        XCTAssertEqual(importer.done, 0, "reset before the first photos are added")
+        store.reset()
+        await sweep.value
+        XCTAssertEqual(store.library.pages.count, 0)
+        XCTAssertFalse(store.library.events.contains { $0.name == "library_scan" || $0.name == "import" })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.checkedBooksURL.path))
+        XCTAssertFalse(importer.running)
     }
 }

@@ -11,6 +11,8 @@ public enum BookFinder {
     /// set apart above or below them). A screenshot is judged as a reading app's page; a camera photo as a
     /// printed page or, when it is phone-shaped (cropped tall), as either.
     public static func isBookPage(_ lines: [OCRLine], phoneShaped: Bool, screenshot: Bool = false) -> Bool {
+        // A page count under 40 anywhere ("Page 3 of 12") is a short document, whatever else the page shows.
+        guard !lines.contains(where: { isShortDocument($0.text) }) else { return false }
         if screenshot { return isReadingAppPage(lines) }
         return (phoneShaped && isReadingAppPage(lines)) || isPrintedPage(lines)
     }
@@ -36,12 +38,15 @@ public enum BookFinder {
 
     /// Fewer pages than any book has.
     static let minBookPages = 40
-    static let ofTotal = try! NSRegularExpression(pattern: "\\b\\d{1,4}\\s+of\\s+(\\d{1,5})\\b", options: [.caseInsensitive])
+    /// A page count ending a short line: "3 of 12", "Page 3 of 12", "Quarterly Report · Page 3 of 12".
+    static let ofTotal = try! NSRegularExpression(pattern: "(?:^|\\bpage\\s+)\\d{1,4}\\s+of\\s+(\\d{1,5})$", options: [.caseInsensitive])
 
-    /// "Page 3 of 12": the page count of a document too short to be a book.
+    /// "Page 3 of 12": the page count of a document too short to be a book. Words in a sentence ("in 3 of
+    /// 12 cases") are not a page count.
     static func isShortDocument(_ s: String) -> Bool {
-        guard let m = ofTotal.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let r = Range(m.range(at: 1), in: s),
-              let total = Int(s[r]) else { return false }
+        let t = s.trimmingCharacters(in: .whitespaces)
+        guard TextKit.wordCount(t) <= 8, let m = ofTotal.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+              let r = Range(m.range(at: 1), in: t), let total = Int(t[r]) else { return false }
         return total < minBookPages
     }
 
@@ -72,10 +77,11 @@ public enum BookFinder {
         return false
     }
 
-    static let pageOnly = try! NSRegularExpression(pattern: "^(page\\s+)?\\d{1,4}(\\s+of\\s+\\d{1,5})?$", options: [.caseInsensitive])
-    static let runningHead = try! NSRegularExpression(pattern: "^\\d{1,4}\\s+\\D.*$|^.*\\D\\s+\\d{1,4}$")
+    static let pageOnly = try! NSRegularExpression(pattern: "^(page\\s+\\d{1,4}|\\d{1,3})(\\s+of\\s+\\d{1,5})?$", options: [.caseInsensitive])
+    static let runningHead = try! NSRegularExpression(pattern: "^\\d{1,3}\\s+\\D.*$|^.*\\D\\s+\\d{1,3}$")
 
     /// A page number line: "47", "Page 47", "47 of 300", or a running head with its number ("47 Atomic Habits").
+    /// Without the word "page" a number has at most 3 digits, so a year ("Annual Report 2026") is never one.
     public static func isPageMark(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespaces)
         if matches(pageOnly, t) { return true }
