@@ -9,11 +9,16 @@ import { logEvent } from "@/engine/library";
 import { appendPilotEvent } from "@/engine/pilot";
 import { newId } from "@/engine/util";
 import type { Library } from "@/engine/types";
+import { fileFolders } from "./folder-files";
 import type { FileStatus, Importer } from "./importer";
 import { useLibrary } from "./store";
 
 const MARK_KEY = "openstudy.importBatch";
-type Mark = { total: number; finished: number };
+/**
+ * `folder`: files still waiting came from a chosen or dropped folder (spec 47), so the import is finished by
+ * choosing the folder again; `loose`: files chosen on their own are waiting too.
+ */
+type Mark = { total: number; finished: number; folder?: boolean; loose?: boolean };
 
 export type ImportCounts = {
   total: number;
@@ -68,7 +73,8 @@ function readMark(): Mark | null {
   try {
     const raw = sessionStorage.getItem(MARK_KEY);
     const m = raw ? (JSON.parse(raw) as Partial<Mark>) : null;
-    return m && typeof m.total === "number" && typeof m.finished === "number" ? { total: m.total, finished: m.finished } : null;
+    if (!m || typeof m.total !== "number" || typeof m.finished !== "number") return null;
+    return { total: m.total, finished: m.finished, ...(m.folder === true ? { folder: true } : {}), ...(m.folder === true && m.loose === true ? { loose: true } : {}) };
   } catch {
     return null;
   }
@@ -190,7 +196,11 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!counts.total) return;
     if (reading) {
-      writeMark({ total: counts.total, finished: counts.finished });
+      // What is still waiting decides how to finish after a reload: a folder's files by choosing the folder again.
+      const waiting = list.filter((i) => !final(i)).map((i) => importer.current?.file(i.id));
+      const folder = waiting.some((f) => !!f && fileFolders.has(f));
+      const loose = waiting.some((f) => !f || !fileFolders.has(f));
+      writeMark({ total: counts.total, finished: counts.finished, ...(folder ? { folder: true } : {}), ...(folder && loose ? { loose: true } : {}) });
       return;
     }
     writeMark(null);
@@ -205,7 +215,7 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
       const props = { batch: b.id, files: counts.total, added: counts.pages, duplicates: counts.duplicates, attention: counts.attention, failed: counts.failed, ms: Date.now() - b.at };
       return appendPilotEvent(next, "capture_finished", props, new Date(), `${b.id}:finished:${counts.total}:${counts.pages}:${counts.attention}`);
     });
-  }, [counts, reading, update]);
+  }, [counts, reading, update, list]);
 
   const add = useCallback(
     async (files: File[]) => {

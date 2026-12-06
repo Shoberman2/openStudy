@@ -337,12 +337,20 @@ final class Store: ObservableObject {
         library.log("word_defined", ["source": "user"])
     }
 
-    /// The project a Sort group should extend: same book by 10.4 (title match, authors that agree).
-    func matchingProject(title: String, author: String?) -> Project? {
+    /// The project a Sort group should extend: same book by 10.4 (title match, authors that agree). `named`: a
+    /// folder or album named the group (spec 47), so only a project of exactly that name takes it.
+    func matchingProject(title: String, author: String?, named: Bool = false) -> Project? {
         let t = title.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty, t != Grouper.unsorted else { return nil }
+        if named { return library.projects.first { Folders.nameKey($0.title) == Folders.nameKey(t) } }
         return library.projects.first { $0.title.lowercased() == t.lowercased() }
             ?? library.projects.first { Identity.sameWork(title: $0.title, author: $0.author, title: t, author: author) }
+    }
+
+    /// A Sort group named by a folder or album (spec 47).
+    func isNamedGroup(_ pageIds: [String]) -> Bool {
+        let ids = Set(pageIds)
+        return library.pages.contains { ids.contains($0.id) && $0.setFrom != nil }
     }
 
     static let looseNotes = "Loose notes"
@@ -365,7 +373,7 @@ final class Store: ObservableObject {
             let ids = g.pageIds.filter { id in library.pages.contains { $0.id == id && $0.projectId == nil } }
             guard !ids.isEmpty else { continue }
             pages += ids.count
-            if let match = matchingProject(title: title, author: g.author) {
+            if let match = matchingProject(title: title, author: g.author, named: isNamedGroup(g.pageIds)) {
                 addPages(ids, toProject: match.id)
                 if let c = match.category { categories.insert(c) }
                 continue

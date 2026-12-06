@@ -74,6 +74,8 @@ export type Page = {
   header?: string;
   suggestedTitle?: string;
   suggestedAuthor?: string;
+  /** The page's set was named by the folder or album it came from (spec 47): only that exact name joins it. */
+  setFrom?: "folder" | "album";
   image?: string;
   assetId?: string;
   /** Apple Notes folder and note id (spec 9.1). */

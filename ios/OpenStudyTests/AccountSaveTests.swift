@@ -24,7 +24,7 @@ final class AccountSaveTests: XCTestCase {
             "stats": ["xp": 25, "streak": 1, "longestStreak": 3, "freezes": 0, "dayXP": ["2026-12-01": 7, "2026-12-03": 2]],
             "projects": [["id": "p1", "title": "Biology (web)", "color": "green", "createdAt": "2026-12-01T00:00:00.000Z", "focus": "ideas", "quotesAsked": false, "goalDate": "2027-01-10"]],
             "pages": [
-                ["id": "pg1", "projectId": "p1", "kind": "screenshot", "text": "old", "createdAt": "2026-12-01T00:00:00.000Z", "sourceTitle": "Campbell Biology", "kindleLocation": [10, 12]],
+                ["id": "pg1", "projectId": "p1", "kind": "screenshot", "text": "old", "createdAt": "2026-12-01T00:00:00.000Z", "sourceTitle": "Campbell Biology", "kindleLocation": [10, 12], "setFrom": "folder"],
                 ["id": "pg2", "projectId": "p1", "kind": "pdf", "text": "Ribosomes build proteins.", "createdAt": "2026-12-01T00:00:00.000Z", "sourceBook": "Campbell"],
             ],
             "lessons": [["id": "l1", "projectId": "p1", "title": "Cells (web)", "summary": "", "kind": "theme", "order": 0, "level": 1, "sessions": 1]],
@@ -64,6 +64,7 @@ final class AccountSaveTests: XCTestCase {
         // ...but fields the iPhone doesn't read stay as the copy has them.
         XCTAssertEqual(record(copy, "pages", "pg1")?["sourceTitle"] as? String, "Campbell Biology")
         XCTAssertEqual(record(copy, "pages", "pg1")?["kindleLocation"] as? [Int], [10, 12])
+        XCTAssertEqual(record(copy, "pages", "pg1")?["setFrom"] as? String, "folder", "a folder's mark made on the web stays")
         XCTAssertEqual((copy["profile"] as? [String: Any])?["pendingGoalDate"] as? String, "2027-01-10")
         XCTAssertNotNil((copy["webStudy"] as? [String: Any])?["unbuilt"], "a page still waiting to be built keeps waiting")
         // A field the iPhone reads and cleared stays cleared.

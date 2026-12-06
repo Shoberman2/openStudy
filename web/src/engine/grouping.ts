@@ -1,7 +1,7 @@
 // Offline grouping of inbox pages into suggested projects (spec 3.3, extended by 8.3 and 9.5).
 import { categorize, lexiconCategory, sharedFolder } from "./categories";
 import { cleanFileTitle } from "./formats";
-import { authorsConflict, titlesMatch } from "./identity";
+import { authorsConflict, nameKey, titlesMatch } from "./identity";
 import { centroid, cosine, tfidf } from "./tfidf";
 import { STOPWORDS, tokens, words } from "./text";
 import type { PageKind, ProjectType } from "./types";
@@ -24,6 +24,7 @@ export type GroupPage = {
   noteId?: string;
   words?: { term: string; definition?: string }[];
   pageNumber?: number;
+  setFrom?: string;
 };
 export type SuggestedGroup = { key: string; title: string; author?: string; pageIds: string[]; type?: ProjectType; category?: string };
 
@@ -33,15 +34,7 @@ export function normalizeKey(s?: string): string {
 }
 
 /** Title key: like normalizeKey but keeps digits, so "BIO 101" and "BIO 102" stay apart, and "C++" and "C#" stay apart from "C". */
-function titleKey(s?: string): string {
-  return (s ?? "")
-    .toLowerCase()
-    .replace(/(\p{L})\+\+/gu, "$1pp")
-    .replace(/(\p{L})#/gu, "$1sharp")
-    .replace(/[\p{P}\p{S}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const titleKey = nameKey;
 
 function mostCommon(values: string[]): string | undefined {
   const m = new Map<string, number>();
@@ -115,7 +108,8 @@ export function pageAuthor(p: GroupPage): string | undefined {
   return p.noteId ? cleanNoteTitle(p.sourceName || p.heading || "Note").author : undefined;
 }
 
-type G = { titles: string[]; authors: string[]; ids: string[]; course?: boolean; book?: boolean; category?: string; units?: number; type?: ProjectType };
+/** `named`: a folder or album named the set (spec 47), so it joins another such set only by the exact same name. */
+type G = { titles: string[]; authors: string[]; ids: string[]; course?: boolean; book?: boolean; category?: string; units?: number; type?: ProjectType; named?: boolean };
 const SMALL_NOTE_PAGES = 4;
 const ATTACH_COSINE = 0.2;
 
@@ -143,8 +137,11 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
     }
     if (k === "unsorted") add("unsorted", p.id, UNSORTED);
     // A renamed Apple Note keeps the author its title named.
-    else if (k) add("t:" + k, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
-    else rest.push(p);
+    else if (k) {
+      const key = "t:" + k;
+      add(key, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
+      if (p.setFrom) groups.get(key)!.named = true;
+    } else rest.push(p);
   }
 
   // 2-3. Files (PDF, slides, docs) and Apple Notes are units. Course codes on a unit's first 2 pages join units.
@@ -281,7 +278,8 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
 
 /**
  * Spec 10.4: title groups that name the same book ("Sapiens" and "Sapiens: A Brief History") merge.
- * Course groups, Words, Unsorted and photo piles never merge; conflicting authors block a merge.
+ * Course groups, Words, Unsorted and photo piles never merge; conflicting authors block a merge. Two sets
+ * named by folders or albums ("Biology" and "Biology Lab") stay two: the person named them apart (spec 47).
  */
 function mergeSameBooks(groups: Map<string, G>) {
   const keys = [...groups.keys()].filter((k) => k.startsWith("t:") && k !== "t:words");
@@ -292,6 +290,7 @@ function mergeSameBooks(groups: Map<string, G>) {
     for (let j = i + 1; j < keys.length; j++) {
       if (gone.has(keys[j])) continue;
       const b = groups.get(keys[j])!;
+      if (a.named && b.named) continue;
       const ta = mostCommon(a.titles) ?? "";
       const tb = mostCommon(b.titles) ?? "";
       if (!titlesMatch(ta, tb) || authorsConflict(mostCommon(a.authors), mostCommon(b.authors))) continue;
@@ -302,6 +301,7 @@ function mergeSameBooks(groups: Map<string, G>) {
       a.authors = author ? [author] : [];
       a.book = a.book || b.book;
       a.units = (a.units ?? 0) + (b.units ?? 0) || undefined;
+      a.named = a.named || b.named;
       groups.delete(keys[j]);
       gone.add(keys[j]);
     }

@@ -4,11 +4,13 @@
 // together. A file counts as done only after its pages are saved; at most two files are read at once.
 import { fileKind, readDocx, readPptx, readTextFile, type FileKind, type PageDraft } from "@/engine/formats";
 import { IMPORT_STOPPED, type ImportSource } from "@/engine/imports";
+import { inFolder } from "@/engine/folders";
 import { cleanOcr, type OcrLine } from "@/engine/ocr-clean";
 import { wordCount } from "@/engine/text";
 import type { Page } from "@/engine/types";
 import { newId } from "@/engine/util";
 import { readImageSmart } from "./ai";
+import { fileFolders } from "./folder-files";
 import { deleteImage, imageHash, makeThumbnail, saveImage } from "./images";
 import { parseWordList, wordListText } from "@/engine/words";
 import { OcrPool, releaseCanvas, toCanvas } from "./ocr";
@@ -263,7 +265,7 @@ export class Importer {
         sourceIndex: d.sourceIndex,
         sourceTitle,
         verbatim: d.verbatim,
-        suggestedTitle: d.suggestedTitle,
+        ...inFolder(d, fileFolders.get(job.file)),
         suggestedAuthor: d.suggestedAuthor,
         words: d.words,
         pageNumber: d.pageNumber,

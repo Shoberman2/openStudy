@@ -2,7 +2,7 @@
 // action, and which need a look first. Wraps `groupPages` without changing how it groups.
 import type { BuildResult } from "./builder";
 import { FILE_KINDS, findCourseCode, groupPages, LOOSE_NOTES, normalizeKey, pageAuthor, UNSORTED, type GroupPage } from "./grouping";
-import { authorsConflict, titlesMatch } from "./identity";
+import { authorsConflict, nameKey, titlesMatch } from "./identity";
 import { asidePages } from "./importance";
 import type { IdeaChoice, LaterHold, Library, Page, WebStudy } from "./types";
 
@@ -76,8 +76,10 @@ export function triageGroups(groups: TriageGroup[], pagesById: Map<string, Group
       out.set(g.key, { strength: "uncertain", reason: "mixed" });
       continue;
     }
-    const sameTitle = projects.filter((p) => titlesMatch(p.title, title));
-    const fits = sameTitle.filter((p) => !authorsConflict(p.author, g.author));
+    // A set named by a folder or album is filed only into a study set of exactly its name (spec 47).
+    const byName = pages.some((p) => p.setFrom);
+    const sameTitle = projects.filter((p) => (byName ? nameKey(p.title) === nameKey(title) : titlesMatch(p.title, title)));
+    const fits = byName ? sameTitle : sameTitle.filter((p) => !authorsConflict(p.author, g.author));
     if (fits.length > 1) out.set(g.key, { strength: "uncertain", reason: "several" });
     else if (sameTitle.length && !fits.length) out.set(g.key, { strength: "uncertain", reason: "author" });
     else out.set(g.key, { strength: "strong" });

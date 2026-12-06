@@ -1,3 +1,4 @@
+import Photos
 import PhotosUI
 import VisionKit
 import SwiftUI
@@ -10,6 +11,9 @@ struct ImportSheet: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var pasting = false
     @State private var files = false
+    /// The Files picker is choosing folders, not files (spec 47).
+    @State private var pickFolder = false
+    @State private var albums = false
     @State private var scanning = false
     @State private var camera = false
     @State private var appleNotes = false
@@ -54,12 +58,16 @@ struct ImportSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: 14).fill(Palette.greenSoft))
                         }
-                        Button { files = true } label: { row("Import files", "doc.badge.plus", "PDF, PowerPoint (.pptx), Word (.docx), text, images") }
+                        Button { pickFolder = false; files = true } label: { row("Import files", "doc.badge.plus", "PDF, PowerPoint (.pptx), Word (.docx), text, images") }
+                            .buttonStyle(TileStyle())
+                        Button { pickFolder = true; files = true } label: { row("Import a folder", "folder", "Every file inside, from Files or iCloud Drive. Each folder becomes its own set.") }
                             .buttonStyle(TileStyle())
                         PhotosPicker(selection: $picked, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .images, photoLibrary: .shared()) {
                             row("Choose photos", "photo.on.rectangle", "Screenshots, notes, slides, the whiteboard")
                         }
                         .buttonStyle(TileStyle())
+                        Button { albums = true } label: { row("Choose albums", "rectangle.stack", "Every photo in an album. Each album becomes its own set.") }
+                            .buttonStyle(TileStyle())
                         Button { scanning = true } label: { row("Scan notes or a whiteboard", "doc.viewfinder", VNDocumentCameraViewController.isSupported ? "Straightens the page for you" : "Needs a device camera") }
                             .buttonStyle(TileStyle(state: VNDocumentCameraViewController.isSupported ? .normal : .disabled))
                             .disabled(!VNDocumentCameraViewController.isSupported)
@@ -95,14 +103,20 @@ struct ImportSheet: View {
         .presentationDetents([.large])
         .presentationBackground(Palette.paper)
         .interactiveDismissDisabled(importer.running)
-        .onAppear { importer.message = nil }
+        .onAppear {
+            importer.message = nil
+            #if DEBUG
+            if DebugLaunch.screen == "albums" { albums = true }
+            #endif
+        }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
             Task { await importer.importPicked(items) }
         }
         .sheet(isPresented: $pasting) { PasteNotesSheet() }
-        .sheet(isPresented: $appleNotes) { AppleNotesSheet(onOpenFile: { appleNotes = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { files = true } }) }
+        .sheet(isPresented: $appleNotes) { AppleNotesSheet(onOpenFile: { appleNotes = false; pickFolder = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { files = true } }) }
+        .sheet(isPresented: $albums) { AlbumPickerSheet().environmentObject(importer) }
         .fullScreenCover(isPresented: $scanning) {
             DocumentScanner { images in
                 scanning = false
@@ -117,8 +131,11 @@ struct ImportSheet: View {
             }
             .ignoresSafeArea()
         }
-        .fileImporter(isPresented: $files, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { Task { await importer.importFiles(urls) } }
+        // One picker for files and folders: SwiftUI shows only one fileImporter per view.
+        .fileImporter(isPresented: $files, allowedContentTypes: pickFolder ? [.folder] : Self.fileTypes, allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            let folders = pickFolder
+            Task { if folders { await importer.importFolders(urls) } else { await importer.importFiles(urls) } }
         }
     }
 
@@ -131,6 +148,165 @@ struct ImportSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// "Choose albums" (spec 47): the Photos albums, each with its first photo and how many photos it has. The
+/// chosen ones are read whole, and each becomes its own study set, named after the album.
+struct AlbumPickerSheet: View {
+    @EnvironmentObject var importer: Importer
+    @Environment(\.dismiss) var dismiss
+    @State private var access: PHAuthorizationStatus = .notDetermined
+    @State private var loaded = false
+    @State private var albums: [Album] = []
+    /// Album ids in the order they were chosen.
+    @State private var chosen: [String] = []
+
+    struct Album: Identifiable {
+        let collection: PHAssetCollection
+        let title: String
+        let count: Int
+        let cover: PHAsset?
+        var id: String { collection.localIdentifier }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Choose Albums").font(Typo.title).foregroundStyle(Palette.ink)
+                Spacer()
+                IconButton(systemName: "xmark", label: "Close") { dismiss() }
+            }
+            Text("Each album becomes its own study set, named after it.")
+                .font(Typo.rounded(15, .medium)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if !loaded {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
+                Spacer()
+            } else if access != .authorized && access != .limited {
+                notice("Photo access is off. Turn it on in Settings to choose albums.")
+                Spacer()
+            } else {
+                if access == .limited { notice("OpenStudy sees only the photos you allowed. Allow all photos in Settings to bring in whole albums.") }
+                if albums.isEmpty {
+                    Text("No albums with photos yet. In Photos, make one album per book, then come back.")
+                        .font(Typo.body).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(albums) { album in albumRow(album) }
+                        }
+                    }
+                }
+                Button(chosen.isEmpty ? "Add albums" : "Add \(chosen.count) \(chosen.count == 1 ? "album" : "albums")") {
+                    let pick = chosen.compactMap { id in albums.first { $0.id == id }?.collection }
+                    dismiss()
+                    Task { await importer.importAlbums(pick) }
+                }
+                .buttonStyle(.chunky)
+                .disabled(chosen.isEmpty)
+            }
+        }
+        .padding(20)
+        .presentationDetents([.large])
+        .presentationBackground(Palette.paper)
+        .sensoryFeedback(.selection, trigger: chosen)
+        .task { await load() }
+    }
+
+    func notice(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).font(Typo.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+                .font(Typo.bodyBold)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.shelf))
+    }
+
+    func albumRow(_ album: Album) -> some View {
+        let on = chosen.contains(album.id)
+        return Button {
+            if on { chosen.removeAll { $0 == album.id } } else { chosen.append(album.id) }
+        } label: {
+            HStack(spacing: 14) {
+                AlbumCover(asset: album.cover)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(album.title).font(Typo.bodyBold).foregroundStyle(Palette.ink).lineLimit(2)
+                    Text(album.count == 1 ? "1 photo" : "\(Importer.count(album.count)) photos").font(Typo.small).foregroundStyle(Palette.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(on ? Palette.blue : Palette.line)
+            }
+            .padding(.vertical, 8).padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    func load() async {
+        access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard access == .authorized || access == .limited else { loaded = true; return }
+        // Counting every album's photos takes a moment in a big library: off the main thread.
+        albums = await Task.detached { Self.photoAlbums() }.value
+        loaded = true
+    }
+
+    /// Albums with at least one photo, by name.
+    nonisolated static func photoAlbums() -> [Album] {
+        let images = PHFetchOptions()
+        images.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        var found: [Album] = []
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).enumerateObjects { c, _, _ in
+            let assets = PHAsset.fetchAssets(in: c, options: images)
+            guard assets.count > 0 else { return }
+            found.append(Album(collection: c, title: c.localizedTitle ?? "Album", count: assets.count, cover: assets.firstObject))
+        }
+        return found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+}
+
+/// An album's first photo, small and square.
+struct AlbumCover: View {
+    let asset: PHAsset?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.shelf)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "photo").font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.muted)
+            }
+        }
+        .frame(width: 56, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .task(id: asset?.localIdentifier) {
+            guard let asset else { return }
+            image = await Self.thumbnail(asset)
+        }
+    }
+
+    /// A small picture already on the phone: a cover never downloads a photo from iCloud.
+    static func thumbnail(_ asset: PHAsset) async -> UIImage? {
+        let req = PHImageRequestOptions()
+        req.deliveryMode = .fastFormat
+        req.resizeMode = .fast
+        req.isNetworkAccessAllowed = false
+        return await withCheckedContinuation { cont in
+            var resumed = false
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 168, height: 168), contentMode: .aspectFill, options: req) { image, _ in
+                if !resumed { resumed = true; cont.resume(returning: image) }
+            }
         }
     }
 }

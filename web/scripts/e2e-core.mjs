@@ -6,6 +6,9 @@
 //        npm run e2e                                (or E2E_URL=https://<preview> npm run e2e)
 //        Protected preview: E2E_VERCEL_AUTH=1 E2E_URL=https://<preview> node --env-file=.env.local scripts/e2e-core.mjs
 // Uses playwright-core with the Chromium that Playwright installed (npx playwright install chromium).
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 
 const BASE = (process.env.E2E_URL ?? "http://localhost:3100").replace(/\/$/, "");
@@ -110,11 +113,12 @@ const fixture = (projectId, makeReady = false) => page.evaluate(async ({ project
   }
 }, { projectId, makeReady });
 
-// E2E_ONLY=triage, kindle or proof runs just that journey, for its screenshots at each width and theme.
-if (process.env.E2E_ONLY === "triage" || process.env.E2E_ONLY === "kindle" || process.env.E2E_ONLY === "proof") {
+// E2E_ONLY=triage, kindle, folders or proof runs just that journey, for its screenshots at each width and theme.
+if (process.env.E2E_ONLY === "triage" || process.env.E2E_ONLY === "kindle" || process.env.E2E_ONLY === "folders" || process.env.E2E_ONLY === "proof") {
   try {
     if (process.env.E2E_ONLY === "triage") await triageJourney();
     else if (process.env.E2E_ONLY === "kindle") await kindleJourney();
+    else if (process.env.E2E_ONLY === "folders") await folderJourney();
     else await proofJourney();
   } catch (e) {
     check(`${process.env.E2E_ONLY} journey finished without an exception`, false, String(e).split("\n")[0]);
@@ -165,7 +169,7 @@ try {
   check("onboarding", true);
 
   // 3. Import a notes file (spec 8.2).
-  await page.locator('input[type="file"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
+  await page.locator('[data-testid="file-input"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
   await page.getByText(/Added \d+ pages? from 1 file/).first().waitFor({ timeout: 20_000 });
   check("import notes file", true);
 
@@ -428,7 +432,7 @@ try {
   // 8b. Worth Practicing First (spec 18): one tap from a new pile into a drill on the top idea.
   await page.goto(`${BASE}/app/import`);
   const PY = "# Python Lists\n\nlen(xs) returns the number of items in a list.\nxs.append(4) adds an item to the end of a list.\nsorted(xs) returns a new sorted list and leaves the original unchanged.\nlen(xs) is also how you check whether a list is empty.\n";
-  await page.locator('input[type="file"]').setInputFiles({ name: "python-lists.md", mimeType: "text/markdown", buffer: Buffer.from(PY) });
+  await page.locator('[data-testid="file-input"]').setInputFiles({ name: "python-lists.md", mimeType: "text/markdown", buffer: Buffer.from(PY) });
   await page.getByText(/Added \d+ pages? from 1 file/).first().waitFor({ timeout: 20_000 });
   await page.getByRole("link", { name: "Sort pages" }).click();
   await page.getByRole("button", { name: "Start this drill" }).click({ timeout: 15_000 });
@@ -524,6 +528,9 @@ try {
   // 8h. Kindle highlights and R files (spec 25), in its own browser profile.
   await kindleJourney();
 
+  // 8h2. Whole folders (spec 47), in its own browser profile.
+  await folderJourney();
+
   // 8i. Proof of recall (spec 26), in its own browser profile with a controlled clock: a lesson, then
   // reviews when due across more than a week, typed from memory, until the evidence says Remembered.
   await proofJourney();
@@ -614,7 +621,7 @@ async function bulkImport() {
     // of this import: 300 small files can otherwise finish in under a second.
     const cdp = await a.context().newCDPSession(a);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    await a.locator('input[type="file"]').setInputFiles(files(0, 300));
+    await a.locator('[data-testid="file-input"]').setInputFiles(files(0, 300));
     await a.getByText(/^Reading \d+ of 300$/).waitFor({ timeout: 10_000 });
     await a.getByRole("button", { name: "Pause import" }).click();
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
@@ -650,7 +657,7 @@ async function bulkImport() {
 
     // The same 300 files again: skipped by their bytes, nothing added.
     const t1 = Date.now();
-    await a.locator('input[type="file"]').setInputFiles(files(0, 300));
+    await a.locator('[data-testid="file-input"]').setInputFiles(files(0, 300));
     await a.getByText(/^Reading \d+ of 300$/).waitFor({ timeout: 10_000 });
     const again = await summary(a);
     const s2 = await stored(a);
@@ -662,14 +669,14 @@ async function bulkImport() {
     // This page runs 20 times slower here, so the reload lands while files are still being read (40
     // small files otherwise finish between two looks at the screen).
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
-    await a.locator('input[type="file"]').setInputFiles(files(300, 340));
+    await a.locator('[data-testid="file-input"]').setInputFiles(files(300, 340));
     await a.getByText(/^Reading ([5-9]|[1-3]\d) of 40$/).waitFor({ timeout: 30_000 });
     await a.reload();
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     await a.getByTestId("import-interrupted").waitFor({ timeout: 10_000 });
     check("a reload mid-import says it stopped", /Import stopped before it finished/.test(await a.getByTestId("import-interrupted").innerText()));
     const mid = (await stored(a)).bulk;
-    await a.locator('input[type="file"]').setInputFiles(files(300, 340));
+    await a.locator('[data-testid="file-input"]').setInputFiles(files(300, 340));
     const after = await summary(a);
     const s3 = await stored(a);
     check("choosing them again finishes without duplicates", s3.bulk === 340 && mid > 300 && mid < 340, `${mid - 300} saved before the reload · ${after}`);
@@ -693,7 +700,7 @@ async function bulkImport() {
     await bctx.route(/\/api\/|cdn\.jsdelivr\.net|tessdata|unpkg\.com/, (r) => r.abort());
     const errorsBefore = errors.length;
     const t2 = Date.now();
-    await a.locator('input[type="file"]').setInputFiles([...files(340, 345), { name: "offline-shot.png", mimeType: "image/png", buffer: png }]);
+    await a.locator('[data-testid="file-input"]').setInputFiles([...files(340, 345), { name: "offline-shot.png", mimeType: "image/png", buffer: png }]);
     const offline = await summary(a);
     check("files import with the network blocked", /^Added 5 pages from 6 files\./.test(offline), offline);
     const shotRow = a.locator('[data-testid="import-item"]', { hasText: "offline-shot.png" });
@@ -704,13 +711,13 @@ async function bulkImport() {
     for (let i = errors.length - 1; i >= errorsBefore; i--) if (/importScripts.*cdn\.jsdelivr\.net/.test(errors[i])) errors.splice(i, 1);
 
     // Real OCR: the screenshot, then the scanned PDF.
-    await a.locator('input[type="file"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
+    await a.locator('[data-testid="file-input"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
     const shotSummary = await summary(a);
     check("a book screenshot is read with OCR and saved", /^Added 1 page from 1 file\./.test(shotSummary), shotSummary);
-    await a.locator('input[type="file"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
+    await a.locator('[data-testid="file-input"]').setInputFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
     await a.getByText("Already added").waitFor({ timeout: 30_000 });
     check("the same screenshot again is skipped", true);
-    await a.locator('input[type="file"]').setInputFiles({ name: "scanned-chapter.pdf", mimeType: "application/pdf", buffer: scanned });
+    await a.locator('[data-testid="file-input"]').setInputFiles({ name: "scanned-chapter.pdf", mimeType: "application/pdf", buffer: scanned });
     const pdfSummary = await summary(a);
     const pdfRow = await a.locator('[data-testid="import-item"]').first().innerText();
     check("a scanned PDF page is read with OCR", /scanned pages? read/.test(pdfRow) || /already in your library/i.test(pdfRow), `${pdfSummary} · ${pdfRow.replace(/\s+/g, " ")}`);
@@ -761,7 +768,7 @@ async function triageJourney() {
     await p.getByRole("button", { name: "Continue", exact: true }).click();
     await p.getByRole("button", { name: /^Upload files/ }).click();
     await p.waitForURL(/\/app\/import/);
-    await p.locator('input[type="file"]').setInputFiles([
+    await p.locator('[data-testid="file-input"]').setInputFiles([
       { name: "algorithms-course.md", mimeType: "text/markdown", buffer: Buffer.from(course) },
       { name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) },
     ]);
@@ -843,7 +850,7 @@ async function triageJourney() {
       "The Calvin cycle uses carbon dioxide, ATP and NADPH to build sugars. Plants grow faster when light, water and carbon dioxide are plentiful.";
     const thin = [...Array.from({ length: 12 }, (_, i) => `# Unit ${i + 1}\n\nRead unit ${i + 1}.`), `# Unit 13\n\n${notes}`].join("\n\n");
     await p.goto(`${BASE}/app/import`);
-    await p.locator('input[type="file"]').setInputFiles({ name: "plant-biology.md", mimeType: "text/markdown", buffer: Buffer.from(thin) });
+    await p.locator('[data-testid="file-input"]').setInputFiles({ name: "plant-biology.md", mimeType: "text/markdown", buffer: Buffer.from(thin) });
     await p.getByText(/Added 13 pages from 1 file/).first().waitFor({ timeout: 30_000 });
     await p.goto(`${BASE}/app/sort`);
     const plants = p.getByTestId("sort-group").filter({ hasText: /lant/ }).first();
@@ -853,6 +860,80 @@ async function triageJourney() {
     check("a set whose first 12 pages are thin still opens with a topic", /\/app\/learn\//.test(p.url()), p.url().replace(BASE, ""));
   } finally {
     await tctx.close();
+  }
+}
+
+async function folderJourney() {
+  // A folder of book folders: each book folder becomes its own study set, named after it, with every
+  // readable file inside (sub-folders too); hidden and unreadable files are left out.
+  const root = mkdtempSync(join(tmpdir(), "openstudy-folders-"));
+  const put = (rel, text) => {
+    mkdirSync(join(root, rel, ".."), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  put("Books/Atomic Habits/01 habits.md", "# Habits\n\nHabits are the compound interest of self-improvement. Small changes add up over years.\n");
+  put("Books/Atomic Habits/Part 2/02 systems.md", "# Systems\n\nYou do not rise to the level of your goals. You fall to the level of your systems.\n");
+  put("Books/Deep Work/deep work.md", "# Deep work\n\nDeep work is professional activity performed in a state of distraction-free concentration.\n");
+  // A folder whose name starts like another's stays its own set (the review's "Biology" and "Biology Lab").
+  put("Books/Deep Work Notes/my notes.md", "# Rituals\n\nSchedule every minute of the day and batch shallow work into one block.\n");
+  put("Books/.DS_Store", "junk");
+  put("Books/Deep Work/cover.xyz", "not a note");
+  const fctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await fctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const f = await fctx.newPage();
+  f.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  f.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  try {
+    await f.goto(`${BASE}/app`);
+    await f.waitForURL(/\/app\/welcome/);
+    await f.getByRole("button", { name: /^Classes/ }).click();
+    await f.getByRole("button", { name: "Continue", exact: true }).click();
+    await f.getByRole("button", { name: /^10 minutes a day/ }).click();
+    await f.getByRole("button", { name: "Continue", exact: true }).click();
+    await f.getByRole("button", { name: /^Upload files/ }).click();
+    await f.waitForURL(/\/app\/import/);
+    const chooseFolder = f.getByRole("button", { name: "Choose a folder", exact: true });
+    await chooseFolder.waitFor({ timeout: 10_000 }).catch(() => {});
+    check("Import offers Choose a folder", await chooseFolder.isVisible());
+    await shot("import-folders", f);
+    // The drop zone's own button opens the file picker; Choose a folder opens the folder picker.
+    const [filesChooser] = await Promise.all([f.waitForEvent("filechooser"), f.getByRole("button", { name: "Choose files", exact: true }).click()]);
+    const [folderChooser] = await Promise.all([f.waitForEvent("filechooser"), chooseFolder.click()]);
+    check(
+      "Choose files opens the file picker and Choose a folder the folder picker",
+      (await filesChooser.element().getAttribute("data-testid")) === "file-input" && (await folderChooser.element().getAttribute("data-testid")) === "folder-input",
+    );
+    await folderChooser.setFiles(join(root, "Books"));
+    await f.getByText(/Added \d+ pages? from 4 files/).first().waitFor({ timeout: 20_000 });
+    check(
+      "a folder's hidden and unreadable files are left out, and a screen reader hears it",
+      (await f.getByRole("status").filter({ hasText: "Left out 1 file that is not notes, slides, documents or pictures." }).count()) === 1,
+    );
+    await f.goto(`${BASE}/app/sort`);
+    await f.getByRole("button", { name: /^Create (study set|all)/ }).first().waitFor({ timeout: 15_000 });
+    const sizes = await f.locator('[data-testid="sort-group"]').evaluateAll((els) => Object.fromEntries(els.map((s) => [s.querySelector("input")?.value ?? "", s.querySelectorAll("li").length])));
+    check(
+      "each book folder becomes one study set named after it, sub-folders included, similar names kept apart",
+      Object.keys(sizes).sort().join("|") === "Atomic Habits|Deep Work|Deep Work Notes" && sizes["Atomic Habits"] >= 2 && sizes["Deep Work"] >= 1 && sizes["Deep Work Notes"] >= 1,
+      JSON.stringify(sizes),
+    );
+    // Filing them all at once keeps them apart too: "Deep Work Notes" never joins the "Deep Work" just made.
+    await f.getByRole("button", { name: /^Create all \d+ study sets$/ }).click();
+    await f.waitForURL(new RegExp(`${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/app/?$`), { timeout: 60_000 });
+    // Home lists each set as a link: its name, then "N topics".
+    const setsAfter = async () =>
+      f.getByRole("link").evaluateAll((els) => els.map((e) => /^(.+?)\d+ topics?\b/.exec(e.textContent?.trim() ?? "")?.[1]).filter(Boolean));
+    await f.getByText("Deep Work Notes").first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const made = await setsAfter();
+    check("Create all makes one study set per folder", ["Atomic Habits", "Deep Work", "Deep Work Notes"].every((t) => made.includes(t)) && made.length === 3, JSON.stringify(made));
+  } catch (e) {
+    check("folder journey finished", false, String(e).split("\n")[0]);
+  } finally {
+    await fctx.close();
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -889,9 +970,9 @@ async function kindleJourney() {
     await k.getByRole("button", { name: "Continue", exact: true }).click();
     await k.getByRole("button", { name: /^Upload files/ }).click();
     await k.waitForURL(/\/app\/import/);
-    await k.getByText("Drop your notes, slides, PDFs, docs or photos.").waitFor();
+    await k.getByText("Drop your notes, slides, PDFs, docs, photos or whole folders.").waitFor();
     check("the drop zone says where Kindle highlights are", (await k.locator("body").innerText()).includes("My Clippings.txt"));
-    await k.locator('input[type="file"]').setInputFiles([
+    await k.locator('[data-testid="file-input"]').setInputFiles([
       { name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(CLIPS) },
       { name: "survey-model.R", mimeType: "text/plain", buffer: Buffer.from(R_SCRIPT) },
       { name: "design.Rmd", mimeType: "text/plain", buffer: Buffer.from(RMD) },
@@ -925,7 +1006,7 @@ async function kindleJourney() {
         !stored.includes('"text":"You do not rise to the level of your goals."'),
     );
     check("an R script's comments are read as text, not headings", stored.includes('"heading":"Load the survey"') && stored.includes("Keep complete rows only.") && !stored.includes("# Keep complete rows"));
-    await k.locator('input[type="file"]').setInputFiles({ name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(MORE) });
+    await k.locator('[data-testid="file-input"]').setInputFiles({ name: "My Clippings.txt", mimeType: "text/plain", buffer: Buffer.from(MORE) });
     await k.getByText(/Added 2 pages from 1 file/).first().waitFor({ timeout: 20_000 });
     check("importing the clippings again adds only the extended and the new highlight", true);
     await k.goto(`${BASE}/app/sort`);
@@ -972,7 +1053,7 @@ async function pilotJourney() {
     await p.getByText("Pilot recording is on").waitFor();
     check("joining by link turns recording on and clears the link", !new URL(p.url()).search.includes("pilot"));
     await p.evaluate(() => localStorage.setItem("os-debug", "1"));
-    await p.locator('input[type="file"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
+    await p.locator('[data-testid="file-input"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
     await p.getByText(/Added \d+ pages? from 1 file/).first().waitFor({ timeout: 20_000 });
     await p.getByRole("link", { name: "Sort pages" }).click();
     const list = p.getByTestId("shortlist");
@@ -1178,7 +1259,7 @@ async function proofJourney() {
     await p.getByRole("button", { name: /^Upload files/ }).click();
     await p.waitForURL(/\/app\/import/);
     await p.evaluate(() => localStorage.setItem("os-debug", "1"));
-    await p.locator('input[type="file"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
+    await p.locator('[data-testid="file-input"]').setInputFiles({ name: "r-basics.md", mimeType: "text/markdown", buffer: Buffer.from(R_NOTES) });
     await p.getByText(/Added \d+ pages? from 1 file/).first().waitFor({ timeout: 20_000 });
     await p.goto(`${BASE}/app/sort`);
     const group = p.getByTestId("sort-group").first();
