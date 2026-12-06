@@ -50,10 +50,14 @@ export const FORGET_DESCRIPTION = [
 /** What forget always answers, whether or not the question was saved: the key never tells what is saved. */
 export const FORGET_REPLY = "If OpenStudy had that question saved, it is removed from Looked Up.";
 
-/** The question as a forget request gives it, tidied as saved questions are; null when empty or too long. */
+/**
+ * The question as a forget request gives it, tidied as saved questions are; null when empty or longer
+ * than a saved question can be. Closing question marks are not counted, as matching ignores them.
+ */
 export function cleanQuestion(input: string | undefined): string | null {
   const q = tidy(input);
-  return q && q.length <= LIMITS.question ? q : null;
+  const core = q.replace(/\?+$/, "");
+  return core && core.length <= LIMITS.question ? q : null;
 }
 
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };

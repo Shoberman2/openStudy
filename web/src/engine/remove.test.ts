@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyLibrary } from "./library";
 import { LOOKED_UP_ID, rememberFact } from "./lookup";
 import { cleanQuestion, inboxCardId, takeRemembered } from "./remember";
-import { deleteSet, dropForgotten, orphanImages } from "./remove";
+import { deleteSet, dropForgotten, orphanImages, takeInbox } from "./remove";
 import { newSrs } from "./srs";
 import type { Card, Lesson, Library, Page, Project } from "./types";
 
@@ -69,5 +69,20 @@ describe("Facts removed after they were added (spec 51)", () => {
     expect(cleanQuestion("  How far is   the Moon? ")).toBe("How far is the Moon?");
     expect(cleanQuestion("   ")).toBeNull();
     expect(cleanQuestion("Q".repeat(301))).toBeNull();
+    // A saved 300-character question can be given back with its question mark.
+    expect(cleanQuestion(`${"Q".repeat(300)}?`)).toBe(`${"Q".repeat(300)}?`);
+    expect(cleanQuestion(" ??? ")).toBeNull();
+  });
+
+  it("never adds a fact removed before this device read it: no Looked Up, no fact_remembered", () => {
+    const lib0 = emptyLibrary();
+    expect(takeInbox(lib0, rows, ["r1", "r2"])).toBe(lib0);
+    const one = takeInbox(lib0, rows, ["r1"]);
+    expect(one.cards.map((c) => c.id)).toEqual([inboxCardId("r2")]);
+    expect(one.events.filter((e) => e.name === "fact_remembered")).toHaveLength(1);
+    // A later read with the other removal takes it out; reading the same again changes nothing.
+    const later = takeInbox(one, [], ["r1", "r2"]);
+    expect(later.cards).toHaveLength(0);
+    expect(takeInbox(later, [], ["r1", "r2"])).toBe(later);
   });
 });

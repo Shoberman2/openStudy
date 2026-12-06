@@ -6,8 +6,8 @@
 // not added back; its card id comes from its row, so another device or tab never adds it twice.
 // Each read also takes out the facts removed since (spec 51), from this app anywhere or by an assistant.
 import { useEffect } from "react";
-import { advanceCursor, parseCursor, takeRemembered, unreadRows, type InboxRow } from "@/engine/remember";
-import { dropForgotten } from "@/engine/remove";
+import { advanceCursor, parseCursor, unreadRows, type InboxRow } from "@/engine/remember";
+import { takeInbox } from "@/engine/remove";
 import { supabase } from "./auth";
 import { useUserId } from "./cloud-backup";
 import { useLibrary } from "./store";
@@ -35,16 +35,16 @@ export function RememberInbox() {
       // read); the rows already taken at that time are skipped.
       let q = sb.from("remember_inbox").select("id,question,answer,source,created_at").eq("user_id", userId).order("created_at", { ascending: true }).limit(500);
       if (cursor) q = q.gte("created_at", cursor.at);
-      const [read, gone] = await Promise.all([
-        q,
-        sb.from("remember_forgotten").select("row_id").eq("user_id", userId).order("forgotten_at", { ascending: false }).limit(FORGOTTEN_READ),
-      ]);
+      const read = await q;
+      if (!alive) return;
+      // The notes after the facts: a fact removed before the facts were read has its note by now.
+      const gone = await sb.from("remember_forgotten").select("row_id").eq("user_id", userId).order("forgotten_at", { ascending: false }).limit(FORGOTTEN_READ);
       if (!alive) return;
       // Every removal read, every time: a fact brought back from the account's copy goes again.
       const forgotten = !gone.error && gone.data ? (gone.data as { row_id: string }[]).map((r) => r.row_id) : [];
       const rows = !read.error && read.data ? unreadRows(read.data as InboxRow[], cursor) : [];
       if (!rows.length && !forgotten.length) return;
-      await commitChange((l) => dropForgotten(rows.length ? takeRemembered(l, rows).lib : l, forgotten), since);
+      await commitChange((l) => takeInbox(l, rows, forgotten), since);
       if (!rows.length) return;
       const next = advanceCursor(rows, cursor);
       if (next) localStorage.setItem(cursorKey(userId), JSON.stringify(next));

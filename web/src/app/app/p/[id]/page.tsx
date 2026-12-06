@@ -289,7 +289,7 @@ export default function ProjectPage() {
             )}
           </div>
         ) : (
-          <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
+          <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} commitChange={commitChange} resetEpoch={resetEpoch} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
         )}
       </Page>
 
@@ -356,9 +356,9 @@ export default function ProjectPage() {
                 {deleteSetFailed && <p className="mt-2 text-[16px] font-semibold text-red">We could not delete it. Try again.</p>}
                 <div className="mt-3 flex gap-2">
                   <button className="btn btn-red btn-sm" disabled={deletingSet} onClick={() => void deleteThisSet()}>
-                    Delete set
+                    {deletingSet ? "Deleting…" : "Delete set"}
                   </button>
-                  <button className="btn btn-secondary btn-sm" onClick={() => (setConfirmDeleteSet(false), setDeleteSetFailed(false))}>
+                  <button className="btn btn-secondary btn-sm" disabled={deletingSet} onClick={() => (setConfirmDeleteSet(false), setDeleteSetFailed(false))}>
                     Keep it
                   </button>
                 </div>
@@ -491,7 +491,23 @@ function removePageCards(lib: Library, pageId: string): Library {
   return { ...lib, cards, lessons: lib.lessons.filter((l) => used.has(l.id) || l.kind === "quotes") };
 }
 
-function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; projectId: string; pages: LibPage[]; update: (fn: (l: Library) => Library) => void; onMoved: (pid: string) => void }) {
+function PagesTab({
+  lib,
+  projectId,
+  pages,
+  update,
+  commitChange,
+  resetEpoch,
+  onMoved,
+}: {
+  lib: Library;
+  projectId: string;
+  pages: LibPage[];
+  update: (fn: (l: Library) => Library) => void;
+  commitChange: (fn: (l: Library) => Library, since: string | undefined) => Promise<Library>;
+  resetEpoch: () => string | undefined;
+  onMoved: (pid: string) => void;
+}) {
   const [quotePage, setQuotePage] = useState<LibPage | null>(null);
   const [movePage, setMovePage] = useState<LibPage | null>(null);
   const project = lib.projects.find((p) => p.id === projectId)!;
@@ -577,13 +593,20 @@ function PagesTab({ lib, projectId, pages, update, onMoved }: { lib: Library; pr
                     key={p.id}
                     className="tile"
                     onClick={() => {
-                      update((l) => {
-                        const stripped = removePageCards(l, movePage.id);
-                        const result = buildProject({ title: p.title, author: p.author, type: p.type }, toBuildPages([movePage]));
-                        return extendProject(stripped, p.id, [movePage.id], result, []);
-                      });
+                      const pageId = movePage.id;
                       setMovePage(null);
-                      onMoved(p.id);
+                      // On the stored library: a set deleted in another tab meanwhile gets no page.
+                      void commitChange((l) => {
+                        const page = l.pages.find((x) => x.id === pageId);
+                        if (!page || !l.projects.some((x) => x.id === p.id)) return l;
+                        const stripped = removePageCards(l, pageId);
+                        const result = buildProject({ title: p.title, author: p.author, type: p.type }, toBuildPages([page]));
+                        return extendProject(stripped, p.id, [pageId], result, []);
+                      }, resetEpoch())
+                        .then((after) => {
+                          if (after.pages.some((x) => x.id === pageId && x.projectId === p.id)) onMoved(p.id);
+                        })
+                        .catch(() => undefined);
                     }}
                   >
                     {p.title}

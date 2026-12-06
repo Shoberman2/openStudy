@@ -2,7 +2,7 @@
 // removed again.
 import { logEvent } from "./library";
 import { LOOKED_UP_ID } from "./lookup";
-import { inboxCardId } from "./remember";
+import { inboxCardId, takeRemembered, type InboxRow } from "./remember";
 import type { Library } from "./types";
 
 /**
@@ -49,4 +49,15 @@ export function dropForgotten(lib: Library, rowIds: string[]): Library {
   const gone = new Set(rowIds.map(inboxCardId));
   if (!lib.cards.some((c) => gone.has(c.id))) return lib;
   return { ...lib, cards: lib.cards.filter((c) => !gone.has(c.id)) };
+}
+
+/**
+ * One inbox read applied: the new facts added, except removed ones, which are never added even for a
+ * moment (no Looked Up made for them, no `fact_remembered`), then every removed fact taken out.
+ * Returns the library unchanged when nothing changes.
+ */
+export function takeInbox(lib: Library, rows: InboxRow[], forgotten: string[]): Library {
+  const removed = new Set(forgotten);
+  const fresh = rows.filter((r) => !removed.has(r.id));
+  return dropForgotten(fresh.length ? takeRemembered(lib, fresh).lib : lib, forgotten);
 }

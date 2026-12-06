@@ -42,7 +42,8 @@ const mcp = createMcpHandler(
         title: "Forget a fact",
         description: FORGET_DESCRIPTION,
         inputSchema: z.object({
-          question: z.string().min(1).max(LIMITS.question).describe("The question exactly as you saved it with remember"),
+          // Room for spaces and question marks the match ignores; cleanQuestion checks the length that counts.
+          question: z.string().min(1).max(LIMITS.question * 2).describe("The question exactly as you saved it with remember"),
         }),
       },
       async (input, ctx) => {
