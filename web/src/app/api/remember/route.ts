@@ -1,11 +1,12 @@
-// Remember from your assistant (spec 43): an MCP with one tool, `remember`, that saves a fact to the
-// Looked Up of the account whose assistant key signs the request, through the account's inbox.
-// Write-only: it reads nothing back. Auth: Authorization: Bearer <assistant key from Profile>.
+// Remember from your assistant (spec 43): an MCP whose `remember` tool saves a fact to the Looked Up of
+// the account whose assistant key signs the request, through the account's inbox, and whose `forget`
+// tool removes one it saved (spec 51). Write-only: it reads nothing back, and both answer the same
+// whether or not the question was saved. Auth: Authorization: Bearer <assistant key from Profile>.
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { z } from "zod";
-import { ASSISTANT_INSTRUCTIONS, cleanFact, DAILY_MAX, LIMITS, TOOL_DESCRIPTION } from "@/engine/remember";
+import { ASSISTANT_INSTRUCTIONS, cleanFact, cleanQuestion, DAILY_MAX, FORGET_DESCRIPTION, FORGET_REPLY, LIMITS, TOOL_DESCRIPTION } from "@/engine/remember";
 import { billingEnabled } from "@/lib/server/billing";
-import { saveFact, userForKey } from "@/lib/server/remember";
+import { forgetQuestion, saveFact, userForKey } from "@/lib/server/remember";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,24 @@ const mcp = createMcpHandler(
         // The same answer when the question was saved before: the key never tells what is saved.
         if (r === "daily_max") return text(`Nothing saved: ${DAILY_MAX} facts were saved in the last day, the most it takes.`, true);
         return text("Saved to OpenStudy's Looked Up.");
+      },
+    );
+    server.registerTool(
+      "forget",
+      {
+        title: "Forget a fact",
+        description: FORGET_DESCRIPTION,
+        inputSchema: z.object({
+          question: z.string().min(1).max(LIMITS.question).describe("The question exactly as you saved it with remember"),
+        }),
+      },
+      async (input, ctx) => {
+        const question = cleanQuestion(input.question);
+        if (!question) return text("Nothing removed: the question is needed.", true);
+        const userId = ctx.http?.authInfo?.extra?.userId;
+        if (typeof userId !== "string") return text("Nothing removed: OpenStudy does not know which account to remove from.", true);
+        await forgetQuestion(userId, question);
+        return text(FORGET_REPLY);
       },
     );
   },

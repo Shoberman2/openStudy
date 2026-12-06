@@ -4,6 +4,8 @@ const saved: { userId: string; fact: unknown }[] = [];
 const keys: Record<string, string> = {};
 let accounts = true;
 let result: "saved" | "already_saved" | "daily_max" = "saved";
+const forgotten: { userId: string; question: string }[] = [];
+let removed = 1;
 vi.mock("@/lib/server/billing", () => ({ billingEnabled: () => accounts }));
 vi.mock("@/lib/server/remember", () => ({
   userForKey: async (key: string) => keys[key] ?? null,
@@ -11,11 +13,15 @@ vi.mock("@/lib/server/remember", () => ({
     saved.push({ userId, fact });
     return result;
   },
+  forgetQuestion: async (userId: string, question: string) => {
+    forgotten.push({ userId, question });
+    return removed;
+  },
 }));
 
 const { POST } = await import("./route");
 
-const call = (args: Record<string, unknown>, key: string | null = "osr_key-1") =>
+const call = (args: Record<string, unknown>, key: string | null = "osr_key-1", tool = "remember") =>
   POST(
     new Request("https://openstudy.test/api/remember", {
       method: "POST",
@@ -25,7 +31,7 @@ const call = (args: Record<string, unknown>, key: string | null = "osr_key-1") =
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": "2025-06-18",
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "remember", arguments: args } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
     }),
   );
 
@@ -38,6 +44,8 @@ async function textOf(res: Response): Promise<{ text: string; isError?: boolean 
 describe("the remember MCP (spec 43)", () => {
   beforeEach(() => {
     saved.length = 0;
+    forgotten.length = 0;
+    removed = 1;
     for (const k of Object.keys(keys)) delete keys[k];
     keys["osr_key-1"] = "user-1";
     keys["osr_key-2"] = "user-2";
@@ -111,5 +119,26 @@ describe("the remember MCP (spec 43)", () => {
     expect(tools[0].description).toMatch(/confidential project details and personal details about anyone out of the question, answer and source/);
     expect(tools[0].description).toMatch(/leave out a private source/);
     expect(tools[0].description).toMatch(/the exact date it was true/);
+    expect(json.result.instructions).toMatch(/call forget with the question as you saved it/);
+    const forget = tools.find((t: { name: string }) => t.name === "forget");
+    expect(forget.description).toMatch(/when the user asks you to remove, delete or forget something you saved/);
+    expect(forget.description).toMatch(/never what the user saved themselves/);
+  });
+
+  it("forgets a tidied question for the account the key belongs to, answering the same whether or not it was saved (spec 51)", async () => {
+    const res = await call({ question: "  How far is   the Moon? " }, "osr_key-1", "forget");
+    expect(res.status).toBe(200);
+    const once = await textOf(res);
+    expect(once.text).toBe("If OpenStudy had that question saved, it is removed from Looked Up.");
+    removed = 0;
+    expect(await textOf(await call({ question: "What is the capital of Peru?" }, "osr_key-2", "forget"))).toEqual(once);
+    expect(forgotten).toEqual([
+      { userId: "user-1", question: "How far is the Moon?" },
+      { userId: "user-2", question: "What is the capital of Peru?" },
+    ]);
+    expect(await textOf(await call({ question: "   " }, "osr_key-1", "forget"))).toMatchObject({ isError: true });
+    expect((await call({ question: "Q" }, "osr_wrong", "forget")).status).toBe(401);
+    expect(forgotten).toHaveLength(2);
+    expect(saved).toHaveLength(0);
   });
 });

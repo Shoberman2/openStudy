@@ -14,7 +14,8 @@ import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
 import { currentLesson, defineWord, extendProject, logEvent, projectLessons, setFocus, wordsToDefine } from "@/engine/library";
 import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
-import { pageSets } from "@/engine/lookup";
+import { LOOKED_UP_ID, pageSets } from "@/engine/lookup";
+import { deleteSet, orphanImages } from "@/engine/remove";
 import { studyBook } from "@/engine/studybook";
 import { newSrs } from "@/engine/srs";
 import { normalizeForDedupe, splitSentences, truncate, wordCount } from "@/engine/text";
@@ -41,6 +42,9 @@ export default function ProjectPage() {
   const [finding, setFinding] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [confirmDeleteSet, setConfirmDeleteSet] = useState(false);
+  const [deletingSet, setDeletingSet] = useState(false);
+  const [deleteSetFailed, setDeleteSetFailed] = useState(false);
 
   if (!ready) return <Loading />;
   const project = lib.projects.find((p) => p.id === id);
@@ -120,6 +124,30 @@ export default function ProjectPage() {
       if (from === t) return l;
       return logEvent({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }, "set_type_changed", { from, type: t });
     }, resetEpoch()).catch(() => undefined);
+
+  // Delete this set (spec 51): its pages, topics and cards go, then the images no page uses any more.
+  const deleteThisSet = async () => {
+    setDeletingSet(true);
+    setDeleteSetFailed(false);
+    const seen: { before?: Library } = {};
+    try {
+      const after = await commitChange((l) => {
+        seen.before = l;
+        return deleteSet(l, project.id);
+      }, resetEpoch());
+      if (seen.before) for (const key of orphanImages(seen.before, after)) void deleteImage(key);
+      setDetailsOpen(false);
+      router.replace("/app");
+    } catch {
+      setDeletingSet(false);
+      setDeleteSetFailed(true);
+    }
+  };
+  const closeDetails = () => {
+    setDetailsOpen(false);
+    setConfirmDeleteSet(false);
+    setDeleteSetFailed(false);
+  };
 
   return (
     <>
@@ -279,7 +307,7 @@ export default function ProjectPage() {
         />
       )}
 
-      <Sheet open={detailsOpen} onClose={() => setDetailsOpen(false)} label="Details">
+      <Sheet open={detailsOpen} onClose={closeDetails} label="Details">
         <h3 className="pr-8 text-[24px] font-black leading-tight">Details</h3>
         <p className="mt-5 text-[14px] font-bold text-muted">This is a</p>
         <div className="mt-2 grid grid-cols-3 gap-1 rounded-full bg-shelf p-1" role="radiogroup" aria-label="Project type">
@@ -308,12 +336,34 @@ export default function ProjectPage() {
             <button
               className="mt-2 text-[16px] font-extrabold text-blue hover:underline"
               onClick={() => {
-                setDetailsOpen(false);
+                closeDetails();
                 setFocusOpen(true);
               }}
             >
               Change focus
             </button>
+          </div>
+        )}
+        {project.id !== LOOKED_UP_ID && (
+          <div className="mt-8">
+            {!confirmDeleteSet ? (
+              <button className="min-h-[44px] text-[16px] font-extrabold text-red hover:underline" onClick={() => setConfirmDeleteSet(true)}>
+                Delete this set
+              </button>
+            ) : (
+              <div className="rounded-[14px] bg-red-soft p-4" data-testid="delete-set-confirm">
+                <p className="text-[16px] font-semibold">Delete {project.title}? Its pages, topics and progress are removed from this browser.</p>
+                {deleteSetFailed && <p className="mt-2 text-[16px] font-semibold text-red">We could not delete it. Try again.</p>}
+                <div className="mt-3 flex gap-2">
+                  <button className="btn btn-red btn-sm" disabled={deletingSet} onClick={() => void deleteThisSet()}>
+                    Delete set
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => (setConfirmDeleteSet(false), setDeleteSetFailed(false))}>
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Sheet>
