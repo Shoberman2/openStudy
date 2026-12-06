@@ -93,7 +93,8 @@ final class Store: ObservableObject {
     /// The drill now open: its proof session, the Reset count it began under, its cards and those already
     /// Remembered when it began.
     private var drill: (session: ProofSession, resets: Int, cardIds: Set<String>, rememberedBefore: Set<String>)?
-    private let persist: Bool
+    /// Off for a session that could not open the library file it found (spec 50): nothing is written over it.
+    private var persist: Bool
     /// The library is kept on disk (a demo library in a debug build is kept only in memory).
     var persists: Bool { persist }
 
@@ -124,6 +125,11 @@ final class Store: ObservableObject {
                 try? FileManager.default.moveItem(at: fileURL, to: aside)
                 library = (try? Data(contentsOf: dir.appendingPathComponent("library-previous.json"))).flatMap { try? Library.decode($0) } ?? Library()
             }
+        } else if persist, FileManager.default.fileExists(atPath: fileURL.path) {
+            // There, but it cannot be opened now (say, a launch after a restart while the iPhone is still
+            // locked): this session writes nothing, so the file is read as usual next time (spec 50).
+            self.persist = false
+            library = Library()
         } else {
             library = Library()
         }

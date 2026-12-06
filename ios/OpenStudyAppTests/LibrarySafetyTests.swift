@@ -54,6 +54,21 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertEqual(Set(reopened.library.projects.map(\.title)), ["Biology", "History"], "written before the kept file went")
     }
 
+    func testALibraryThatCannotBeOpenedIsNeverWrittenOver() throws {
+        let url = dir.appendingPathComponent("library.json")
+        let saved = try library(["Biology"]).encoded()
+        try saved.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        let store = Store(persist: true, directory: dir)
+        XCTAssertFalse(store.persists, "this session writes nothing")
+        store.library.projects.append(Project(title: "Scratch", color: .allCases[0]))
+        XCTAssertFalse(store.saveNow())
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        XCTAssertEqual(try Data(contentsOf: url), saved)
+        XCTAssertEqual(Store(persist: true, directory: dir).library.projects.map(\.title), ["Biology"], "read as usual next time")
+    }
+
     func testResetForgetsTheKeptCopies() throws {
         try library(["Biology"]).encoded().write(to: dir.appendingPathComponent("library.json"))
         try Data("not a library".utf8).write(to: dir.appendingPathComponent("library-unreadable-1.json"))
