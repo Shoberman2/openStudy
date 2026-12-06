@@ -21,8 +21,8 @@ public enum AccountSave {
         "profile": Set(Profile.CodingKeys.allCases.map(\.rawValue)),
         "stats": Set(Stats.CodingKeys.allCases.map(\.rawValue)),
         "projects": Set(Project.CodingKeys.allCases.map(\.rawValue)),
-        // A page brought in before the iPhone read `sourceTitle` doesn't have it here, so the copy's stays.
-        "pages": Set(Page.CodingKeys.allCases.map(\.rawValue)).subtracting(["sourceTitle"]),
+        // A page brought in before the iPhone read `sourceTitle` or `setFrom` doesn't have it here, so the copy's stays.
+        "pages": Set(Page.CodingKeys.allCases.map(\.rawValue)).subtracting(["sourceTitle", "setFrom"]),
         "lessons": Set(Lesson.CodingKeys.allCases.map(\.rawValue)),
         "cards": Set(Card.CodingKeys.allCases.map(\.rawValue)),
         "srs": Set(Srs.CodingKeys.allCases.map(\.rawValue)),

@@ -108,7 +108,8 @@ public extension Grouper {
     }
 
     /// Per-group facts the final pass needs (keyed by SuggestedGroup.id).
-    struct GroupMeta { var key = ""; var units = 0; var book = false; var course = false; var category: String? = nil; var words = false }
+    /// `named`: a folder or album named the set (spec 47), so it joins another such set only by the exact same name.
+    struct GroupMeta { var key = ""; var units = 0; var book = false; var course = false; var category: String? = nil; var words = false; var named = false }
 
     static func group(_ pages: [Page]) -> [SuggestedGroup] {
         var out: [SuggestedGroup] = []
@@ -119,11 +120,14 @@ public extension Grouper {
         for p in pages {
             if let t = p.suggestedTitle?.trimmingCharacters(in: .whitespaces), !t.isEmpty {
                 let k = titleKey(t)
-                if let i = titled[k] { out[i].pageIds.append(p.id); if out[i].author == nil { out[i].author = p.suggestedAuthor } }
-                else {
+                if let i = titled[k] {
+                    out[i].pageIds.append(p.id)
+                    if out[i].author == nil { out[i].author = p.suggestedAuthor }
+                    if p.setFrom != nil { meta[out[i].id]!.named = true }
+                } else {
                     titled[k] = out.count
                     let g = SuggestedGroup(title: t, author: p.suggestedAuthor, pageIds: [p.id])
-                    meta[g.id] = GroupMeta(key: k)
+                    meta[g.id] = GroupMeta(key: k, named: p.setFrom != nil)
                     out.append(g)
                 }
             } else { rest.append(p) }
@@ -281,7 +285,8 @@ public extension Grouper {
     }
 
     /// Spec 10.4: groups whose titles name the same book merge (not courses, Words or Unsorted; buckets come later).
-    /// The bigger group's title wins (ties: the shorter title); authors that differ block the merge.
+    /// The bigger group's title wins (ties: the shorter title); authors that differ block the merge. Two sets
+    /// named by folders or albums ("Biology" and "Biology Lab") stay two: the person named them apart (spec 47).
     static func mergeSameBooks(_ out: inout [SuggestedGroup], meta: inout [String: GroupMeta]) {
         func eligible(_ g: SuggestedGroup) -> Bool {
             let m = meta[g.id] ?? GroupMeta()
@@ -292,6 +297,7 @@ public extension Grouper {
             changed = false
             outer: for i in out.indices where eligible(out[i]) {
                 for j in out.indices where j > i && eligible(out[j]) {
+                    if meta[out[i].id]?.named == true && meta[out[j].id]?.named == true { continue }
                     guard Identity.sameWork(title: out[i].title, author: out[i].author, title: out[j].title, author: out[j].author) else { continue }
                     let a = out[i], b = out[j]
                     let keepB = b.pageIds.count > a.pageIds.count || (b.pageIds.count == a.pageIds.count && b.title.count < a.title.count)
@@ -302,6 +308,7 @@ public extension Grouper {
                     let mb = meta[b.id] ?? GroupMeta()
                     m.units += mb.units
                     m.book = m.book || mb.book
+                    m.named = m.named || mb.named
                     meta[a.id] = m
                     meta[b.id] = nil
                     out.remove(at: j)

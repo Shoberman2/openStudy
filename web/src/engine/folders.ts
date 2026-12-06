@@ -25,10 +25,15 @@ export function byPath<T>(items: T[], pathOf: (t: T) => string): T[] {
 }
 
 /**
- * A page's suggested title once its folder is known. A Books excerpt or a Kindle highlight or note names
- * its own book (`verbatim`, `sourceBook`), so it keeps that title; every other page takes the folder's name.
+ * A page's set once its folder is known. A Books excerpt or a Kindle highlight or note names its own book
+ * (`verbatim`, `sourceBook`), so it keeps that title; every other page takes the folder's name, marked
+ * `setFrom: "folder"` so Sort joins it only to a set of the exact same name.
  */
-export function titleInFolder(page: { verbatim?: boolean; sourceBook?: string; suggestedTitle?: string }, folder: string | undefined): string | undefined {
-  if (!folder || ((page.verbatim || page.sourceBook) && page.suggestedTitle?.trim())) return page.suggestedTitle;
-  return folder;
+export function inFolder(page: { verbatim?: boolean; sourceBook?: string; suggestedTitle?: string }, folder: string | undefined): { suggestedTitle?: string; setFrom?: "folder" } {
+  const own = (page.verbatim || page.sourceBook) && page.suggestedTitle?.trim();
+  return !folder || own ? { suggestedTitle: page.suggestedTitle } : { suggestedTitle: folder, setFrom: "folder" };
 }
+
+/** A page's suggested title once its folder is known (see `inFolder`). */
+export const titleInFolder = (page: { verbatim?: boolean; sourceBook?: string; suggestedTitle?: string }, folder: string | undefined) =>
+  inFolder(page, folder).suggestedTitle;

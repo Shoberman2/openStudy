@@ -4,7 +4,7 @@
 // together. A file counts as done only after its pages are saved; at most two files are read at once.
 import { fileKind, readDocx, readPptx, readTextFile, type FileKind, type PageDraft } from "@/engine/formats";
 import { IMPORT_STOPPED, type ImportSource } from "@/engine/imports";
-import { titleInFolder } from "@/engine/folders";
+import { inFolder } from "@/engine/folders";
 import { cleanOcr, type OcrLine } from "@/engine/ocr-clean";
 import { wordCount } from "@/engine/text";
 import type { Page } from "@/engine/types";
@@ -265,7 +265,7 @@ export class Importer {
         sourceIndex: d.sourceIndex,
         sourceTitle,
         verbatim: d.verbatim,
-        suggestedTitle: titleInFolder(d, fileFolders.get(job.file)),
+        ...inFolder(d, fileFolders.get(job.file)),
         suggestedAuthor: d.suggestedAuthor,
         words: d.words,
         pageNumber: d.pageNumber,

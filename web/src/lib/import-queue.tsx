@@ -9,11 +9,13 @@ import { logEvent } from "@/engine/library";
 import { appendPilotEvent } from "@/engine/pilot";
 import { newId } from "@/engine/util";
 import type { Library } from "@/engine/types";
+import { fileFolders } from "./folder-files";
 import type { FileStatus, Importer } from "./importer";
 import { useLibrary } from "./store";
 
 const MARK_KEY = "openstudy.importBatch";
-type Mark = { total: number; finished: number };
+/** `folder`: the batch came from a chosen or dropped folder (spec 47), so it is finished by choosing the folder again. */
+type Mark = { total: number; finished: number; folder?: boolean };
 
 export type ImportCounts = {
   total: number;
@@ -68,7 +70,8 @@ function readMark(): Mark | null {
   try {
     const raw = sessionStorage.getItem(MARK_KEY);
     const m = raw ? (JSON.parse(raw) as Partial<Mark>) : null;
-    return m && typeof m.total === "number" && typeof m.finished === "number" ? { total: m.total, finished: m.finished } : null;
+    if (!m || typeof m.total !== "number" || typeof m.finished !== "number") return null;
+    return m.folder === true ? { total: m.total, finished: m.finished, folder: true } : { total: m.total, finished: m.finished };
   } catch {
     return null;
   }
@@ -113,6 +116,8 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
   const run = useRef(0);
   const libRef = useRef<Library>(lib);
   const names = useRef<string[]>([]);
+  // The current batch has files from a folder (spec 47).
+  const folderBatch = useRef(false);
   const logged = useRef(true);
   // The pilot's id for this tab's current batch and when it was chosen (spec 23). `open` until the batch is logged as finished.
   const batch = useRef<{ id: string; at: number; open: boolean } | null>(null);
@@ -190,7 +195,7 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!counts.total) return;
     if (reading) {
-      writeMark({ total: counts.total, finished: counts.finished });
+      writeMark({ total: counts.total, finished: counts.finished, ...(folderBatch.current ? { folder: true } : {}) });
       return;
     }
     writeMark(null);
@@ -222,9 +227,11 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
       // A new batch starts once the last one is finished.
       if (logged.current) {
         names.current = [];
+        folderBatch.current = false;
         setItems({});
         setOrder([]);
       }
+      if (files.some((f) => fileFolders.has(f))) folderBatch.current = true;
       logged.current = false;
       names.current.push(...files.map((f) => f.name));
       const added = imp.add(files);

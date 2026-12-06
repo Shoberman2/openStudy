@@ -49,4 +49,44 @@ final class FoldersTests: XCTestCase {
         XCTAssertEqual(groups.map(\.title).sorted(), ["Atomic Habits", "Deep Work"])
         XCTAssertEqual(groups.first { $0.title == "Atomic Habits" }?.pageIds.count, 2)
     }
+
+    func testPagesNamedByAFolderOrAlbumAreMarked() {
+        XCTAssertEqual(Folders.titled(Page(kind: "photo", text: "t"), "Biology").setFrom, "folder")
+        XCTAssertEqual(Folders.titled(Page(kind: "photo", text: "t"), "Biology", from: "album").setFrom, "album")
+        XCTAssertNil(Folders.titled(Page(kind: "note", text: "t", suggestedTitle: "Meditations", verbatim: true), "Reading").setFrom)
+        XCTAssertNil(Folders.titled(Page(kind: "photo", text: "t"), nil).setFrom)
+    }
+
+    func testFoldersWithSimilarNamesStayApartButAFolderJoinsTheSameBooksExcerpts() {
+        let text = "Cells divide by mitosis and meiosis in living things."
+        let pages = [
+            Folders.titled(Page(id: "b1", kind: "photo", text: text), "Biology"),
+            Folders.titled(Page(id: "b2", kind: "photo", text: text), "Biology Lab"),
+            Folders.titled(Page(id: "b3", kind: "photo", text: text), "Biology", from: "album"),
+            Folders.titled(Page(id: "s1", kind: "photo", text: text), "Sapiens"),
+            Page(id: "s2", kind: "note", text: text, suggestedTitle: "Sapiens: A Brief History of Humankind", verbatim: true),
+        ]
+        let groups = Grouper.group(pages)
+        XCTAssertEqual(groups.first { $0.title == "Biology" }?.pageIds.sorted(), ["b1", "b3"])
+        XCTAssertEqual(groups.first { $0.title == "Biology Lab" }?.pageIds, ["b2"])
+        XCTAssertEqual(groups.first { $0.pageIds.contains("s1") }?.pageIds.sorted(), ["s1", "s2"])
+        XCTAssertEqual(groups.count, 3)
+    }
+
+    func testLinksAreNeverFollowedOutOfTheChosenFolder() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("os-links-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: base) }
+        let root = base.appendingPathComponent("Books")
+        let outside = base.appendingPathComponent("Private")
+        try fm.createDirectory(at: root.appendingPathComponent("Deep Work"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outside.appendingPathComponent("diary.txt"))
+        try Data("x".utf8).write(to: root.appendingPathComponent("Deep Work/notes.md"))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Deep Work/notes.txt"), withDestinationURL: outside.appendingPathComponent("diary.txt"))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Linked"), withDestinationURL: outside)
+        let listing = Folders.list([root])
+        XCTAssertEqual(listing.files.map { $0.url.lastPathComponent }, ["notes.md"])
+        XCTAssertEqual(listing.leftOut, 2, "the file link and the folder link are left out")
+    }
 }

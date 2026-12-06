@@ -14,7 +14,7 @@ import { localDay, newId } from "@/engine/util";
 import { exportPilotRun, latestRun, openRun, prunePilot, startPilot, stopPilot } from "@/engine/pilot";
 import { fileKind, type FileKind } from "@/engine/formats";
 import { byPath, folderSetName, isHiddenPath } from "@/engine/folders";
-import { canPickFolders, droppedEntries, fileFolders, pickedFolderFiles, readDropped, type FolderFile } from "@/lib/folder-files";
+import { canPickFolders, droppedEntries, fileFolders, pickedFolderFiles, readDropped, type FolderRead } from "@/lib/folder-files";
 import type { FileStatus } from "@/lib/importer";
 import { useImportQueue } from "@/lib/import-queue";
 import { fetchLocalNotes, localNotesOn } from "@/lib/ai";
@@ -212,6 +212,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
 
   const [notesMsg, setNotesMsg] = useState("");
   const [leftOut, setLeftOut] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   // Only where a browser can pick a whole folder (not iPhone or iPad Safari); the server renders without it.
   const folders = useSyncExternalStore(noSubscribe, canPickFolders, () => false);
@@ -255,14 +256,31 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
    * Whole folders (spec 47): every file that OpenStudy reads, in the folder's own order; each folder
    * becomes a study set named after it (the folder directly inside the chosen one, or the chosen one).
    */
-  const addFolderFiles = async (entries: FolderFile[]) => {
-    const visible = entries.filter((e) => !isHiddenPath(e.path));
+  const addFolderFiles = async (picked: FolderRead | Promise<FolderRead>) => {
+    // A Reset while a dropped folder is still being read (here or in another tab): nothing from it is added.
+    const chosen = { reset: false };
+    const off = onReset(() => void (chosen.reset = true));
+    let found: FolderRead;
+    try {
+      found = await picked;
+    } finally {
+      off();
+    }
+    if (chosen.reset) return;
+    const visible = found.files.filter((e) => !isHiddenPath(e.path));
     const readable = byPath(
       visible.filter((e) => fileKind(e.file.name, e.file.type) !== "unknown"),
       (e) => e.path,
     );
     const left = visible.length - readable.length;
-    setLeftOut(left ? `Left out ${left} file${left === 1 ? "" : "s"} that ${left === 1 ? "is not" : "are not"} notes, slides, documents or pictures.` : "");
+    setLeftOut(
+      [
+        left ? `Left out ${left} file${left === 1 ? "" : "s"} that ${left === 1 ? "is not" : "are not"} notes, slides, documents or pictures.` : "",
+        found.failed ? `Could not open ${found.failed} ${found.failed === 1 ? "item" : "items"} in the folder.` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
     const sets = new Set<string>();
     for (const e of readable) {
       const name = folderSetName(e.path);
@@ -272,7 +290,7 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
       }
     }
     if (!readable.length) return;
-    update((l) => logEvent(l, "folder_import", { files: readable.length, sets: sets.size, left }));
+    update((l) => logEvent(l, "folder_import", { files: readable.length, sets: sets.size, left, failed: found.failed }));
     await addFiles(readable.map((e) => e.file));
   };
 
@@ -298,14 +316,18 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         <section className="mb-6 rounded-[16px] bg-shelf p-4" role="status" data-testid="import-interrupted">
           <p className="font-extrabold">Import stopped before it finished.</p>
           <p className="mt-1 text-[16px] text-muted">
-            {interrupted.finished} of {interrupted.total} files were done. Choose the files again to finish; ones already added are skipped.
+            {interrupted.finished} of {interrupted.total} files were done.{" "}
+            {interrupted.folder
+              ? "Choose the folder again to finish, so every page keeps its folder's set; files already added are skipped."
+              : "Choose the files again to finish; ones already added are skipped."}
           </p>
           <button className="mt-2 min-h-11 font-extrabold text-blue hover:underline" onClick={queue.dismissInterrupted}>
             Dismiss
           </button>
         </section>
       )}
-      <label
+      {/* The drop zone: a click anywhere opens the file picker; its two buttons are the controls a keyboard reaches. */}
+      <div
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
@@ -314,19 +336,27 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          // A dropped folder is read whole; the entries must be taken while the drop event lasts.
-          const entries = droppedEntries(e.dataTransfer);
-          if (entries) void readDropped(entries).then(addFolderFiles);
-          else void addFiles([...e.dataTransfer.files]);
+          // A dropped folder is read whole; the entries must be taken while the drop event lasts. Files
+          // dropped beside it (an Apple Notes export too) go the usual way.
+          const dropped = droppedEntries(e.dataTransfer);
+          if (!dropped) return void addFiles([...e.dataTransfer.files]);
+          if (dropped.loose.length) void addFiles(dropped.loose);
+          void addFolderFiles(readDropped(dropped.folders));
         }}
+        onClick={(e) => {
+          if (!(e.target as HTMLElement).closest("button, input")) fileInput.current?.click();
+        }}
+        data-testid="drop-zone"
         className={`flex cursor-pointer flex-col items-center justify-center rounded-[20px] border-2 border-dashed px-5 py-10 text-center transition-colors ${dragging ? "border-blue bg-blue-soft" : "border-[var(--line-strong)] bg-shelf"}`}
       >
-        {/* First inside the label, so the label (the whole drop zone) opens this file picker, not the folder button's. */}
         <input
+          ref={fileInput}
           type="file"
           multiple
           accept="image/*,.pdf,application/pdf,.pptx,.docx,.txt,.md,.markdown,.html,.htm,.r,.rmd,.qmd,text/plain,text/markdown,text/html,.json,application/json"
           className="sr-only"
+          tabIndex={-1}
+          aria-hidden
           data-testid="file-input"
           onChange={(e) => {
             void addFiles([...(e.target.files ?? [])]);
@@ -341,25 +371,16 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
           Each folder becomes its own study set. Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first. For Kindle highlights, add My Clippings.txt from the Kindle&apos;s documents folder.
         </span>
         <span className="mt-5 flex flex-wrap items-center justify-center gap-3">
-          <span className="btn btn-sm">
+          <button type="button" className="btn btn-sm" data-testid="choose-files" onClick={() => fileInput.current?.click()}>
             <Upload size={18} strokeWidth={2.5} /> Choose files
-          </span>
+          </button>
           {folders && (
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              data-testid="choose-folder"
-              onClick={(e) => {
-                // Opens the folder picker, not the label's file picker.
-                e.preventDefault();
-                folderInput.current?.click();
-              }}
-            >
+            <button type="button" className="btn btn-sm btn-secondary" data-testid="choose-folder" onClick={() => folderInput.current?.click()}>
               <FolderOpen size={18} strokeWidth={2.5} /> Choose a folder
             </button>
           )}
         </span>
-      </label>
+      </div>
 
       <input
         ref={(el) => {
@@ -373,11 +394,14 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         aria-hidden
         data-testid="folder-input"
         onChange={(e) => {
-          void addFolderFiles(pickedFolderFiles(e.target.files));
+          void addFolderFiles({ files: pickedFolderFiles(e.target.files), failed: 0 });
           e.target.value = "";
         }}
       />
-      {leftOut && <p className="mt-4 text-[16px] font-bold text-muted">{leftOut}</p>}
+      {/* Always in the page, so a screen reader hears what a folder left out when it appears. */}
+      <p role="status" className={leftOut ? "mt-4 text-[16px] font-bold text-muted" : "sr-only"}>
+        {leftOut}
+      </p>
       {notesMsg && (
         <p className="anim-fade mt-4 flex items-center gap-2 font-bold text-ink" aria-live="polite">
           <CircleCheck size={20} strokeWidth={2.75} className="text-green" /> {notesMsg}

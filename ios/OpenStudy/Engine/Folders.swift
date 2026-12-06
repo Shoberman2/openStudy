@@ -21,12 +21,14 @@ enum Folders {
     static func isHidden(_ path: [String]) -> Bool { path.contains { $0.hasPrefix(".") } }
 
     /// A page once its set is known: a Books excerpt names its own book (`verbatim`), so it keeps that
-    /// title; every other page takes the folder's or album's name.
-    static func titled(_ page: Page, _ set: String?) -> Page {
+    /// title; every other page takes the folder's or album's name, marked with where the name came from
+    /// (`from`: "folder" or "album"), so Sort joins it only to a set of the exact same name.
+    static func titled(_ page: Page, _ set: String?, from: String = "folder") -> Page {
         guard let set else { return page }
         if page.verbatim == true, let own = page.suggestedTitle?.trimmingCharacters(in: .whitespaces), !own.isEmpty { return page }
         var p = page
         p.suggestedTitle = set
+        p.setFrom = from
         return p
     }
 
@@ -46,15 +48,16 @@ enum Folders {
     }
 
     /// Every file inside the chosen folders, sub-folders walked to the bottom. A file still in iCloud
-    /// (an older ".name.icloud" placeholder) is listed by its real name, to be downloaded when read.
+    /// (an older ".name.icloud" placeholder) is listed by its real name, to be downloaded when read. Only
+    /// what is really inside the folder is read: a link to a file or folder (wherever it points) is left out.
     static func list(_ folders: [URL], fileManager fm: FileManager = .default) -> Listing {
         var out: [(url: URL, path: [String])] = []
         var leftOut = 0
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
         for folder in folders {
             let root = folder.standardizedFileURL.resolvingSymlinksInPath()
-            guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey], options: [.skipsPackageDescendants]) else { continue }
+            guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsPackageDescendants]) else { continue }
             for case let url as URL in walk {
-                let rel = Array(url.standardizedFileURL.resolvingSymlinksInPath().pathComponents.dropFirst(root.pathComponents.count))
                 var name = url.lastPathComponent
                 var file = url
                 let placeholder = name.hasPrefix(".") && name.hasSuffix(".icloud") && name.count > 8
@@ -62,12 +65,18 @@ enum Folders {
                     name = String(name.dropFirst().dropLast(7))
                     file = url.deletingLastPathComponent().appendingPathComponent(name)
                 }
-                let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                // Read without following links: `url` itself, not what it points to.
+                let values = try? url.resourceValues(forKeys: keys)
+                let isDir = values?.isDirectory == true && values?.isSymbolicLink != true
                 if !placeholder && isHidden([name]) {
                     if isDir { walk.skipDescendants() }
                     continue
                 }
                 if isDir { continue }
+                guard values?.isSymbolicLink != true, values?.isRegularFile == true else { leftOut += 1; continue }
+                let parts = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+                guard parts.count > root.pathComponents.count, Array(parts.prefix(root.pathComponents.count)) == root.pathComponents else { leftOut += 1; continue }
+                let rel = Array(parts.dropFirst(root.pathComponents.count))
                 guard readable.contains((name as NSString).pathExtension.lowercased()) else { leftOut += 1; continue }
                 out.append((file, [root.lastPathComponent] + rel.dropLast() + [name]))
             }

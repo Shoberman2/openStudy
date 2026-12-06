@@ -19,36 +19,58 @@ export function canPickFolders(): boolean {
 /** Files from the folder picker, with the path below the chosen folder (its name first). */
 export const pickedFolderFiles = (files: FileList | null): FolderFile[] => [...(files ?? [])].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
 
+/** A drop with a folder in it: the folders, read whole, and the files dropped beside them, read as usual. */
+export type Dropped = { folders: FileSystemEntry[]; loose: File[] };
+
 /**
- * What was dropped, read while the drop event lasts: the entries when a folder is among them, else null
- * (plain files go the usual way).
+ * What was dropped, taken while the drop event lasts: the folders and loose files when a folder is among
+ * them, else null (plain files go the usual way).
  */
-export function droppedEntries(dt: DataTransfer): FileSystemEntry[] | null {
-  const entries = [...dt.items].filter((i) => i.kind === "file").map((i) => i.webkitGetAsEntry?.() ?? null);
+export function droppedEntries(dt: DataTransfer): Dropped | null {
+  const items = [...dt.items].filter((i) => i.kind === "file");
+  const entries = items.map((i) => i.webkitGetAsEntry?.() ?? null);
   if (!entries.some((e) => e?.isDirectory)) return null;
-  return entries.filter((e): e is FileSystemEntry => !!e);
+  const out: Dropped = { folders: [], loose: [] };
+  items.forEach((item, i) => {
+    const entry = entries[i];
+    if (entry?.isDirectory) out.folders.push(entry);
+    else {
+      const file = item.getAsFile();
+      if (file) out.loose.push(file);
+    }
+  });
+  return out;
 }
 
-/** Every file inside the dropped entries, folders walked to the bottom, hidden ones left out. */
-export async function readDropped(entries: FileSystemEntry[]): Promise<FolderFile[]> {
+/** Files found in a folder, and how many files or sub-folders could not be opened. */
+export type FolderRead = { files: FolderFile[]; failed: number };
+
+/** Every file inside the dropped folders, walked to the bottom, hidden ones left out. */
+export async function readDropped(entries: FileSystemEntry[]): Promise<FolderRead> {
   const out: FolderFile[] = [];
+  let failed = 0;
   const walk = async (entry: FileSystemEntry, dir: string): Promise<void> => {
     const path = dir + entry.name;
     if (isHiddenPath(path)) return;
     if (entry.isFile) {
       const file = await new Promise<File | null>((res) => (entry as FileSystemFileEntry).file(res, () => res(null)));
       if (file) out.push({ file, path });
+      else failed++;
       return;
     }
     if (!entry.isDirectory) return;
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     // readEntries hands back a folder's entries a batch at a time, then an empty batch.
     for (;;) {
-      const batch = await new Promise<FileSystemEntry[]>((res) => reader.readEntries(res, () => res([])));
+      const batch = await new Promise<FileSystemEntry[] | null>((res) => reader.readEntries(res, () => res(null)));
+      if (!batch) {
+        failed++;
+        break;
+      }
       if (!batch.length) break;
       for (const e of batch) await walk(e, path + "/");
     }
   };
   for (const e of entries) await walk(e, "");
-  return out;
+  return { files: out, failed };
 }

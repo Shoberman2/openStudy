@@ -874,6 +874,8 @@ async function folderJourney() {
   put("Books/Atomic Habits/01 habits.md", "# Habits\n\nHabits are the compound interest of self-improvement. Small changes add up over years.\n");
   put("Books/Atomic Habits/Part 2/02 systems.md", "# Systems\n\nYou do not rise to the level of your goals. You fall to the level of your systems.\n");
   put("Books/Deep Work/deep work.md", "# Deep work\n\nDeep work is professional activity performed in a state of distraction-free concentration.\n");
+  // A folder whose name starts like another's stays its own set (the review's "Biology" and "Biology Lab").
+  put("Books/Deep Work Notes/my notes.md", "# Rituals\n\nSchedule every minute of the day and batch shallow work into one block.\n");
   put("Books/.DS_Store", "junk");
   put("Books/Deep Work/cover.xyz", "not a note");
   const fctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
@@ -898,21 +900,24 @@ async function folderJourney() {
     check("Import offers Choose a folder", await chooseFolder.isVisible());
     await shot("import-folders", f);
     // The drop zone's own button opens the file picker; Choose a folder opens the folder picker.
-    const [filesChooser] = await Promise.all([f.waitForEvent("filechooser"), f.getByText("Choose files", { exact: true }).click()]);
+    const [filesChooser] = await Promise.all([f.waitForEvent("filechooser"), f.getByRole("button", { name: "Choose files", exact: true }).click()]);
     const [folderChooser] = await Promise.all([f.waitForEvent("filechooser"), chooseFolder.click()]);
     check(
       "Choose files opens the file picker and Choose a folder the folder picker",
       (await filesChooser.element().getAttribute("data-testid")) === "file-input" && (await folderChooser.element().getAttribute("data-testid")) === "folder-input",
     );
     await folderChooser.setFiles(join(root, "Books"));
-    await f.getByText(/Added \d+ pages? from 3 files/).first().waitFor({ timeout: 20_000 });
-    check("a folder's hidden and unreadable files are left out", (await f.locator("body").innerText()).includes("Left out 1 file that is not notes, slides, documents or pictures."));
+    await f.getByText(/Added \d+ pages? from 4 files/).first().waitFor({ timeout: 20_000 });
+    check(
+      "a folder's hidden and unreadable files are left out, and a screen reader hears it",
+      (await f.getByRole("status").filter({ hasText: "Left out 1 file that is not notes, slides, documents or pictures." }).count()) === 1,
+    );
     await f.goto(`${BASE}/app/sort`);
     await f.getByRole("button", { name: /^Create (study set|all)/ }).first().waitFor({ timeout: 15_000 });
     const sizes = await f.locator('[data-testid="sort-group"]').evaluateAll((els) => Object.fromEntries(els.map((s) => [s.querySelector("input")?.value ?? "", s.querySelectorAll("li").length])));
     check(
-      "each book folder becomes one study set named after it, sub-folders included",
-      Object.keys(sizes).sort().join("|") === "Atomic Habits|Deep Work" && sizes["Atomic Habits"] >= 2 && sizes["Deep Work"] >= 1,
+      "each book folder becomes one study set named after it, sub-folders included, similar names kept apart",
+      Object.keys(sizes).sort().join("|") === "Atomic Habits|Deep Work|Deep Work Notes" && sizes["Atomic Habits"] >= 2 && sizes["Deep Work"] >= 1 && sizes["Deep Work Notes"] >= 1,
       JSON.stringify(sizes),
     );
   } catch (e) {

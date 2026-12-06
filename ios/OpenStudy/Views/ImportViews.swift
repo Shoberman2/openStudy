@@ -255,6 +255,13 @@ struct AlbumPickerSheet: View {
     func load() async {
         access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard access == .authorized || access == .limited else { loaded = true; return }
+        // Counting every album's photos takes a moment in a big library: off the main thread.
+        albums = await Task.detached { Self.photoAlbums() }.value
+        loaded = true
+    }
+
+    /// Albums with at least one photo, by name.
+    nonisolated static func photoAlbums() -> [Album] {
         let images = PHFetchOptions()
         images.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
         var found: [Album] = []
@@ -263,8 +270,7 @@ struct AlbumPickerSheet: View {
             guard assets.count > 0 else { return }
             found.append(Album(collection: c, title: c.localizedTitle ?? "Album", count: assets.count, cover: assets.firstObject))
         }
-        albums = found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        loaded = true
+        return found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 }
 
@@ -286,7 +292,21 @@ struct AlbumCover: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .task(id: asset?.localIdentifier) {
             guard let asset else { return }
-            image = await Importer.requestImage(asset, size: CGSize(width: 168, height: 168), fast: true)
+            image = await Self.thumbnail(asset)
+        }
+    }
+
+    /// A small picture already on the phone: a cover never downloads a photo from iCloud.
+    static func thumbnail(_ asset: PHAsset) async -> UIImage? {
+        let req = PHImageRequestOptions()
+        req.deliveryMode = .fastFormat
+        req.resizeMode = .fast
+        req.isNetworkAccessAllowed = false
+        return await withCheckedContinuation { cont in
+            var resumed = false
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 168, height: 168), contentMode: .aspectFill, options: req) { image, _ in
+                if !resumed { resumed = true; cont.resume(returning: image) }
+            }
         }
     }
 }

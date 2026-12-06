@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupPages, type GroupPage } from "./grouping";
-import { byPath, folderSetName, isHiddenPath, titleInFolder } from "./folders";
+import { byPath, folderSetName, inFolder, isHiddenPath, titleInFolder } from "./folders";
 
 describe("whole folders (spec 47)", () => {
   it("names each file's set after the folder directly inside the chosen one", () => {
@@ -32,7 +32,7 @@ describe("whole folders (spec 47)", () => {
   });
 
   it("makes one set per folder on Sort, whatever the pages say", () => {
-    const page = (id: string, folder: string, text: string, extra: Partial<GroupPage> = {}) => ({ id, kind: "photo" as const, text, createdAt: "2026-12-05T10:00:00Z", suggestedTitle: titleInFolder({}, folder), ...extra });
+    const page = (id: string, folder: string, text: string, extra: Partial<GroupPage> = {}) => ({ id, kind: "photo" as const, text, createdAt: "2026-12-05T10:00:00Z", ...inFolder({}, folder), ...extra });
     const groups = groupPages([
       page("a1", "Atomic Habits", "Habits are the compound interest of self-improvement."),
       page("a2", "Atomic Habits", "You do not rise to the level of your goals."),
@@ -42,5 +42,26 @@ describe("whole folders (spec 47)", () => {
     const sets = groups.map((g) => [g.title, [...g.pageIds].sort()]);
     expect(sets).toEqual(expect.arrayContaining([["Atomic Habits", ["a1", "a2"]], ["Deep Work", ["d1", "d2"]]]));
     expect(groups.length).toBe(2);
+  });
+
+  it("marks pages named by their folder, and leaves a book's own pages unmarked", () => {
+    expect(inFolder({}, "Biology")).toEqual({ suggestedTitle: "Biology", setFrom: "folder" });
+    expect(inFolder({ verbatim: true, suggestedTitle: "Meditations" }, "Reading")).toEqual({ suggestedTitle: "Meditations" });
+    expect(inFolder({ suggestedTitle: "Week 1" }, undefined)).toEqual({ suggestedTitle: "Week 1" });
+  });
+
+  it("keeps folders with similar names apart, while a folder still joins the same book's excerpts", () => {
+    const page = (id: string, extra: Partial<GroupPage>) => ({ id, kind: "photo" as const, text: "Cells divide by mitosis and meiosis in living things.", createdAt: "2026-12-05T10:00:00Z", ...extra });
+    const groups = groupPages([
+      page("b1", { suggestedTitle: "Biology", setFrom: "folder" }),
+      page("b2", { suggestedTitle: "Biology Lab", setFrom: "folder" }),
+      page("b3", { suggestedTitle: "Biology", setFrom: "album" }),
+      page("s1", { suggestedTitle: "Sapiens", setFrom: "folder" }),
+      page("s2", { kind: "note", suggestedTitle: "Sapiens: A Brief History of Humankind", verbatim: true }),
+    ]);
+    const sets = groups.map((g) => [g.title, [...g.pageIds].sort()]);
+    expect(sets).toEqual(expect.arrayContaining([["Biology", ["b1", "b3"]], ["Biology Lab", ["b2"]]]));
+    expect(sets.find(([, ids]) => ids.includes("s1"))?.[1]).toEqual(["s1", "s2"]);
+    expect(groups.length).toBe(3);
   });
 });

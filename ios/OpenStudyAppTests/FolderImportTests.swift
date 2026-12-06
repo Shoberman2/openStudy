@@ -37,6 +37,7 @@ final class FolderImportTests: XCTestCase {
         XCTAssertEqual(importer.message, "Added 3 pages from 3 files. Left out 1 file that is not notes, slides, documents or pictures.")
         let pages = store.library.pages
         XCTAssertEqual(pages.filter { $0.suggestedTitle == "Atomic Habits" }.compactMap(\.pageNumber), [12, 13], "read in the folder's order")
+        XCTAssertTrue(pages.allSatisfy { $0.setFrom == "folder" }, "each page is marked as named by its folder")
         let groups = Grouper.group(store.library.inbox)
         XCTAssertEqual(groups.map(\.title).sorted(), ["Atomic Habits", "Biology"])
         XCTAssertEqual(groups.first { $0.title == "Atomic Habits" }?.pageIds.count, 2)
@@ -60,6 +61,7 @@ final class FolderImportTests: XCTestCase {
         XCTAssertEqual(groups.first { $0.title == "OpenStudy Test Atomic Habits" }?.pageIds.count, 2, importer.message ?? "")
         XCTAssertEqual(groups.first { $0.title == "OpenStudy Test Biology" }?.pageIds.count, 1, importer.message ?? "")
         XCTAssertTrue(store.library.pages.allSatisfy { $0.assetId != nil })
+        XCTAssertTrue(store.library.pages.allSatisfy { $0.setFrom == "album" }, "each page is marked as named by its album")
         XCTAssertEqual(store.library.events.last { $0.name == "import" }?.props?["kind"], .string("album"))
         // The same albums again add nothing: their photos are already here.
         await importer.importAlbums([book, biology])

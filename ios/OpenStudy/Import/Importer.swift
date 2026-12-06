@@ -80,6 +80,8 @@ struct ImageInput {
     var isScreenshotAsset = false
     /// The folder or album it came from (spec 47): its page takes that name, so Sort makes it a set.
     var setTitle: String?
+    /// Where `setTitle` came from: "folder" or "album".
+    var setFrom = "folder"
 }
 
 @MainActor
@@ -101,6 +103,8 @@ final class Importer: ObservableObject {
     private var dupIndex = DuplicateIndex()
     /// While a file from a chosen folder is read: the set its pages take (spec 47).
     private var fileSet: String?
+    /// Files in a chosen folder that could not be opened (still in iCloud and not downloaded, or locked).
+    private var unopened = 0
 
     weak var store: Store?
 
@@ -115,7 +119,7 @@ final class Importer: ObservableObject {
     var sweepText: String { "Checked \(Self.count(done)) of \(Self.count(total)) photos. Found \(Self.count(found)) with notes." }
 
     private func begin(total: Int, stage: String = "Reading pages") {
-        running = true; cancelled = false; done = 0; imported = 0; skipped = 0; files = 0; found = 0; notesAlready = 0; duplicates = 0; message = nil
+        running = true; cancelled = false; done = 0; imported = 0; skipped = 0; files = 0; found = 0; notesAlready = 0; duplicates = 0; unopened = 0; message = nil
         dupIndex = DuplicateIndex(store?.library.pages ?? [])
         self.total = total; self.stage = stage
     }
@@ -202,7 +206,8 @@ final class Importer: ObservableObject {
         let source = rawLines ?? text
         let list = WordList.parse(source, title: input.sourceName)
         if list.isWordList { page.text = WordList.pageText(source); page.words = list.words; page.heading = Grouper.words }
-        return ReadPage(page: Folders.titled(page, input.setTitle ?? fileSet), image: img)
+        let titled = input.setTitle.map { Folders.titled(page, $0, from: input.setFrom) } ?? Folders.titled(page, fileSet)
+        return ReadPage(page: titled, image: img)
     }
 
     /// Adds a read page unless it duplicates one already here (spec 10.3).
@@ -315,7 +320,27 @@ final class Importer: ObservableObject {
     /// album becomes its own study set on Sort; a photo already brought in is skipped.
     func importAlbums(_ albums: [PHAssetCollection]) async {
         guard let store else { return }
+        begin(total: 0, stage: "Opening your albums")
         let known = store.knownAssetIds
+        // Listing a big album takes a moment: off the main thread, so the screen keeps moving.
+        let items = await Task.detached { Self.albumPhotos(albums, known: known) }.value
+        if cancelled { running = false; message = "Stopped early."; return }
+        total = items.count
+        stage = "Reading your albums"
+        await readAll(items) { item in
+            guard let img = await Self.requestImage(item.asset, size: CGSize(width: 1400, height: 3000), fast: false) else {
+                await self.noteUnreadable()
+                return nil
+            }
+            return ImageInput(image: img, assetId: item.asset.localIdentifier, date: item.asset.creationDate,
+                              isScreenshotAsset: item.asset.mediaSubtypes.contains(.photoScreenshot), setTitle: item.set, setFrom: "album")
+        }
+        finish(kind: "album", extra: ["albums": .number(Double(albums.count))])
+    }
+
+    /// The photos of the chosen albums, in each album's order, with the set each takes; photos already
+    /// brought in are left out, and a photo in two albums goes with the first album chosen.
+    nonisolated static func albumPhotos(_ albums: [PHAssetCollection], known: Set<String>) -> [(asset: PHAsset, set: String)] {
         var seen = Set<String>()
         var items: [(asset: PHAsset, set: String)] = []
         for album in albums {
@@ -323,20 +348,10 @@ final class Importer: ObservableObject {
             opts.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
             let title = Folders.cleanName(album.localizedTitle ?? "") ?? "Album"
             PHAsset.fetchAssets(in: album, options: opts).enumerateObjects { a, _, _ in
-                // A photo in two albums is read once, for the first album chosen.
                 if !known.contains(a.localIdentifier), seen.insert(a.localIdentifier).inserted { items.append((a, title)) }
             }
         }
-        begin(total: items.count, stage: "Reading your albums")
-        await readAll(items) { item in
-            guard let img = await Self.requestImage(item.asset, size: CGSize(width: 1400, height: 3000), fast: false) else {
-                await self.noteUnreadable()
-                return nil
-            }
-            return ImageInput(image: img, assetId: item.asset.localIdentifier, date: item.asset.creationDate,
-                              isScreenshotAsset: item.asset.mediaSubtypes.contains(.photoScreenshot), setTitle: item.set)
-        }
-        finish(kind: "album", extra: ["albums": .number(Double(albums.count))])
+        return items
     }
 
     /// Long side of the fast-pass image (spec 9.2). At 720 a vocab list barely clears 25 words; 1080 leaves room.
@@ -433,35 +448,63 @@ final class Importer: ObservableObject {
         let scoped = folders.filter { $0.startAccessingSecurityScopedResource() }
         defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
         let listing = await Task.detached { Folders.list(folders) }.value
+        // Stop while the folder was being listed: nothing is read.
+        if cancelled { running = false; message = "Stopped early."; return }
         let sets = Set(listing.files.compactMap { $0.set?.lowercased() }).count
-        await readFiles(listing.files, kind: "folder", download: true,
+        await readFiles(listing.files, kind: "folder", staged: true, fresh: false,
                         extra: ["folders": .number(Double(folders.count)), "sets": .number(Double(sets)), "left": .number(Double(listing.leftOut))])
         if listing.files.isEmpty { message = "No notes, slides, documents or pictures in that folder." }
         if listing.leftOut > 0 {
             message = (message ?? "") + " Left out \(listing.leftOut) \(listing.leftOut == 1 ? "file that is not" : "files that are not") notes, slides, documents or pictures."
         }
+        if unopened > 0 {
+            message = (message ?? "") + " Could not open \(unopened) \(unopened == 1 ? "file" : "files"). If \(unopened == 1 ? "it is" : "they are") in iCloud Drive, try again when online."
+        }
     }
 
-    /// Makes sure a file in iCloud Drive is on the phone before it is read (a coordinated read downloads it).
-    nonisolated static func download(_ url: URL) async {
+    /// A file from a chosen folder, read through file coordination: one still in iCloud Drive is downloaded
+    /// first, and what is read is a copy of the file the provider hands over, made while it is held.
+    /// Nil when it could not be opened. The caller removes the copy's folder when done.
+    nonisolated static func stagedCopy(_ url: URL) async -> URL? {
         await Task.detached {
             var error: NSError?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { _ in }
+            var copy: URL?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { real in
+                let fm = FileManager.default
+                let dir = fm.temporaryDirectory.appendingPathComponent("folder-import-\(UUID().uuidString)", isDirectory: true)
+                do {
+                    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                    let to = dir.appendingPathComponent(url.lastPathComponent)
+                    try fm.copyItem(at: real, to: to)
+                    copy = to
+                } catch { try? fm.removeItem(at: dir) }
+            }
+            if error != nil, let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()); return nil }
+            return copy
         }.value
     }
 
-    private func readFiles(_ items: [(url: URL, set: String?)], kind: String, download: Bool = false, extra: [String: JSONValue] = [:]) async {
+    /// Reads files one at a time. `staged`: each is read from a coordinated copy (a chosen folder's files,
+    /// which may still be in iCloud Drive). `fresh`: false when the caller has already begun the import.
+    private func readFiles(_ items: [(url: URL, set: String?)], kind: String, staged: Bool = false, fresh: Bool = true, extra: [String: JSONValue] = [:]) async {
         let urls = items.map(\.url)
-        begin(total: urls.count, stage: "Reading files")
+        // A Stop tapped while the caller listed the files is kept, not cleared by a new begin.
+        if fresh { begin(total: urls.count, stage: "Reading files") } else { total = urls.count; stage = "Reading files" }
         defer { fileSet = nil }
         var unsupported: [String] = []
-        for (url, set) in items {
+        for (original, set) in items {
             if cancelled { break }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let scoped = original.startAccessingSecurityScopedResource()
+            defer { if scoped { original.stopAccessingSecurityScopedResource() } }
             fileSet = set
-            if download { await Self.download(url) }
-            let name = url.lastPathComponent
+            var url = original
+            if staged {
+                guard let copy = await Self.stagedCopy(original) else { unopened += 1; done += 1; continue }
+                url = copy
+            }
+            defer { if staged { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
+            if cancelled { break }
+            let name = original.lastPathComponent
             let ext = url.pathExtension.lowercased()
             let before = imported
             stage = "Reading \(name)"
