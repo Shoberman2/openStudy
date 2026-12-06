@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
+    @ObservedObject private var account = AccountController.shared
     @State private var reminderOn = false
     @State private var reminderTime = Reminders.date(from: nil)
     @State private var server = ""
@@ -146,7 +147,11 @@ struct SettingsView: View {
         }
         .confirmationDialog("Reset everything?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Delete all books and progress", role: .destructive) { store.reset() }
-        } message: { Text("This removes every book, page, lesson and your streak from this iPhone. Export first if you want a copy.") }
+        } message: {
+            Text(account.state.signedIn
+                 ? "This removes every book, page, lesson and your streak from this iPhone and every device signed in to your account. Export first if you want a copy."
+                 : "This removes every book, page, lesson and your streak from this iPhone. Export first if you want a copy.")
+        }
     }
 
     func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {

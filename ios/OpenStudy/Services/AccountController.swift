@@ -42,7 +42,7 @@ final class AccountController: ObservableObject {
     private var reloads = 0
     /// Bumped by sign in, sign out and account deletion. Work begun under an earlier session never writes
     /// the session, the entitlement cache or the state afterwards (a late refresh cannot undo Sign out).
-    private var epoch = 0
+    private(set) var epoch = 0
     /// Config answers count in the order they were asked for: an older one that arrives late is ignored.
     private var configAsked = 0
     private var configUsed = 0
@@ -318,21 +318,24 @@ final class AccountController: ObservableObject {
         return .copy(userId: s.userId, json: json, version: version)
     }
 
-    enum CopyWrite: Equatable { case saved, conflict, signedOut, failed }
+    enum CopyWrite: Equatable { case saved, conflict, cancelled, signedOut, failed }
 
     /// Saves `library` (JSON) as the account's next version if its copy is still at `prev` (nil: none yet);
     /// `conflict` when another device saved first. Only for `userId`, still signed in.
-    func writeStoredCopy(_ library: Data, pages: Int, prev: Int?, userId: String) async -> CopyWrite {
+    func writeStoredCopy(_ library: Data, pages: Int, prev: Int?, userId: String,
+                         maySend: () -> Bool) async -> CopyWrite {
         let era = epoch
         guard isSignedIn(as: userId) else { return .signedOut }
         guard let libraryJSON = try? JSONSerialization.jsonObject(with: library) else { return .failed }
         let row: [String: Any] = ["library": libraryJSON, "pages": pages, "saved_at": ISO.now(), "version": (prev ?? 0) + 1]
         let query = prev.map { [URLQueryItem(name: "user_id", value: "eq.\(userId)"), URLQueryItem(name: "version", value: "eq.\($0)"), URLQueryItem(name: "select", value: "version")] } ?? []
-        guard var (s, req) = await backupsRequest(era, query: query) else { return Keychain.session == nil || era != epoch ? .signedOut : .failed }
+        guard let (s, request) = await backupsRequest(era, query: query) else { return Keychain.session == nil || era != epoch ? .signedOut : .failed }
         guard s.userId == userId else { return .signedOut }
+        guard maySend() else { return .cancelled }
         var body = row
         if prev == nil { body["user_id"] = userId }
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return .failed }
+        var req = request
         req.httpMethod = prev == nil ? "POST" : "PATCH"
         req.httpBody = data
         req.timeoutInterval = 60

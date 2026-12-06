@@ -401,7 +401,8 @@ public struct Library: Codable, Equatable {
     /// Incoming records replace existing ones with the same id; profile and stats keep the better values.
     public mutating func merge(_ other: Library) {
         func mergeList<T: Identifiable>(_ a: inout [T], _ b: [T]) where T.ID == String {
-            var index = Dictionary(uniqueKeysWithValues: a.enumerated().map { ($0.element.id, $0.offset) })
+            var index = Dictionary(a.enumerated().map { ($0.element.id, $0.offset) },
+                                   uniquingKeysWith: { _, last in last })
             for item in b {
                 if let i = index[item.id] { a[i] = item } else { index[item.id] = a.count; a.append(item) }
             }

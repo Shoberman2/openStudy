@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct WelcomeView: View {
     @EnvironmentObject var store: Store
     var onStart: () -> Void
+    var onSignIn: () -> Void
     @State private var importing = false
     @State private var failed = false
 
@@ -31,7 +32,7 @@ struct WelcomeView: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 Text("OpenStudy")
-                    .font(Typo.rounded(15, .heavy))
+                    .font(Typo.rounded(16, .heavy))
                     .foregroundStyle(Palette.blue)
                 Text("Anything you want to learn, turned into lessons.")
                     .font(Typo.display)
@@ -44,6 +45,7 @@ struct WelcomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 10) {
                     Button("Get started", action: onStart).buttonStyle(.chunky)
+                    Button("I have an account", action: onSignIn).buttonStyle(.chunky(.secondary))
                     Button("I have a library file") { importing = true }.buttonStyle(.chunky(.secondary))
                 }
                 .padding(.top, 8)

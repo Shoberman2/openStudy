@@ -47,6 +47,8 @@ struct RootView: View {
     @EnvironmentObject var importer: Importer
     @Environment(\.scenePhase) private var scenePhase
     @State private var showOnboarding = false
+    @State private var signingIn = false
+    @State private var bringingInLibrary = false
 
     var body: some View {
         Group {
@@ -68,13 +70,34 @@ struct RootView: View {
                 OnboardingView(onBack: { withAnimation(Motion.slide) { showOnboarding = false } })
                     .transition(.move(edge: .trailing))
             } else {
-                WelcomeView(onStart: { withAnimation(Motion.slide) { showOnboarding = true } })
+                WelcomeView(onStart: { withAnimation(Motion.slide) { showOnboarding = true } },
+                            onSignIn: {
+                                signingIn = true
+                                if AccountController.shared.state.signedIn { finishWelcomeSignIn() }
+                            })
                     .transition(.opacity)
             }
         }
         .background(Palette.paper.ignoresSafeArea())
         .fullScreenCover(item: $store.session) { launch in
             SessionView(launch: launch)
+        }
+        .sheet(isPresented: $signingIn) {
+            Group {
+                if bringingInLibrary {
+                    ProgressView("Bringing in your library...")
+                        .font(Typo.body)
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Palette.paper.ignoresSafeArea())
+                } else {
+                    SignInView(mode: .signIn, onDone: finishWelcomeSignIn, onCancel: { signingIn = false })
+                }
+            }
+            .interactiveDismissDisabled(bringingInLibrary)
+        }
+        .onChange(of: store.library.profile.onboarded) { _, onboarded in
+            if onboarded { signingIn = false }
         }
         .sheet(isPresented: $store.showImport) {
             ImportSheet()
@@ -102,24 +125,33 @@ struct RootView: View {
             if phase == .active {
                 Task {
                     await AccountController.shared.reload()
+                    store.accountSaver.requestSync()
                     await store.refreshSmartStatus()
-                    // Offline at the first check: the account's first bring-in is checked again (spec 35).
-                    let s = AccountController.shared.state
-                    if s.signedIn, let id = s.userId, !store.accountSaver.isReady(id) { await store.bringInOnFirstSignIn(userId: id) }
                 }
             }
-            // Leaving the app: the library is saved to the account now (spec 35).
             if phase == .background { store.accountSaver.saveInBackground() }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                guard !Task.isCancelled else { return }
+                await store.accountSaver.requestSync(poll: true).value
+            }
         }
         // AI on the account server needs the signed-in account (spec 30): check again on sign in or out.
         .onReceive(AccountController.shared.$state.map(\.signedIn).removeDuplicates().dropFirst()) { _ in
             Task { await store.refreshSmartStatus() }
         }
-        // The first sign-in on this iPhone brings in what the account saved from the web (spec 31).
         .onReceive(AccountController.shared.$state.map { $0.signedIn ? $0.userId : nil }.removeDuplicates()) { id in
             store.accountSaver.store = store
             store.accountSaver.show(id)
-            if let id { Task { await store.bringInOnFirstSignIn(userId: id) } }
+            if let id, !signingIn {
+                Task {
+                    guard AccountController.shared.state.userId == id else { return }
+                    store.accountSaver.requestSync()
+                }
+            }
         }
         // openstudy://import-notes: the Apple Notes Shortcut put every note on the clipboard (spec 9.2).
         .onOpenURL { url in
@@ -132,6 +164,22 @@ struct RootView: View {
         #if DEBUG
         .onAppear { if DebugLaunch.screen == "onboarding" { showOnboarding = true } }
         #endif
+    }
+
+    private func finishWelcomeSignIn() {
+        guard !bringingInLibrary else { return }
+        bringingInLibrary = true
+        Task {
+            await store.accountSaver.requestSync().value
+            bringingInLibrary = false
+            signingIn = false
+            guard !store.library.profile.onboarded else { return }
+            if store.accountSaver.status == .failed {
+                store.toast = "Could not bring in your library. Check your connection."
+            } else {
+                withAnimation(Motion.slide) { showOnboarding = true }
+            }
+        }
     }
 }
 

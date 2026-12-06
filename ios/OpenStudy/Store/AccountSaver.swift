@@ -1,11 +1,7 @@
 import Foundation
 import UIKit
 
-/// Saves the library to the signed-in account (spec 29, on the iPhone in spec 35): about 20 seconds
-/// after it changes (at least once a minute while changes keep coming), when the app goes to the
-/// background, and right after the account's first bring-in on this iPhone was checked. A save keeps what
-/// only the account's copy has (`AccountSave.copy`) and only replaces the version it read: when another
-/// device saved in between, it reads that copy and tries again, three times at most.
+/// Keeps this iPhone in step with the signed-in account (spec 52).
 @MainActor
 final class AccountSaver: ObservableObject {
     weak var store: Store?
@@ -14,28 +10,34 @@ final class AccountSaver: ObservableObject {
     @Published private(set) var status: AccountSave.Status?
     @Published private(set) var savedAt: Date?
 
-    /// The accounts whose first bring-in was checked since launch: only their library is saved.
-    private var ready: Set<String> = []
     private var timer: Task<Void, Never>?
     private var firstChange: Date?
-    /// The last save asked for. Saves run one after another, each in its own task, so cancelling the
-    /// timer never cancels a save it started.
+    /// Automatic sync and Profile's bring-in run one at a time.
     private var chain: Task<Void, Never>?
-    /// A save is waiting for the one before it to finish: a new ask joins it.
-    private var queued = false
-    /// The copy this iPhone saved last, so an unchanged copy is not read again.
-    private var cached: (userId: String, version: Int, json: [String: Any])?
+    private var cached: (userId: String, version: Int, json: [String: Any], library: Library)?
 
-    /// This iPhone's record for one account (UserDefaults).
-    struct DeviceState: Codable, Equatable {
-        var version: Int?
-        var mine: String?
-        var savedAt: Date?
-        var status: AccountSave.Status?
-        var logged: Bool?
-        /// The versions writes were sent for without an answer since the last save: any may be this iPhone's copy.
-        var unanswered: [Int]?
+    typealias DeviceState = AccountSave.DeviceState
+
+    private static let generationKey = "accountSync.localResetGeneration"
+    private var generation: Int { UserDefaults.standard.integer(forKey: Self.generationKey) }
+
+    /// Mark before clearing the library, so an offline Reset survives a relaunch.
+    func markResetEverywhere() -> String? {
+        guard let userId = signedInId, AccountController.shared.isSignedIn(as: userId),
+              Self.state(userId).resetPending != true else { return nil }
+        update(userId) { $0.resetPending = true }
+        return userId
     }
+
+    /// If the library could not be cleared on disk, undo only the flag this Reset set.
+    func undoResetMark(_ userId: String?) {
+        if let userId { update(userId) { $0.resetPending = nil } }
+    }
+
+    func libraryDidReset() {
+        UserDefaults.standard.set(generation + 1, forKey: Self.generationKey)
+    }
+
     static func key(_ userId: String) -> String { "accountSave.\(userId)" }
     static func state(_ userId: String) -> DeviceState {
         UserDefaults.standard.data(forKey: key(userId)).flatMap { try? JSONDecoder().decode(DeviceState.self, from: $0) } ?? DeviceState()
@@ -54,22 +56,16 @@ final class AccountSaver: ObservableObject {
 
     /// The account signed in or out: Profile shows that account's last save.
     func show(_ userId: String?) {
+        clearTimer()
+        cached = nil
         let s = userId.map(Self.state)
         status = s?.status
         savedAt = s?.savedAt
     }
 
-    /// The account's first bring-in on this iPhone was checked (or was done before): its library can be saved.
-    func accountReady(_ userId: String) {
-        ready.insert(userId)
-        requestSave()
-    }
-
-    func isReady(_ userId: String) -> Bool { ready.contains(userId) }
-
     /// The library changed: saved about 20 seconds later, and at least once a minute while it keeps changing.
     func libraryChanged() {
-        guard let id = signedInId, ready.contains(id) else { return }
+        guard signedInId != nil else { return }
         let now = Date()
         let first = firstChange ?? now
         firstChange = first
@@ -78,7 +74,7 @@ final class AccountSaver: ObservableObject {
         timer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, due.timeIntervalSinceNow) * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            self?.requestSave()
+            self?.requestSync()
         }
     }
 
@@ -90,44 +86,61 @@ final class AccountSaver: ObservableObject {
             task = .invalid
         }
         // The save running now finishes first; this one comes after it and sees every change.
-        let save = requestSave()
+        let save = requestSync()
         Task {
             await save.value
             if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         }
     }
 
-    /// Asks for a save after the one running, if any. Returns the save, to wait for it.
-    @discardableResult
-    func requestSave() -> Task<Void, Never> {
+    private func clearTimer() {
         timer?.cancel()
         timer = nil
         firstChange = nil
-        if queued, let chain { return chain }
-        queued = true
+    }
+
+    @discardableResult
+    func requestSync(poll: Bool = false) -> Task<Void, Never> {
+        if !poll { clearTimer() }
         let before = chain
-        let save = Task { [weak self] in
+        let userId = signedInId
+        let epoch = AccountController.shared.epoch
+        let sync = Task { [weak self] in
             await before?.value
-            self?.queued = false
-            await self?.performSave()
+            guard let userId, AccountController.shared.epoch == epoch else { return }
+            await self?.performSync(userId: userId, epoch: epoch, poll: poll)
         }
-        chain = save
-        return save
+        chain = sync
+        return sync
     }
 
-    /// The library is what this iPhone last saved to the account: nothing to send. An edit undone after a
-    /// failed try shows as saved again.
-    private func unchanged(_ fingerprint: String, _ userId: String) -> Bool {
-        let s = Self.state(userId)
-        guard fingerprint == s.mine else { return false }
-        if s.status != .saved { update(userId) { $0.status = .saved } }
-        return true
+    func bringInManually() async -> String? {
+        guard let store, let userId = signedInId else { return nil }
+        let before = chain
+        let epoch = AccountController.shared.epoch
+        let resets = store.resets
+        let bringIn = Task {
+            await before?.value
+            guard AccountController.shared.epoch == epoch, store.resets == resets else { return nil as String? }
+            guard Self.state(userId).resetPending != true else { return "Your account reset is still syncing." }
+            return await store.bringInFromAccount(userId: userId)
+        }
+        chain = Task { _ = await bringIn.value }
+        return await bringIn.value
     }
 
-    private func performSave() async {
-        guard let store, let userId = signedInId, ready.contains(userId) else { return }
-        // A demo library kept in memory (debug builds) is saved only to an account the launch itself signed
-        // in to, a throwaway one, never to an account that was already signed in.
+    private func performSync(userId: String, epoch: Int, poll: Bool) async {
+        let account = AccountController.shared
+        guard let store, signedInId == userId else { return }
+        let resets = store.resets
+        let generation = self.generation
+        func isCurrent() -> Bool {
+            store.resets == resets && account.epoch == epoch && account.isSignedIn(as: userId)
+        }
+        func fail() {
+            if isCurrent() { update(userId) { $0.status = .failed } }
+        }
+        // A debug library in memory may sync only with the throwaway account the launch signs in to.
         if !store.persists {
             #if DEBUG
             guard ProcessInfo.processInfo.environment["DEBUG_SIGN_IN_EMAIL"] != nil else { return }
@@ -135,87 +148,165 @@ final class AccountSaver: ObservableObject {
             return
             #endif
         }
-        // Started from an older copy while a newer library waits for a build that can read it (spec 50):
-        // saving now could put older records over the account's.
-        if store.holdsUnreadLibrary { return }
-        // Nothing is sent when the library has not changed since this iPhone's last save to this account,
-        // unless it started from an older copy: that is settled first (spec 50).
-        let settling = store.persists && store.fallback != nil
-        if !settling, unchanged(AccountSave.fingerprint(store.library), userId) { return }
+        // The library in use may be older than a file a later build can read (spec 50).
+        guard !store.holdsUnreadLibrary else { return }
+
         for _ in 0..<3 {
-            let resets = store.resets
+            let state = Self.state(userId)
+            let fallback = store.persists ? store.fallback : nil
+            let versionRead = await account.readStoredCopy(versionOnly: true)
+            guard isCurrent() else { return }
+            var version: Int?
+            switch versionRead {
+            case .copy(let id, _, let remoteVersion) where id == userId: version = remoteVersion
+            case .none(let id) where id == userId: break
+            case .failed: fail(); return
+            default: return
+            }
+
+            let beforeRead = state.step(version: version, fingerprint: AccountSave.fingerprint(store.library),
+                                        generation: generation)
+            if fallback == nil, state.resetPending != true {
+                if beforeRead == .nothing {
+                    if state.status != .saved { update(userId) { $0.status = .saved } }
+                    return
+                }
+                // The edit timer handles a local change when the periodic version check finds no new copy.
+                if poll, beforeRead == .write { return }
+            }
+
             var base: [String: Any]?
-            var at: Int?
-            switch await AccountController.shared.readStoredCopy(versionOnly: true) {
-            case .copy(let id, _, let version) where id == userId:
-                if let c = cached, c.userId == userId, c.version == version {
-                    base = c.json; at = version
+            var remote: Library?
+            if let currentVersion = version {
+                if let cached, cached.userId == userId, cached.version == currentVersion {
+                    base = cached.json
+                    remote = cached.library
                 } else {
-                    switch await AccountController.shared.readStoredCopy(versionOnly: false) {
-                    case .copy(let id, let json, let version) where id == userId: base = json; at = version
-                    case .none(let id) where id == userId: base = nil; at = nil
-                    case .signedOut, .copy, .none: return
-                    case .failed: update(userId) { $0.status = .failed }; return
+                    let copyRead = await account.readStoredCopy(versionOnly: false)
+                    guard isCurrent() else { return }
+                    switch copyRead {
+                    case .copy(let id, let json?, let remoteVersion) where id == userId:
+                        guard let library = try? AccountSave.decode(json) else { fail(); return }
+                        version = remoteVersion
+                        base = json
+                        remote = library
+                        cached = (userId, remoteVersion, json, library)
+                    case .none(let id) where id == userId: version = nil
+                    case .failed: fail(); return
+                    default: return
                     }
                 }
-            case .none(let id) where id == userId:
-                base = nil; at = nil
-            case .signedOut, .copy, .none:
-                return
-            case .failed:
-                update(userId) { $0.status = .failed }
-                return
             }
-            // A Reset (or another sign-in) while the copy was read: the save is asked for again after this one.
-            guard store.resets == resets, signedInId == userId else { requestSave(); return }
-            // Started from an older copy (spec 50): the account's copy settles which records are newer first.
-            if store.persists, store.fallback != nil {
-                var account: Library?
-                if let base {
-                    account = (try? JSONSerialization.data(withJSONObject: base)).flatMap { try? Library.decode($0) }
-                    guard account != nil else { update(userId) { $0.status = .failed }; return }
+
+            let ownUnanswered = version.map { v in
+                guard (state.unansweredGeneration ?? state.generation ?? 0) == generation,
+                      (state.unanswered ?? []).contains(v) else { return false }
+                guard let fingerprint = state.unansweredBodies?[v] else { return true }
+                return base.flatMap(AccountSave.body).map(AccountSave.fingerprint) == fingerprint
+            } ?? false
+
+            var baseline = state
+            if let fallback {
+                let newerOwnSave = version != nil && version == state.version && state.tookCopy != true
+                    && (state.savedAt ?? .distantPast) > (fallback.readAt ?? .distantFuture)
+                let restoreOwnSave = state.resetPending != true && (newerOwnSave || ownUnanswered)
+                guard store.settleFallback(with: remote, newer: restoreOwnSave) else { fail(); return }
+                // The fallback already reconciled our own copy, including local deletions. A legacy
+                // cursor for that exact version must not cause the same copy to be merged back in.
+                if restoreOwnSave, newerOwnSave, state.generation == nil { baseline.generation = generation }
+            }
+
+            // Read the local library after the account request, so an edit made during the read is included.
+            var library = store.library
+            let step = baseline.step(version: version, fingerprint: AccountSave.fingerprint(library),
+                                     generation: generation, ownUnanswered: ownUnanswered)
+            var firstBringIn: BroughtIn?
+            if let remote, step == .take || step == .merge {
+                let first = UserDefaults.standard.bool(forKey: Store.broughtInKey(userId)) == false
+                if step == .take {
+                    library.takeAccountCopy(remote)
+                } else {
+                    let added = library.mergeAccountCopy(remote)
+                    if first {
+                        firstBringIn = added
+                        library.log("library_brought_in", added.eventProperties(kind: "first"))
+                    }
                 }
-                let s = Self.state(userId)
-                let readAt = store.fallback?.readAt ?? .distantFuture
-                let own = at.map { v in (v == s.version && (s.savedAt ?? .distantPast) > readAt) || (s.unanswered ?? []).contains(v) } ?? false
-                guard store.settleFallback(with: account, newer: own) else { update(userId) { $0.status = .failed }; return }
+
+                if step == .take || library != store.library {
+                    library.log("library_synced", ["kind": .string(step == .take ? "took" : "merged")])
+                    guard store.commitSyncedLibrary(library) else { fail(); return }
+                }
+                if first, !remote.projects.isEmpty || !remote.pages.isEmpty {
+                    UserDefaults.standard.set(true, forKey: Store.broughtInKey(userId))
+                    if let added = firstBringIn, added.line.hasPrefix("Brought in") { store.toast = added.line }
+                }
             }
-            // The library as it is now, read after the copy, and on this iPhone's disk before it goes to the
-            // account: the account's copy is never ahead of the library a relaunch reads.
-            let lib = store.library
-            let mine = AccountSave.fingerprint(lib)
-            if unchanged(mine, userId) { return }
-            if store.persists, !store.saveNow() { update(userId) { $0.status = .failed }; return }
-            guard let copy = try? AccountSave.copy(lib, over: base) else { update(userId) { $0.status = .failed }; return }
+
+            let mine = AccountSave.fingerprint(library)
+            switch step {
+            case .nothing:
+                if state.status != .saved || state.generation != generation {
+                    update(userId) { $0.status = .saved; $0.generation = generation }
+                }
+                return
+            case .take:
+                update(userId) {
+                    $0.version = version; $0.mine = mine; $0.status = .saved; $0.tookCopy = true
+                    $0.generation = generation
+                    $0.unanswered = nil; $0.unansweredBodies = nil; $0.unansweredGeneration = nil
+                }
+                return
+            case .merge, .write: break
+            }
+
+            guard isCurrent(), !store.holdsUnreadLibrary else { return }
+            // The account must never be ahead of what a relaunch reads from disk (spec 50).
+            if store.persists, !store.saveNow() { fail(); return }
+            guard let copy = try? AccountSave.exactCopy(library, over: base) else { fail(); return }
             guard let body = AccountSave.body(copy) else { update(userId) { $0.status = .tooLarge }; return }
             let pages = (copy["pages"] as? [Any])?.count ?? 0
-            // Noted before sending: if the answer is lost, a relaunch still knows this version may be its own.
-            let sending = (at ?? 0) + 1
-            update(userId) { s in if !(s.unanswered ?? []).contains(sending) { s.unanswered = (s.unanswered ?? []) + [sending] } }
-            switch await AccountController.shared.writeStoredCopy(body, pages: pages, prev: at, userId: userId) {
+            let sending = (version ?? 0) + 1
+            update(userId) {
+                if ($0.unansweredGeneration ?? $0.generation ?? 0) != generation {
+                    $0.unanswered = nil
+                    $0.unansweredBodies = nil
+                }
+                $0.unansweredGeneration = generation
+                if !($0.unanswered ?? []).contains(sending) { $0.unanswered = ($0.unanswered ?? []) + [sending] }
+                if $0.unansweredBodies == nil { $0.unansweredBodies = [:] }
+                $0.unansweredBodies?[sending] = AccountSave.fingerprint(body)
+            }
+            let result = await account.writeStoredCopy(body, pages: pages, prev: version, userId: userId) {
+                isCurrent() && !store.holdsUnreadLibrary
+            }
+            switch result {
             case .saved:
-                let version = (at ?? 0) + 1
-                cached = (userId, version, copy)
-                let first = Self.state(userId).logged != true
-                update(userId) { $0.version = version; $0.unanswered = nil; $0.mine = mine; $0.savedAt = Date(); $0.status = .saved; $0.logged = true }
-                // Once per account on this iPhone. The usage history is not in the copy, so this is not a change to save.
-                if first, signedInId == userId { store.library.log("library_saved", ["kind": .string("first")]) }
+                // Keep the baseline of the snapshot actually written, even if a local edit arrived meanwhile.
+                let first = state.logged != true
+                update(userId) {
+                    $0.recordWrite(version: sending, fingerprint: mine, generation: generation,
+                                   clearReset: state.resetPending == true && isCurrent())
+                }
+                if let written = try? AccountSave.decode(copy) { cached = (userId, sending, copy, written) }
+                if first, isCurrent() { store.library.log("library_saved", ["kind": .string("first")]) }
                 return
-            case .conflict:
-                // Another device saved that version: it is not this iPhone's.
-                update(userId) { $0.unanswered?.removeAll { $0 == sending } }
+            case .conflict, .cancelled:
+                update(userId) {
+                    $0.unanswered?.removeAll { $0 == sending }
+                    $0.unansweredBodies?.removeValue(forKey: sending)
+                }
+                guard result == .conflict, isCurrent() else { return }
                 continue
-            case .signedOut:
-                // The write may have reached the account: the next save writes, whatever this library is.
-                update(userId) { $0.mine = nil }
-                return
-            case .failed:
-                // No answer (a timeout) can still mean the write landed: the next save writes, even when the
-                // library is back to what was saved before, so the account never keeps an undone edit.
-                update(userId) { $0.status = .failed; $0.mine = nil }
+            case .signedOut, .failed:
+                // The write might have landed. Retry even if the edit was undone locally in the meantime.
+                update(userId) {
+                    $0.mine = nil
+                    if result == .failed { $0.status = .failed }
+                }
                 return
             }
         }
-        update(userId) { $0.status = .failed }
+        fail()
     }
 }
