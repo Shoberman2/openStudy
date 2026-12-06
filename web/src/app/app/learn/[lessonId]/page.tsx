@@ -15,6 +15,7 @@ import { queueWrites } from "@/lib/question-writer";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
 import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
+import { freeToStudy } from "@/engine/lookup";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
@@ -144,7 +145,7 @@ export default function LearnPage() {
   const lesson = lib.lessons.find((l) => l.id === lessonId);
   const project = lesson ? lib.projects.find((p) => p.id === lesson.projectId) : undefined;
   return (
-    <PlusGate locked={!!project && !project.sample} from="lesson">
+    <PlusGate locked={!!project && !freeToStudy(project)} from="lesson">
       <LearnPageSession key={lessonId} />
     </PlusGate>
   );

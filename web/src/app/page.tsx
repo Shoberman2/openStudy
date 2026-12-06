@@ -194,7 +194,7 @@ export default function Landing() {
           <p className="mx-auto mt-3 max-w-[520px] text-muted">
             {/* Read at build time: Plus is for sale only with accounts configured and OPENSTUDY_PAYMENTS=1 (spec 24). */}
             {paymentsEnabled()
-              ? "Importing and sorting your notes is free. Lessons and your study plan come with OpenStudy Plus: 7 days free, then $10 a month."
+              ? "Importing and sorting your notes is free, and so is studying what your AI assistants save. Lessons and your study plan come with OpenStudy Plus: 7 days free, then $10 a month."
               : "Importing, sorting and studying your notes is free."}
           </p>
           <Link href="/app" className="btn mt-8 min-w-[220px]">

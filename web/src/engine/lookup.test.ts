@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTyped, quantity } from "./check";
 import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
-import { forgetFact, LOOKED_UP_ID, LOOKED_UP_LESSON_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
+import { forgetFact, freeToStudy, LOOKED_UP_ID, LOOKED_UP_LESSON_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
 import { buildPlan } from "./plan";
 import { buildPractice, buildSession } from "./session";
 
@@ -103,5 +103,14 @@ describe("Remember a Fact (spec 19)", () => {
     const sets = [{ id: LOOKED_UP_ID, title: "Looked Up" }, { id: "a1", title: "Biology" }, { id: "b2", title: "Looked Up" }];
     expect(pageSets(sets).map((p) => p.id)).toEqual(["a1", "b2"]);
     expect(pageSets([{ id: LOOKED_UP_ID }])).toEqual([]);
+  });
+});
+
+describe("free to study while Plus is for sale (spec 49)", () => {
+  it("is the samples and Looked Up, never your own sets", () => {
+    expect(freeToStudy({ id: "s1", sample: true })).toBe(true);
+    expect(freeToStudy({ id: LOOKED_UP_ID })).toBe(true);
+    expect(freeToStudy({ id: "p1" })).toBe(false);
+    expect(freeToStudy({ id: "p2", sample: false })).toBe(false);
   });
 });

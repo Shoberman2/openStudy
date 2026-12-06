@@ -8,6 +8,11 @@ import type { Card, Lesson, Library, Project } from "./types";
 import { addDays, newId, startOfLocalDay } from "./util";
 
 export const LOOKED_UP_ID = "lookedup";
+/**
+ * Free to study when OpenStudy Plus is for sale (spec 11.5, 49): the sample sets, and Looked Up, where the
+ * facts you look up and the facts your AI assistants save go.
+ */
+export const freeToStudy = (p: { id: string; sample?: boolean }): boolean => !!p.sample || p.id === LOOKED_UP_ID;
 export const LOOKED_UP_LESSON_ID = "lookedup-facts";
 export const LOOKED_UP_TITLE = "Looked Up";
 /** The id prefix of a fact an assistant saved (spec 43): `rmb-` and its inbox row id. */

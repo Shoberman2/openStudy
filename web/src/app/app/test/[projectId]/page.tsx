@@ -13,6 +13,7 @@ import { openRun } from "@/engine/pilot";
 import { memoryPoint } from "@/lib/drill-log";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
+import { freeToStudy } from "@/engine/lookup";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Loading } from "@/components/app/AppChrome";
 import { Ring } from "@/components/ui/basics";
@@ -211,7 +212,7 @@ export default function TestPage() {
     );
   }
   return (
-    <PlusGate locked={!!project && !project.sample} from="test">
+    <PlusGate locked={!!project && !freeToStudy(project)} from="test">
       <TestPageSession key={projectId} />
     </PlusGate>
   );

@@ -13,12 +13,15 @@ import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
 import { streakOf } from "@/engine/streak";
+import { freeToStudy } from "@/engine/lookup";
 import { PlusGate } from "@/components/app/PlusGate";
+import { Paywall } from "@/components/app/Paywall";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
 
-function PracticePageSession() {
+/** `only`: review the cards of these sets alone (the free ones, without Plus; spec 49). */
+function PracticePageSession({ only }: { only?: Set<string> }) {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
@@ -42,12 +45,15 @@ function PracticePageSession() {
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
     // Cards studied since proof of recall began are asked from memory in a review (spec 26).
     const recall = new Set(Object.keys(lib.webStudy?.exposures ?? {}));
-    const ex = a && b ? buildConnection(a, b, lib.cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(lib.cards, new Date(), Math.random, 12, { projectTypes, recall });
+    const cards = only ? lib.cards.filter((c) => only.has(c.projectId)) : lib.cards;
+    // Without Plus, "Practice both" needs both sets free, as on the iPhone; otherwise the paywall (spec 49).
+    const free = (id: string) => !only || only.has(lib.lessons.find((l) => l.id === id)?.projectId ?? "");
+    const ex = a && b && !(free(a) && free(b)) ? [] : a && b ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
     setExercises(ex);
     const ids = ex.flatMap((e) => e.cardIds);
     drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
     drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
-  }, [ready, lib, drill]);
+  }, [ready, lib, drill, only]);
 
   const sourceFor = useCallback(
     (ex: Exercise): Source | null => {
@@ -91,6 +97,13 @@ function PracticePageSession() {
       />
     );
   }
+  // Without Plus, nothing due in the free sets: the paywall, as before (spec 49).
+  if (!exercises.length && only)
+    return (
+      <Page>
+        <Paywall from="practice" returnTo="/app/practice" onClose={() => router.replace("/app")} />
+      </Page>
+    );
   if (!exercises.length) {
     const next = nextDueDate(lib.cards);
     return (
@@ -114,13 +127,17 @@ function PracticePageSession() {
   return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push("/app")} />;
 }
 
-/** Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5). */
+/**
+ * Review mixes cards from every project, so it needs OpenStudy Plus once you have your own (spec 11.5).
+ * Without Plus it reviews the cards due in the free sets (the samples and Looked Up) first (spec 49).
+ */
 export default function PracticePage() {
   const { lib, ready } = useLibrary();
   if (!ready) return <Loading />;
+  const free = new Set(lib.projects.filter(freeToStudy).map((p) => p.id));
   return (
-    <PlusGate locked={lib.projects.some((p) => !p.sample)} from="practice">
-      <PracticePageSession />
+    <PlusGate locked={lib.projects.some((p) => !freeToStudy(p))} from="practice" free={<PracticePageSession key="free" only={free} />}>
+      <PracticePageSession key="all" />
     </PlusGate>
   );
 }
