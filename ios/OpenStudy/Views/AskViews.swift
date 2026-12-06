@@ -36,8 +36,9 @@ struct AskBox: View {
             if let outcome { result(outcome) }
         }
         .onAppear {
-            // After the sheet has slid in, so the keyboard does not fight its animation.
-            if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focused = true } }
+            // After the sheet has slid in, so the keyboard does not fight its animation; never once a
+            // question has been asked, so the keyboard never covers an answer.
+            if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !asking && outcome == nil { focused = true } } }
             #if DEBUG
             if autoFocus, let q = DebugLaunch.value("-ask") { question = q; Task { await run() } }
             #endif
