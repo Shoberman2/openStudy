@@ -39,7 +39,7 @@ public enum BookFinder {
     /// Fewer pages than any book has.
     static let minBookPages = 40
     /// A page count ending a short line: "3 of 12", "Page 3 of 12", "Quarterly Report · Page 3 of 12".
-    static let ofTotal = try! NSRegularExpression(pattern: "(?:^|\\bpage\\s+)\\d{1,4}\\s+of\\s+(\\d{1,5})$", options: [.caseInsensitive])
+    static let ofTotal = try! NSRegularExpression(pattern: "(?:^[(\\[]?|\\bpage\\s+)\\d{1,4}\\s+of\\s+(\\d{1,5})[.)\\]]?$", options: [.caseInsensitive])
 
     /// "Page 3 of 12": the page count of a document too short to be a book. Words in a sentence ("in 3 of
     /// 12 cases") are not a page count.

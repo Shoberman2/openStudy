@@ -417,14 +417,16 @@ final class Importer: ObservableObject {
     /// new photos only. Sort then makes a set per book.
     func findBooksInPhotos() async {
         guard let store else { return }
+        // Taken before the first wait, so a Reset at any point after it stops the sweep.
+        let resets = store.resets
         begin(total: 0, stage: "Opening your photos")
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard store.resets == resets else { running = false; return }
         guard status == .authorized || status == .limited else {
             running = false
             message = "Photo access is off. Turn it on in Settings to find books in your photos."
             return
         }
-        let resets = store.resets
         var checked = store.loadCheckedBookIds()
         let skip = store.knownAssetIds.union(checked)
         // Listing a big library takes a moment: off the main thread, so the screen keeps moving.

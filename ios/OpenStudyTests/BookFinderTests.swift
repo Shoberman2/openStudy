@@ -48,6 +48,7 @@ final class BookFinderTests: XCTestCase {
         XCTAssertFalse(BookFinder.isBookPage(article + [foot("Subscribe today and save 20%")], phoneShaped: true, screenshot: true), "an offer's percentage")
         XCTAssertFalse(BookFinder.isBookPage(article + [foot("Save 20%")], phoneShaped: true, screenshot: true), "an offer's percentage on its own line")
         XCTAssertFalse(BookFinder.isBookPage(article + [foot("Page 3 of 12")], phoneShaped: true, screenshot: true), "a short PDF's page count")
+        XCTAssertFalse(BookFinder.isBookPage(article + [foot("Page 3 of 12.")], phoneShaped: true, screenshot: true), "with a full stop")
         XCTAssertTrue(BookFinder.isBookPage(article + [foot("Page 3 of 212")], phoneShaped: true, screenshot: true), "a long one's is a book's")
         // A chat with the keyboard up: its "123" key sits where a page number would.
         let keyboard = [("q w e r t y u i o p", 0.74), ("a s d f g h j k l", 0.8), ("z x c v b n m", 0.86)].map { OCRLine(text: $0.0, top: $0.1, bottom: $0.1 + 0.03, left: 0.03, right: 0.97) }
@@ -91,7 +92,7 @@ final class BookFinderTests: XCTestCase {
     func testPageMarks() {
         for t in ["47", "Page 47", "47 of 300", "48 ATOMIC HABITS", "The Power of Habit 211"] { XCTAssertTrue(BookFinder.isPageMark(t), t) }
         for t in ["Habits are the compound interest of self-improvement and they matter 12", "Chapter", "1,240", "Annual Report 2026", "2026"] { XCTAssertFalse(BookFinder.isPageMark(t), t) }
-        for t in ["Page 3 of 12", "3 of 12", "Quarterly Report · Page 3 of 12"] { XCTAssertTrue(BookFinder.isShortDocument(t), t) }
+        for t in ["Page 3 of 12", "3 of 12", "Quarterly Report · Page 3 of 12", "Page 3 of 12.", "(3 of 12)"] { XCTAssertTrue(BookFinder.isShortDocument(t), t) }
         for t in ["Page 12 of 280", "Location 1234 of 5678", "we saw it in 3 of 12 of the cases we studied"] { XCTAssertFalse(BookFinder.isShortDocument(t), t) }
     }
 }
