@@ -2,7 +2,7 @@
 
 // Dewey (spec 46): OpenStudy's owl in a graduation cap. Tap Dewey on Home to ask anything about your notes;
 // the answer comes from the notes, with where it came from (spec 10.7).
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Library } from "@/engine/types";
 import { Sheet } from "@/components/ui/basics";
 import { AskBox } from "./AskBox";
@@ -27,9 +27,12 @@ export function askAllPages(lib: Library) {
 /** "Ask Dewey" on Home: the owl opens a sheet that asks your notes. */
 export function AskDewey({ lib, update }: { lib: Library; update: (fn: (l: Library) => Library) => void }) {
   const [open, setOpen] = useState(false);
+  // Closing the sheet gives keyboard focus back to this card, also in Safari, where a click does not focus a button.
+  const card = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
+        ref={card}
         type="button"
         onClick={() => setOpen(true)}
         className="mt-10 flex w-full items-center gap-4 rounded-[16px] border-2 border-line p-4 text-left transition-transform hover:bg-shelf active:translate-y-[1px]"
@@ -42,7 +45,7 @@ export function AskDewey({ lib, update }: { lib: Library; update: (fn: (l: Libra
           <span className="block text-[16px] text-muted">Anything about your notes</span>
         </span>
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} label={`Ask ${DEWEY}`}>
+      <Sheet open={open} onClose={() => setOpen(false)} label={`Ask ${DEWEY}`} returnFocus={card}>
         <div className="flex flex-col items-center pt-2 text-center">
           <DeweyImage size={96} />
           <h2 className="mt-3 text-[26px] font-black">Ask {DEWEY}</h2>
