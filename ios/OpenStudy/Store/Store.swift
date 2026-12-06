@@ -231,6 +231,28 @@ final class Store: ObservableObject {
         try? data.write(to: scannedURL, options: .atomic)
     }
 
+    /// Photos "Find books in Photos" has looked at (spec 48): their ids only, on this iPhone, never exported,
+    /// in a folder kept out of the iPhone's backups.
+    var deviceOnlyURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("device-only", isDirectory: true) }
+    var checkedBooksURL: URL { deviceOnlyURL.appendingPathComponent("checked-books.json") }
+
+    func loadCheckedBookIds() -> Set<String> {
+        guard persist, let data = try? Data(contentsOf: checkedBooksURL), let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(ids)
+    }
+
+    /// False when not written: in memory only, or the folder could not be kept out of backups first.
+    @discardableResult
+    func saveCheckedBookIds(_ ids: Set<String>) -> Bool {
+        guard persist, let data = try? JSONEncoder().encode(ids.sorted()) else { return false }
+        var dir = deviceOnlyURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
+              (try? dir.setResourceValues(values)) != nil else { return false }
+        return (try? data.write(to: checkedBooksURL, options: .atomic)) != nil
+    }
+
     // MARK: Derived
 
     var now: Date { Date() }
@@ -717,6 +739,8 @@ final class Store: ObservableObject {
         triedAhead = []
         try? FileManager.default.removeItem(at: imagesURL)
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
+        // Find books looks at every photo again for the empty library (spec 48).
+        try? FileManager.default.removeItem(at: checkedBooksURL)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         path = []
         drill = nil

@@ -79,6 +79,11 @@ struct ImportSheet: View {
                             row("Find notes in Photos", "photo.stack", "Checks every photo for notes, book pages and slides. Next time, only new ones.")
                         }
                         .buttonStyle(TileStyle())
+                        Button { Task { await importer.findBooksInPhotos() } } label: {
+                            row("Find books in Photos", "books.vertical", "Keeps only pages from books, a set for each book. Read on this iPhone; nothing else is kept.")
+                        }
+                        .buttonStyle(TileStyle())
+                        .accessibilityIdentifier("find-books")
                         Button { appleNotes = true } label: {
                             row("Bring in Apple Notes", "note.text", "All your notes at once, with a Shortcut or from your Mac")
                         }
