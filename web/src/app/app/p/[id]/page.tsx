@@ -520,6 +520,9 @@ function PagesTab({
     void commitChange((l) => {
       const stored = l.projects.find((x) => x.id === projectId);
       if (!stored || !l.pages.some((x) => x.id === page.id && x.projectId === projectId)) return l;
+      // A second click before the first is stored adds nothing.
+      const same = normalizeForDedupe(text);
+      if (l.cards.some((c) => c.projectId === projectId && c.kind === "quote" && normalizeForDedupe(c.statement) === same)) return l;
       const r = ensureQuotesLesson(l, projectId);
       return {
         ...r.lib,
@@ -611,8 +614,8 @@ function PagesTab({
                         const result = buildProject({ title: dest.title, author: dest.author, type: dest.type }, toBuildPages([page]));
                         return extendProject(stripped, dest.id, [pageId], result, []);
                       }, resetEpoch())
-                        .then(() => {
-                          if (moved) onMoved(p.id);
+                        .then((after) => {
+                          if (moved && after.pages.some((x) => x.id === pageId && x.projectId === p.id)) onMoved(p.id);
                         })
                         .catch(() => undefined);
                     }}
