@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { groupPages, type GroupPage } from "./grouping";
 import { matchingProject } from "./identity";
+import { triageGroups } from "./triage";
 import { byPath, folderSetName, inFolder, isHiddenPath, titleInFolder } from "./folders";
 
 describe("whole folders (spec 47)", () => {
@@ -66,20 +67,31 @@ describe("whole folders (spec 47)", () => {
     expect(groups.length).toBe(3);
   });
 
-  it("keeps punctuation in folder names, so \"Biology-Lab\" and \"Biology Lab\" are two sets", () => {
+  it("groups folder names the way Sort groups every title, so a page moved on Sort stays in its set after reload", () => {
     const page = (id: string, extra: Partial<GroupPage>) => ({ id, kind: "photo" as const, text: "Cells divide by mitosis.", createdAt: "2026-12-05T10:00:00Z", ...extra });
     const groups = groupPages([
       page("a", { suggestedTitle: "Biology-Lab", setFrom: "folder" }),
       page("b", { suggestedTitle: "Biology Lab", setFrom: "folder" }),
       page("c", { suggestedTitle: "biology  lab", setFrom: "album" }),
+      // Moved into "Biology-Lab" on Sort: its title is saved, without a folder mark.
+      page("m", { suggestedTitle: "Biology-Lab" }),
+      page("d", { suggestedTitle: "Biology", setFrom: "folder" }),
     ]);
-    expect(groups.map((g) => [...g.pageIds].sort()).sort()).toEqual([["a"], ["b", "c"]]);
+    expect(groups.map((g) => [...g.pageIds].sort()).sort()).toEqual([["a", "b", "c", "m"], ["d"]]);
+  });
+
+  it("triages a folder's set by exact name: one study set of its name is a sure match, whoever its author", () => {
+    const pages = new Map<string, GroupPage>([["b2", { id: "b2", kind: "photo", text: "Lab safety first.", createdAt: "2026-12-05T10:00:00Z", suggestedTitle: "Biology Lab", setFrom: "folder" }]]);
+    const group = [{ key: "t:biology lab", title: "Biology Lab", pageIds: ["b2"] }];
+    expect(triageGroups(group, pages, [{ title: "Biology" }, { title: "Biology Lab", author: "Someone" }]).get("t:biology lab")).toEqual({ strength: "strong" });
+    expect(triageGroups(group, pages, [{ title: "Biology" }, { title: "Biology Labs" }]).get("t:biology lab")).toEqual({ strength: "strong" });
   });
 
   it("files a folder's set into a study set only of exactly its name; other sets still match the same book", () => {
     const projects = [{ title: "Biology" }, { title: "Sapiens: A Brief History of Humankind" }];
     expect(matchingProject(projects, "Biology Lab", undefined, true)).toBeUndefined();
     expect(matchingProject(projects, "biology", undefined, true)?.title).toBe("Biology");
+    expect(matchingProject([{ title: "Biology", author: "Campbell" }], "Biology", "Raven", true)?.title).toBe("Biology");
     expect(matchingProject(projects, "Sapiens", undefined, true)).toBeUndefined();
     expect(matchingProject(projects, "Sapiens")?.title).toBe("Sapiens: A Brief History of Humankind");
   });

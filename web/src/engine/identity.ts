@@ -88,14 +88,25 @@ export function authorsConflict(a?: string | null, b?: string | null): boolean {
   return !!normalizeAuthor(a) && !!normalizeAuthor(b) && !sameAuthor(a, b);
 }
 
-/** A folder's or album's name as a key: case and runs of spaces ignored, punctuation kept ("Biology-Lab" is not "Biology Lab"). */
-export const nameKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+/**
+ * A set's name as a key, the one Sort groups titles by: case, punctuation and runs of spaces ignored, digits kept,
+ * so "BIO 101" and "BIO 102" stay apart, and "C++" and "C#" stay apart from "C".
+ */
+export function nameKey(s?: string): string {
+  return (s ?? "")
+    .toLowerCase()
+    .replace(/(\p{L})\+\+/gu, "$1pp")
+    .replace(/(\p{L})#/gu, "$1sharp")
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 /**
  * The existing project a group belongs to (Sort "Add to", 9.6 extend). `named`: a folder or album named the
- * group (spec 47), so only a project of exactly that name takes it.
+ * group (spec 47), so only a project of exactly that name takes it, whoever its author (as on the iPhone).
  */
 export function matchingProject<P extends { title: string; author?: string }>(projects: P[], title: string, author?: string, named = false): P | undefined {
-  if (named) return projects.find((p) => nameKey(p.title) === nameKey(title) && !authorsConflict(p.author, author));
+  if (named) return projects.find((p) => nameKey(p.title) === nameKey(title));
   return projects.find((p) => titlesMatch(p.title, title) && !authorsConflict(p.author, author));
 }

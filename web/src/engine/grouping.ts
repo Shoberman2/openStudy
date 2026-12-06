@@ -34,15 +34,7 @@ export function normalizeKey(s?: string): string {
 }
 
 /** Title key: like normalizeKey but keeps digits, so "BIO 101" and "BIO 102" stay apart, and "C++" and "C#" stay apart from "C". */
-function titleKey(s?: string): string {
-  return (s ?? "")
-    .toLowerCase()
-    .replace(/(\p{L})\+\+/gu, "$1pp")
-    .replace(/(\p{L})#/gu, "$1sharp")
-    .replace(/[\p{P}\p{S}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const titleKey = nameKey;
 
 function mostCommon(values: string[]): string | undefined {
   const m = new Map<string, number>();
@@ -146,8 +138,7 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
     if (k === "unsorted") add("unsorted", p.id, UNSORTED);
     // A renamed Apple Note keeps the author its title named.
     else if (k) {
-      // A folder's or album's name keeps its punctuation, so "Biology-Lab" and "Biology Lab" stay two sets.
-      const key = "t:" + (p.setFrom ? nameKey(p.suggestedTitle!) : k);
+      const key = "t:" + k;
       add(key, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
       if (p.setFrom) groups.get(key)!.named = true;
     } else rest.push(p);

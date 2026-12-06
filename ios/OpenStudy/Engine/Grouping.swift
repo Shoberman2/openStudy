@@ -119,8 +119,7 @@ public extension Grouper {
         var rest: [Page] = []
         for p in pages {
             if let t = p.suggestedTitle?.trimmingCharacters(in: .whitespaces), !t.isEmpty {
-                // A folder's or album's name keeps its punctuation, so "Biology-Lab" and "Biology Lab" stay two sets.
-                let k = p.setFrom != nil ? Folders.nameKey(t) : titleKey(t)
+                let k = titleKey(t)
                 if let i = titled[k] {
                     out[i].pageIds.append(p.id)
                     if out[i].author == nil { out[i].author = p.suggestedAuthor }

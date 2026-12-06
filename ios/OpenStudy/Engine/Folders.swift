@@ -17,8 +17,8 @@ enum Folders {
         return clean.isEmpty ? nil : clean
     }
 
-    /// A folder's or album's name as a key: case and runs of spaces ignored, punctuation kept.
-    static func nameKey(_ name: String) -> String { cleanName(name.lowercased()) ?? "" }
+    /// A folder's or album's name as a key, the one Sort groups titles by: case, punctuation and runs of spaces ignored.
+    static func nameKey(_ name: String) -> String { Grouper.titleKey(name) }
 
     /// Hidden files and folders (".DS_Store", ".git") are never read.
     static func isHidden(_ path: [String]) -> Bool { path.contains { $0.hasPrefix(".") } }

@@ -90,14 +90,19 @@ final class FoldersTests: XCTestCase {
         XCTAssertEqual(listing.leftOut, 2, "the file link and the folder link are left out")
     }
 
-    func testFolderNamesKeepTheirPunctuation() {
+    /// Folder names group the way Sort groups every title, so a page moved into a folder's set stays there.
+    func testFolderNamesGroupLikeEveryTitleSoAMovedPageStays() {
         let text = "Cells divide by mitosis."
+        var moved = Page(id: "m", kind: "photo", text: text)
+        moved.suggestedTitle = "Biology-Lab"
         let groups = Grouper.group([
             Folders.titled(Page(id: "a", kind: "photo", text: text), "Biology-Lab"),
             Folders.titled(Page(id: "b", kind: "photo", text: text), "Biology Lab"),
             Folders.titled(Page(id: "c", kind: "photo", text: text), "biology  lab", from: "album"),
+            moved,
+            Folders.titled(Page(id: "d", kind: "photo", text: text), "Biology"),
         ])
-        XCTAssertEqual(groups.map { $0.pageIds.sorted() }.sorted { $0.count < $1.count }, [["a"], ["b", "c"]])
+        XCTAssertEqual(groups.map { $0.pageIds.sorted() }.sorted { $0.count < $1.count }, [["d"], ["a", "b", "c", "m"]])
     }
 
     func testAnOldICloudPlaceholderNeverReadsALinkInItsPlace() throws {

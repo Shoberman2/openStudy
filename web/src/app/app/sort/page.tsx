@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BuildResult, QuoteDraft } from "@/engine/builder";
-import { LOOSE_NOTES, UNSORTED } from "@/engine/grouping";
-import { matchingProject } from "@/engine/identity";
+import { groupPages, LOOSE_NOTES, UNSORTED } from "@/engine/grouping";
+import { matchingProject, nameKey } from "@/engine/identity";
 import { pageSets } from "@/engine/lookup";
 import { detectionSummary } from "@/engine/summary";
 import { wordEntries } from "@/engine/classbuilder";
@@ -265,18 +265,35 @@ export default function SortPage() {
     return () => clearTimeout(t);
   }, [groups, inbox, update, currentBatch]);
 
-  // Newly imported pages that are not in any group yet go to Unsorted.
+  // Newly imported pages that are not in any group yet: a page named by its folder or album joins the set of
+  // that name, or starts it (spec 47); any other page goes to Unsorted.
   useEffect(() => {
     if (!groups) return;
     const known = new Set(groups.flatMap((g) => g.pageIds));
-    const extra = inbox.filter((p) => !known.has(p.id)).map((p) => p.id);
+    const extra = inbox.filter((p) => !known.has(p.id));
     if (!extra.length) return;
     // Syncing local sort state with pages that arrive from storage after first render.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setGroups((gs) => {
-      const u = gs!.find((g) => g.title === UNSORTED);
-      if (u) return gs!.map((g) => (g === u ? { ...g, pageIds: [...g.pageIds, ...extra] } : g));
-      return [...gs!, { key: `u${Date.now()}`, title: UNSORTED, author: "", pageIds: extra, type: "other" as ProjectType, category: "" }];
+      let next = gs!;
+      const loose: string[] = [];
+      for (const p of extra) {
+        const name = p.setFrom ? p.suggestedTitle?.trim() : undefined;
+        if (!name) {
+          loose.push(p.id);
+          continue;
+        }
+        const hit = next.find((g) => g.title !== UNSORTED && nameKey(g.title) === nameKey(name));
+        if (hit) next = next.map((g) => (g === hit ? { ...g, pageIds: [...g.pageIds, p.id] } : g));
+        else {
+          const made = groupPages([p])[0];
+          next = [...next, { key: `n${Date.now()}:${nameKey(name)}`, title: name, author: "", pageIds: [p.id], type: made?.type ?? "book", category: made?.category ?? "" }];
+        }
+      }
+      if (!loose.length) return next;
+      const u = next.find((g) => g.title === UNSORTED);
+      if (u) return next.map((g) => (g === u ? { ...g, pageIds: [...g.pageIds, ...loose] } : g));
+      return [...next, { key: `u${Date.now()}`, title: UNSORTED, author: "", pageIds: loose, type: "other" as ProjectType, category: "" }];
     });
   }, [groups, inbox]);
 
