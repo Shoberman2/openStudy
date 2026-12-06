@@ -89,7 +89,12 @@ struct ProjectView: View {
                     Button { store.showImport = true } label: { Label("Add material", systemImage: "plus") }
                     Button { newTitle = project.title; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                     Picker(selection: Binding(get: { project.kind }, set: { v in
-                        if let i = store.library.projects.firstIndex(where: { $0.id == project.id }) { store.library.projects[i].type = v }
+                        // The spot on Home follows the type; a change is counted (spec 50).
+                        if let i = store.library.projects.firstIndex(where: { $0.id == project.id }), store.library.projects[i].kind != v {
+                            let from = store.library.projects[i].kind
+                            store.library.projects[i].type = v
+                            store.library.log("set_type_changed", ["from": .string(from), "type": .string(v)])
+                        }
                     })) {
                         Text("Book").tag("book"); Text("Class").tag("class"); Text("Other").tag("other")
                     } label: { Label("Type", systemImage: "tag") }

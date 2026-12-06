@@ -111,7 +111,13 @@ export default function ProjectPage() {
       setFinding(false);
     }
   };
-  const setType = (t: "book" | "class" | "other") => update((l) => ({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }));
+  // The spot on Home follows the type; a change is counted to see how often Sort's type is wrong (spec 50).
+  const setType = (t: "book" | "class" | "other") =>
+    update((l) => {
+      const from = l.projects.find((x) => x.id === project.id)?.type ?? "book";
+      if (from === t) return l;
+      return logEvent({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }, "set_type_changed", { from, type: t });
+    });
 
   return (
     <>

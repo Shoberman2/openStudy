@@ -76,6 +76,14 @@ final class Store: ObservableObject {
 
     let fileURL: URL
     let imagesURL: URL
+    /// The last library this build read whole (spec 50): what an update that cannot read `library.json` starts from.
+    var previousURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("library-previous.json") }
+    /// Libraries an update could not read, kept for a build that can (spec 50).
+    var unreadableURLs: [URL] {
+        let dir = fileURL.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasPrefix("library-unreadable-") && $0.hasSuffix(".json") }.sorted().map { dir.appendingPathComponent($0) }
+    }
     private var saveTask: Task<Void, Never>?
     /// This iPhone's proof of recall (spec 36): kept on this iPhone only, never exported or saved to the account.
     @Published private(set) var proofLog = ProofLog()
@@ -105,13 +113,38 @@ final class Store: ObservableObject {
         fileURL = dir.appendingPathComponent("library.json")
         imagesURL = dir.appendingPathComponent("images", isDirectory: true)
         proofsURL = dir.appendingPathComponent("proofs.json")
-        if persist, let data = try? Data(contentsOf: fileURL), let lib = try? Library.decode(data) {
-            library = lib
+        if persist, let data = try? Data(contentsOf: fileURL) {
+            if let lib = try? Library.decode(data) {
+                library = lib
+                try? data.write(to: dir.appendingPathComponent("library-previous.json"), options: .atomic)
+            } else {
+                // An update that cannot read the library never writes over it (spec 50): the file is kept
+                // aside for a build that can, and the last library this iPhone read is used meanwhile.
+                let aside = dir.appendingPathComponent("library-unreadable-\(Int(Date().timeIntervalSince1970 * 1000)).json")
+                try? FileManager.default.moveItem(at: fileURL, to: aside)
+                library = (try? Data(contentsOf: dir.appendingPathComponent("library-previous.json"))).flatMap { try? Library.decode($0) } ?? Library()
+            }
         } else {
             library = Library()
         }
         if persist, let data = try? Data(contentsOf: proofsURL), let log = try? JSONDecoder().decode(ProofLog.self, from: data) {
             proofLog = log.checked()
+        }
+        if persist { restoreUnreadable() }
+    }
+
+    /// A library an earlier build could not read comes back once this build can read it, merged by id
+    /// (its records win, being newer than the copy used meanwhile), and is written before its file goes.
+    private func restoreUnreadable() {
+        for url in unreadableURLs {
+            guard let data = try? Data(contentsOf: url), let kept = try? Library.decode(data) else { continue }
+            var lib = library
+            lib.merge(kept)
+            if kept.profile.onboarded { lib.profile.onboarded = true }
+            guard let out = try? lib.encoded(), (try? out.write(to: fileURL, options: .atomic)) != nil else { return }
+            library = lib
+            try? out.write(to: previousURL, options: .atomic)
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
@@ -751,6 +784,9 @@ final class Store: ObservableObject {
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         // Find books looks at every photo again for the empty library (spec 48).
         try? FileManager.default.removeItem(at: checkedBooksURL)
+        // The copies kept for an update (spec 50) go too: Reset forgets everything.
+        try? FileManager.default.removeItem(at: previousURL)
+        for url in unreadableURLs { try? FileManager.default.removeItem(at: url) }
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         path = []
         drill = nil
