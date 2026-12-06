@@ -20,15 +20,18 @@ struct HomeView: View {
                 }
                 shelf
                 ConnectionsSection()
-                if !lib.projects.isEmpty {
-                    AskDeweyCard()
-                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 4)
-            .padding(.bottom, 30)
+            // Room under the last row for Dewey's button.
+            .padding(.bottom, lib.projects.isEmpty ? 30 : 96)
         }
         .debugScrolledToEnd()
+        .overlay(alignment: .bottomTrailing) {
+            if !lib.projects.isEmpty {
+                AskDeweyButton().padding(.trailing, 20).padding(.bottom, 12)
+            }
+        }
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { store.writeAhead() }
