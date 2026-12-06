@@ -71,7 +71,8 @@ describe("Facts removed after they were added (spec 51)", () => {
     expect(cleanQuestion("Q".repeat(301))).toBeNull();
     // A saved 300-character question can be given back with its question mark.
     expect(cleanQuestion(`${"Q".repeat(300)}?`)).toBe(`${"Q".repeat(300)}?`);
-    expect(cleanQuestion(" ??? ")).toBeNull();
+    // Whatever remember saved can be given back, even only question marks.
+    expect(cleanQuestion(" ??? ")).toBe("???");
   });
 
   it("never adds a fact removed before this device read it: no Looked Up, no fact_remembered", () => {

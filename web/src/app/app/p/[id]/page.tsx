@@ -516,13 +516,16 @@ function PagesTab({
   const quoteKeys = new Set(lib.cards.filter((c) => c.projectId === projectId && c.kind === "quote").map((c) => normalizeForDedupe(c.statement)));
 
   const markQuote = (page: LibPage, text: string) => {
-    update((l) => {
+    // On the stored library: a set deleted in another tab meanwhile gets no quote.
+    void commitChange((l) => {
+      const stored = l.projects.find((x) => x.id === projectId);
+      if (!stored || !l.pages.some((x) => x.id === page.id && x.projectId === projectId)) return l;
       const r = ensureQuotesLesson(l, projectId);
       return {
         ...r.lib,
-        cards: [...r.lib.cards, { id: newId(), lessonId: r.lessonId, projectId, pageId: page.id, kind: "quote", statement: text, attribution: project.author, srs: newSrs() }],
+        cards: [...r.lib.cards, { id: newId(), lessonId: r.lessonId, projectId, pageId: page.id, kind: "quote", statement: text, attribution: stored.author, srs: newSrs() }],
       };
-    });
+    }, resetEpoch()).catch(() => undefined);
   };
 
   return (
@@ -595,16 +598,21 @@ function PagesTab({
                     onClick={() => {
                       const pageId = movePage.id;
                       setMovePage(null);
-                      // On the stored library: a set deleted in another tab meanwhile gets no page.
+                      // On the stored library: only a page still in this set moves, and only into a set
+                      // that is still there (another tab may have moved it or deleted either set).
+                      let moved = false;
                       void commitChange((l) => {
-                        const page = l.pages.find((x) => x.id === pageId);
-                        if (!page || !l.projects.some((x) => x.id === p.id)) return l;
+                        moved = false;
+                        const page = l.pages.find((x) => x.id === pageId && x.projectId === projectId);
+                        const dest = l.projects.find((x) => x.id === p.id);
+                        if (!page || !dest) return l;
+                        moved = true;
                         const stripped = removePageCards(l, pageId);
-                        const result = buildProject({ title: p.title, author: p.author, type: p.type }, toBuildPages([page]));
-                        return extendProject(stripped, p.id, [pageId], result, []);
+                        const result = buildProject({ title: dest.title, author: dest.author, type: dest.type }, toBuildPages([page]));
+                        return extendProject(stripped, dest.id, [pageId], result, []);
                       }, resetEpoch())
-                        .then((after) => {
-                          if (after.pages.some((x) => x.id === pageId && x.projectId === p.id)) onMoved(p.id);
+                        .then(() => {
+                          if (moved) onMoved(p.id);
                         })
                         .catch(() => undefined);
                     }}

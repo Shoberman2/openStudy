@@ -39,9 +39,10 @@ export function RememberInbox() {
       if (!alive) return;
       // The notes after the facts: a fact removed before the facts were read has its note by now.
       const gone = await sb.from("remember_forgotten").select("row_id").eq("user_id", userId).order("forgotten_at", { ascending: false }).limit(FORGOTTEN_READ);
-      if (!alive) return;
+      // Without the notes nothing is taken (one of the facts may be removed already): the next run tries again.
+      if (!alive || gone.error || !gone.data) return;
       // Every removal read, every time: a fact brought back from the account's copy goes again.
-      const forgotten = !gone.error && gone.data ? (gone.data as { row_id: string }[]).map((r) => r.row_id) : [];
+      const forgotten = (gone.data as { row_id: string }[]).map((r) => r.row_id);
       const rows = !read.error && read.data ? unreadRows(read.data as InboxRow[], cursor) : [];
       if (!rows.length && !forgotten.length) return;
       await commitChange((l) => takeInbox(l, rows, forgotten), since);

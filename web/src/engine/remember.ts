@@ -56,8 +56,7 @@ export const FORGET_REPLY = "If OpenStudy had that question saved, it is removed
  */
 export function cleanQuestion(input: string | undefined): string | null {
   const q = tidy(input);
-  const core = q.replace(/\?+$/, "");
-  return core && core.length <= LIMITS.question ? q : null;
+  return q && q.replace(/\?+$/, "").length <= LIMITS.question ? q : null;
 }
 
 export type InboxRow = { id: string; question: string; answer: string; source: string | null; created_at: string };
