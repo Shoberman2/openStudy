@@ -6,19 +6,22 @@ import { logEvent } from "@/engine/library";
 import type { Library, Page } from "@/engine/types";
 import { askNotes, type AskResult } from "@/lib/ai";
 
-/** "Ask about <Title>" / "Ask my notes" (spec 10.7). Answers come from the notes, with their source. */
+/** "Ask about <Title>" and the field in Dewey's sheet (spec 10.7, 46). Answers come from the notes, with their source. */
 export function AskBox({
   lib,
   pages,
   scope,
   label,
   update,
+  autoFocus = false,
 }: {
   lib: Library;
   pages: Page[];
   scope: "project" | "all";
   label: string;
   update: (fn: (l: Library) => Library) => void;
+  /** Dewey's sheet: the cursor starts in the field, and asking puts the keyboard away so the answer shows. */
+  autoFocus?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,10 +57,11 @@ export function AskBox({
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          if (autoFocus) (document.activeElement as HTMLElement | null)?.blur();
           void ask();
         }}
       >
-        <input className="input !py-2.5 min-w-0 flex-1" value={q} onChange={(e) => setQ(e.target.value)} placeholder={label} aria-label={label} />
+        <input className="input !py-2.5 min-w-0 flex-1" value={q} onChange={(e) => setQ(e.target.value)} placeholder={label} aria-label={label} autoFocus={autoFocus} />
         <button className="btn btn-sm flex-none" disabled={!q.trim() || busy} aria-label="Ask">
           {busy ? <LoaderCircle size={18} className="animate-spin" /> : <MessageCircleQuestion size={18} strokeWidth={2.5} />} Ask
         </button>

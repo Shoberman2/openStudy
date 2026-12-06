@@ -15,6 +15,7 @@ import { sortablePages } from "@/engine/triage";
 import { streakOf, type Streak } from "@/engine/streak";
 import { AppHeader, Loading, Page } from "@/components/app/AppChrome";
 import { FeasibilityNotice, PlanRow, itemHref } from "@/components/app/PlanRows";
+import { AskDewey } from "@/components/app/Dewey";
 
 const shortDate = (day: string) => {
   const [y, m, d] = day.split("-").map(Number);
@@ -146,6 +147,8 @@ export default function Home() {
             </div>
           </section>
         )}
+
+        {projects.length > 0 && <AskDewey lib={lib} update={update} />}
       </Page>
     </>
   );

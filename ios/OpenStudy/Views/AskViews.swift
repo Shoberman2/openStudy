@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// "Ask about <Title>" on a project, "Ask my notes" on Home (spec 10.7).
+/// "Ask about <Title>" on a project, and the field in Dewey's sheet (spec 10.7, 46).
 struct AskBox: View {
     @EnvironmentObject var store: Store
     let projectId: String?
     let placeholder: String
+    /// Puts the cursor in the field when it appears (Dewey's sheet).
+    var autoFocus = false
     @State private var question = ""
     @State private var asking = false
     @State private var outcome: Store.AskOutcome?
@@ -32,6 +34,13 @@ struct AskBox: View {
             .frame(minHeight: 48)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(focused ? Palette.blue : Palette.line, lineWidth: 2))
             if let outcome { result(outcome) }
+        }
+        .onAppear {
+            // After the sheet has slid in, so the keyboard does not fight its animation.
+            if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focused = true } }
+            #if DEBUG
+            if autoFocus, let q = DebugLaunch.value("-ask") { question = q; Task { await run() } }
+            #endif
         }
     }
 
@@ -65,6 +74,8 @@ struct AskBox: View {
     func run() async {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !asking else { return }
+        // In Dewey's sheet the keyboard goes away, so the answer under the field can be read.
+        if autoFocus { focused = false }
         asking = true
         outcome = await store.ask(q, projectId: projectId)
         asking = false
@@ -149,5 +160,76 @@ struct WordsToDefine: View {
         store.defineWord(pageId: w.pageId, term: w.term, definition: d)
         drafts[w.term] = nil
         Haptics.tap()
+    }
+}
+
+// MARK: Dewey (spec 46)
+
+/// Dewey, OpenStudy's owl in a graduation cap: the one to ask about your notes, and the app icon.
+enum Dewey {
+    static let name = "Dewey"
+}
+
+/// Dewey's picture, with no frame or background.
+struct DeweyImage: View {
+    var width: CGFloat
+    var body: some View {
+        Image("Dewey").resizable().scaledToFit().frame(width: width).accessibilityHidden(true)
+    }
+}
+
+/// "Ask Dewey" on Home: tap the owl to ask anything about your notes.
+struct AskDeweyCard: View {
+    @EnvironmentObject var store: Store
+    @State private var open = false
+    @State private var taps = 0
+
+    var body: some View {
+        Button { taps += 1; open = true } label: {
+            HStack(spacing: 14) {
+                DeweyImage(width: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ask \(Dewey.name)").font(Typo.headline).foregroundStyle(Palette.ink)
+                    Text("Anything about your notes").font(Typo.rounded(16, .medium)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .buttonStyle(TileStyle(minHeight: 92))
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
+        .accessibilityLabel("Ask \(Dewey.name), the owl, about your notes")
+        .accessibilityIdentifier("ask-dewey")
+        .sheet(isPresented: $open) { AskDeweySheet().environmentObject(store) }
+        #if DEBUG
+        .onAppear { if DebugLaunch.screen == "dewey" { open = true } }
+        #endif
+    }
+}
+
+/// Dewey's sheet: the owl, and a question answered from your notes with the page it came from.
+struct AskDeweySheet: View {
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                HStack {
+                    Spacer()
+                    IconButton(systemName: "xmark", label: "Close") { dismiss() }
+                }
+                DeweyImage(width: 96)
+                Text("Ask \(Dewey.name)").font(Typo.title).foregroundStyle(Palette.ink)
+                Text("\(Dewey.name) answers from your notes and shows where each answer came from.")
+                    .font(Typo.rounded(16, .medium)).foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 6)
+                AskBox(projectId: nil, placeholder: "Ask about your notes", autoFocus: true)
+            }
+            .padding(20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .presentationDetents([.large])
+        .presentationBackground(Palette.paper)
     }
 }

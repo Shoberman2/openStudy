@@ -4,7 +4,8 @@ import UIKit
 
 /// DEBUG-only launch arguments to exercise screens without tapping:
 ///   -demo                 sample library, onboarding done, some progress (in memory, not persisted)
-///   -screen home|path|pages|lesson|practice|welcome|onboarding|sort|settings|profile|complete
+///   -screen home|path|pages|lesson|practice|welcome|onboarding|sort|settings|profile|complete|deweycard|dewey
+///   -ask <question>       with -screen dewey, asks Dewey this at once
 ///   -exercise <kind>      first exercise of the lesson is this kind (mc, tf, bank, type, match, flash, apply, q-bank1, picture ...)
 ///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
 ///   -autoanswer correct|wrong   answer the first exercise and show the feedback panel
