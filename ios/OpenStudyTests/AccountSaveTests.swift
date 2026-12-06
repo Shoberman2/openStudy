@@ -249,12 +249,19 @@ final class AccountSaveTests: XCTestCase {
         matchingCard["srs"] = webSchedule
         web["projects"] = [try XCTUnwrap(record(web, "projects", "p1")), deletedSet]
         web["lessons"] = [try XCTUnwrap(record(web, "lessons", "l1")), deletedLesson]
-        web["cards"] = [remotePicture, deletedPicture, deletedCard, matchingCard]
+        // A picture card whose page this iPhone deleted (its set stays) goes with the page.
+        var deletedPagePicture = remotePicture
+        deletedPagePicture["id"] = "deleted-page-picture"
+        deletedPagePicture["pageId"] = "deleted-page"
+        web["cards"] = [remotePicture, deletedPicture, deletedCard, matchingCard, deletedPagePicture]
+        // The iPhone has the web page c9 shows (without its picture), as a sync brings it in.
+        var phone = phoneLibrary()
+        phone.pages.append(Page(id: "pg2", projectId: "p1", kind: "pdf", text: "Ribosomes build proteins."))
 
-        let copy = try AccountSave.exactCopy(phoneLibrary(), over: web)
+        let copy = try AccountSave.exactCopy(phone, over: web)
 
         XCTAssertEqual(ids(copy, "projects"), ["p1"])
-        XCTAssertEqual(ids(copy, "pages"), ["pg1"])
+        XCTAssertEqual(ids(copy, "pages"), ["pg1", "pg2"])
         XCTAssertEqual(ids(copy, "lessons"), ["l1"])
         XCTAssertEqual(ids(copy, "cards"), ["c1", "c9"])
         XCTAssertEqual(try JSONSerialization.data(withJSONObject: XCTUnwrap(record(copy, "cards", "c9")), options: .sortedKeys),

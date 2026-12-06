@@ -99,14 +99,16 @@ public enum AccountSave {
     }
 
     /// Spec 52 writes the synced library exactly. The only account-only records it keeps are
-    /// picture cards belonging to sets still on this iPhone.
+    /// picture cards whose set and page are still on this iPhone.
     public static func exactCopy(_ lib: Library, over base: [String: Any]?) throws -> [String: Any] {
         if let base { _ = try decode(base) }
         let projects = Set(lib.projects.map(\.id))
+        let pages = Set(lib.pages.map(\.id))
         return try preservingUnread(in: backupForm(lib), over: base) { part, record in
             guard part == "cards", record["kind"] as? String == "picture",
-                  let id = record["projectId"] as? String else { return false }
-            return projects.contains(id)
+                  let id = record["projectId"] as? String, projects.contains(id) else { return false }
+            // A picture card whose page this iPhone deleted goes with it.
+            return (record["pageId"] as? String).map(pages.contains) ?? true
         }
     }
 

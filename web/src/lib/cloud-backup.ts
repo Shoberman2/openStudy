@@ -60,10 +60,9 @@ function syncOwner(): string | null {
 }
 
 function setSyncOwner(userId: string | null) {
-  // A Reset still waiting for the account this browser synced with before is dropped: the library here
-  // is another account's now, and must never be written over that one.
-  const before = syncOwner();
-  if (before && before !== userId && readState(before).resetPending) writeState(before, { resetPending: undefined });
+  // A Reset still waiting for any other account is dropped: the library here is not the one it cleared
+  // any more, and must never be written over that account.
+  dropPendingResets(userId);
   try {
     if (userId) localStorage.setItem(OWNER_KEY, userId);
     else localStorage.removeItem(OWNER_KEY);
@@ -71,6 +70,19 @@ function setSyncOwner(userId: string | null) {
     /* storage unavailable: the next sync merges */
   }
   window.dispatchEvent(new Event(CHANGED));
+}
+
+function dropPendingResets(keep: string | null) {
+  let ids: string[] = [];
+  try {
+    const prefix = stateKey("");
+    ids = Object.keys(localStorage)
+      .filter((k) => k.startsWith(prefix))
+      .map((k) => k.slice(prefix.length));
+  } catch {
+    return;
+  }
+  for (const id of ids) if (id !== keep && readState(id).resetPending) writeState(id, { resetPending: undefined });
 }
 
 /** This browser's last step with the account, when it still is one (spec 52). */
@@ -247,6 +259,8 @@ export function AccountBackup() {
         },
         last: () => stepOf(userId, readState(userId), syncOwner()),
         record: (step) => {
+          // Signed out, or Reset, while this sync was on its way: its step is not this library's.
+          if (signedInAs !== userId || resetEpoch() !== since) return;
           // Another tab may have recorded a newer step meanwhile: an older one changes nothing.
           const prev = stepOf(userId, readState(userId), syncOwner());
           if (!prev || step.version >= prev.version) {

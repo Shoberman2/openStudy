@@ -45,6 +45,31 @@ function device(start: Library) {
 }
 
 describe("One library on the iPhone and the web (spec 52)", () => {
+  it("a take that read an older copy than another tab has since taken starts again, and never rolls the library back", async () => {
+    const { m, store } = account();
+    const v1 = { ...emptyLibrary(), profile: onboardedProfile(), projects: [project("p1")] };
+    m.row = { version: 1, library: structuredClone(v1) };
+    const b = device(structuredClone(v1));
+    b.d.step = { version: 1, mine: syncPrint(b.d.lib) };
+    m.row = { version: 2, library: { ...v1, projects: [project("p1"), project("p2")] } };
+    const v3 = { ...v1, projects: [project("p1"), project("p2"), project("p3")] };
+    let first = true;
+    b.io.apply = async (fn) => {
+      if (first) {
+        // While this tab's read of v2 was on its way, another tab took v3.
+        first = false;
+        m.row = { version: 3, library: structuredClone(v3) };
+        b.d.lib = takeCopy(b.d.lib, v3);
+        b.d.step = { version: 3, mine: syncPrint(b.d.lib) };
+      }
+      return (b.d.lib = fn(b.d.lib));
+    };
+    expect((await syncLibrary(store, b.io)).kind).toBe("same");
+    expect(b.d.lib.projects.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
+    expect(b.d.step!.version).toBe(3);
+    expect(m.writes).toBe(0);
+  });
+
   it("an edit made in this tab while a take is stored is still written, not taken as in step", async () => {
     const { m, store } = account();
     const a = device({ ...emptyLibrary(), profile: onboardedProfile(), projects: [project("p1")], pages: [page("x1")] });

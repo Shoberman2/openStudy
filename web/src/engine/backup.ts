@@ -242,12 +242,18 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
       const stored = await store.read();
       if (stored) {
         at = stored.version;
-        let outcome: "none" | "took" | "merged" = "none";
+        // Set inside `apply` (the cast keeps TypeScript from narrowing them to their first values).
+        let outcome = "none" as "none" | "stale" | "took" | "merged";
         // What the take stored. The library `apply` resolves with can also hold this tab's edits made
         // meanwhile, which are not in the copy: they must still look like a change.
-        let taken: Library | null = null;
+        let taken = null as Library | null;
         const after = await io.apply((lib) => {
           const now = io.last();
+          // Another tab took or wrote a newer copy since this one was read: start again from it.
+          if (now && now.version > stored.version) {
+            outcome = "stale";
+            return lib;
+          }
           const mine = syncPrint(lib);
           if (now && now.version === stored.version && now.mine === mine) {
             outcome = "none";
@@ -266,6 +272,7 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
           if (first) next = logEvent(next, "library_brought_in", { kind: "first", pages: m.added.pages, projects: m.added.projects, lessons: m.added.lessons, count: m.added.cards });
           return next;
         });
+        if (outcome === "stale") continue;
         if (outcome === "none") return { kind: "same" };
         if (outcome === "took") {
           const took = { version: stored.version, mine: syncPrint(taken ?? after) };

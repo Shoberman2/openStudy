@@ -26,8 +26,12 @@ final class AccountSaver: ObservableObject {
 
     /// Mark before clearing the library, so an offline Reset survives a relaunch.
     func markResetEverywhere() -> String? {
-        guard let userId = signedInId, AccountController.shared.isSignedIn(as: userId),
-              Self.state(userId).resetPending != true else { return nil }
+        guard let userId = signedInId, AccountController.shared.isSignedIn(as: userId) else {
+            // Signed out, the Reset is this iPhone's alone: no account's waiting Reset may write it anywhere.
+            dropPendingResets(except: nil)
+            return nil
+        }
+        guard Self.state(userId).resetPending != true else { return nil }
         update(userId) { $0.resetPending = true }
         return userId
     }
@@ -41,7 +45,16 @@ final class AccountSaver: ObservableObject {
         UserDefaults.standard.set(generation + 1, forKey: Self.generationKey)
     }
 
-    static func key(_ userId: String) -> String { "accountSave.\(userId)" }
+    private static let keyPrefix = "accountSave."
+    static func key(_ userId: String) -> String { keyPrefix + userId }
+
+    /// Drops every account's waiting Reset but `keep`'s: the library here is no longer the one it cleared.
+    private func dropPendingResets(except keep: String?) {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
+            let id = String(key.dropFirst(Self.keyPrefix.count))
+            if id != keep, Self.state(id).resetPending == true { update(id) { $0.resetPending = nil } }
+        }
+    }
     static func state(_ userId: String) -> DeviceState {
         UserDefaults.standard.data(forKey: key(userId)).flatMap { try? JSONDecoder().decode(DeviceState.self, from: $0) } ?? DeviceState()
     }
@@ -155,7 +168,7 @@ final class AccountSaver: ObservableObject {
         // Another account synced here last: every step is stale, so this account merges with its copy,
         // and a Reset still waiting for the other account is dropped (the library here is not its any more).
         if let previous = UserDefaults.standard.string(forKey: Self.accountKey), previous != userId {
-            update(previous) { $0.resetPending = nil }
+            dropPendingResets(except: userId)
             libraryDidReset()
         }
         UserDefaults.standard.set(userId, forKey: Self.accountKey)
@@ -182,7 +195,8 @@ final class AccountSaver: ObservableObject {
                     return
                 }
                 // The edit timer handles a local change when the periodic version check finds no new copy.
-                if poll, beforeRead == .write { return }
+                // After a failed try (offline when the timer fired), the check writes it.
+                if poll, beforeRead == .write, state.status != .failed { return }
             }
 
             var base: [String: Any]?
