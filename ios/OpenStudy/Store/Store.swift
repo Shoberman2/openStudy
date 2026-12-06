@@ -231,6 +231,19 @@ final class Store: ObservableObject {
         try? data.write(to: scannedURL, options: .atomic)
     }
 
+    /// Photos "Find books in Photos" has looked at (spec 48): their ids only, on this iPhone, never exported.
+    var checkedBooksURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("checked-books.json") }
+
+    func loadCheckedBookIds() -> Set<String> {
+        guard persist, let data = try? Data(contentsOf: checkedBooksURL), let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(ids)
+    }
+
+    func saveCheckedBookIds(_ ids: Set<String>) {
+        guard persist, let data = try? JSONEncoder().encode(ids.sorted()) else { return }
+        try? data.write(to: checkedBooksURL, options: .atomic)
+    }
+
     // MARK: Derived
 
     var now: Date { Date() }
@@ -717,6 +730,8 @@ final class Store: ObservableObject {
         triedAhead = []
         try? FileManager.default.removeItem(at: imagesURL)
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
+        // Find books looks at every photo again for the empty library (spec 48).
+        try? FileManager.default.removeItem(at: checkedBooksURL)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         path = []
         drill = nil

@@ -82,6 +82,8 @@ struct ImageInput {
     var setTitle: String?
     /// Where `setTitle` came from: "folder" or "album".
     var setFrom = "folder"
+    /// "Find books in Photos" (spec 48): read on this iPhone only, and kept only when it is a book page.
+    var booksOnly = false
 }
 
 @MainActor
@@ -95,6 +97,8 @@ final class Importer: ObservableObject {
     @Published var stage = "Reading pages"
     /// Photos sweep counters (spec 9.2): photos checked and photos that had notes.
     @Published var sweeping = false
+    /// The sweep running is "Find books in Photos" (spec 48), not "Find notes in Photos".
+    @Published var sweepingBooks = false
     @Published var found = 0
     private var cancelled = false
     private var files = 0
@@ -115,8 +119,11 @@ final class Importer: ObservableObject {
     static let grouped: NumberFormatter = { let f = NumberFormatter(); f.numberStyle = .decimal; f.usesGroupingSeparator = true; return f }()
     static func count(_ n: Int) -> String { grouped.string(from: NSNumber(value: n)) ?? "\(n)" }
 
-    /// "Checked 1,240 of 8,000 photos. Found 96 with notes."
-    var sweepText: String { "Checked \(Self.count(done)) of \(Self.count(total)) photos. Found \(Self.count(found)) with notes." }
+    /// "Checked 1,240 of 8,000 photos. Found 96 with notes." ("Found 96 book pages." for Find books.)
+    var sweepText: String {
+        let what = sweepingBooks ? (found == 1 ? "book page" : "book pages") : "with notes"
+        return "Checked \(Self.count(done)) of \(Self.count(total)) photos. Found \(Self.count(found)) \(what)."
+    }
 
     private func begin(total: Int, stage: String = "Reading pages") {
         running = true; cancelled = false; done = 0; imported = 0; skipped = 0; files = 0; found = 0; notesAlready = 0; duplicates = 0; unopened = 0; message = nil
@@ -181,11 +188,14 @@ final class Importer: ObservableObject {
         // Raw OCR lines, one per line: the word-list check runs on these, before paragraphs are joined (spec 10.2).
         var rawLines: String?
         let phone = input.isScreenshotAsset || Self.looksLikePhonePage(img)
-        if store.smartOn, let client = store.smartClient, let read = await client.read(img) {
+        // Find books reads on this iPhone only: no photo from that sweep is ever sent anywhere (spec 48).
+        if !input.booksOnly, store.smartOn, let client = store.smartClient, let read = await client.read(img) {
             text = read.text; heading = read.heading
             if phone && ScreenshotCleaner.isBookText(text) { kind = "screenshot" }
         } else {
             let lines = await OCR.lines(in: img)
+            // Not a book page: looked at and forgotten (nothing is counted, saved or sent).
+            if input.booksOnly && !BookFinder.isBookPage(lines, phoneShaped: phone) { return nil }
             rawLines = lines.map(\.text).filter { !ScreenshotCleaner.isNoise($0) }.joined(separator: "\n")
             if phone {
                 let cleaned = ScreenshotCleaner.clean(lines)
@@ -396,6 +406,59 @@ final class Importer: ObservableObject {
         let summary = sweepText
         finish(kind: "photo", extra: ["source": .string("sweep")])
         message = summary + (cancelled ? " Stopped early. Run it again to pick up where you left off." : "")
+    }
+
+    /// "Find books in Photos" (spec 48): every photo, newest first, read on this iPhone only. A photo is kept
+    /// only when it is a page of a book (a reading app's screenshot, or a photo of a printed page). Every other
+    /// photo is looked at once and forgotten: only its id is noted, on this iPhone, so the next run looks at
+    /// new photos only. Sort then makes a set per book.
+    func findBooksInPhotos() async {
+        guard let store else { return }
+        begin(total: 0, stage: "Opening your photos")
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard status == .authorized || status == .limited else {
+            running = false
+            message = "Photo access is off. Turn it on in Settings to find books in your photos."
+            return
+        }
+        var checked = store.loadCheckedBookIds()
+        let skip = store.knownAssetIds.union(checked)
+        // Listing a big library takes a moment: off the main thread, so the screen keeps moving.
+        let assets = await Task.detached { Self.newestPhotos(skipping: skip) }.value
+        if cancelled { running = false; message = "Stopped early."; return }
+        guard !assets.isEmpty else { running = false; message = "No new photos to check."; return }
+        total = assets.count
+        stage = "Finding books in your photos"
+        sweeping = true
+        sweepingBooks = true
+        defer { sweeping = false; sweepingBooks = false }
+        await readAll(assets, load: { a in
+            guard let small = await Self.requestImage(a, size: CGSize(width: Self.detectSide, height: Self.detectSide), fast: true),
+                  await OCR.quickWordCount(small) >= BookFinder.quickWords,
+                  let full = await Self.requestImage(a, size: CGSize(width: 1400, height: 3000), fast: false) else { return nil }
+            return ImageInput(image: full, assetId: a.localIdentifier, date: a.creationDate,
+                              isScreenshotAsset: a.mediaSubtypes.contains(.photoScreenshot), booksOnly: true)
+        }, added: { a, added in
+            if added { found += 1 }
+            checked.insert(a.localIdentifier)
+            if (done + 1) % 50 == 0 { store.saveCheckedBookIds(checked) }
+        })
+        store.saveCheckedBookIds(checked)
+        store.library.log("library_scan", ["source": "books", "checked": .number(Double(done)), "found": .number(Double(found))])
+        let summary = sweepText
+        finish(kind: "photo", extra: ["source": .string("books")])
+        message = summary + (cancelled ? " Stopped early. Run it again to pick up where you left off." : found > 0 ? " Sort makes a set for each book." : "")
+    }
+
+    /// Every photo, newest first, except the ones in `known`.
+    nonisolated static func newestPhotos(skipping known: Set<String>) -> [PHAsset] {
+        let opts = PHFetchOptions()
+        opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        var assets: [PHAsset] = []
+        PHAsset.fetchAssets(with: .image, options: opts).enumerateObjects { a, _, _ in
+            if !known.contains(a.localIdentifier) { assets.append(a) }
+        }
+        return assets
     }
 
     // MARK: Text
