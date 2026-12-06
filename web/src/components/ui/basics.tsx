@@ -44,11 +44,9 @@ export function Ring({ value, size = 44, stroke = 6, color = "var(--yellow)", ch
 export function Logo({ href = "/" }: { href?: string }) {
   return (
     <Link href={href} className="flex items-center gap-2 font-black text-[20px] tracking-tight text-ink no-underline">
-      <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-blue text-white" style={{ boxShadow: "0 3px 0 var(--blue-lip)" }}>
-        <span className="absolute left-[7px] top-[6px] h-[19px] w-[5px] rounded-[2px] bg-white" />
-        <span className="absolute left-[14px] top-[9px] h-[16px] w-[5px] rounded-[2px] bg-white/80" />
-        <span className="absolute left-[21px] top-[7px] h-[18px] w-[4px] rounded-[2px] bg-yellow" />
-      </span>
+      {/* Dewey, OpenStudy's owl (spec 46): transparent, no frame. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/dewey.svg" alt="" width={28} height={36} className="flex-none select-none" draggable={false} />
       OpenStudy
     </Link>
   );

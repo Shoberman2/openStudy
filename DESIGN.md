@@ -16,4 +16,4 @@ The streak uses a yellow flame icon (lucide `Flame`), never an emoji.
 
 ## Mascot
 
-**Dewey** is OpenStudy's character (spec 46): an original blue owl with yellow eyes and a black graduation cap with a yellow tassel. Dewey is who you ask about your notes, and the iPhone app icon. The art is one vector, `web/public/dewey.svg`, always shown with no frame or background.
+**Dewey** is OpenStudy's character (spec 46): an original blue owl with yellow eyes and a black graduation cap with a yellow tassel. Dewey is who you ask about your notes, the iPhone app icon, and the website's logo and tab icon. The art is one vector, `web/public/dewey.svg`, always shown with no frame or background.
