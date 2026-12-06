@@ -8,24 +8,41 @@ public enum BookFinder {
 
     /// A book page: a reading app's screenshot (book text, with the app's page number or reading progress at
     /// the bottom of the screen), or a photo of a printed page (full lines of book text, with a page number
-    /// set apart above or below them).
-    public static func isBookPage(_ lines: [OCRLine], phoneShaped: Bool) -> Bool {
-        phoneShaped ? isReadingAppPage(lines) : isPrintedPage(lines)
+    /// set apart above or below them). A screenshot is judged as a reading app's page; a camera photo as a
+    /// printed page or, when it is phone-shaped (cropped tall), as either.
+    public static func isBookPage(_ lines: [OCRLine], phoneShaped: Bool, screenshot: Bool = false) -> Bool {
+        if screenshot { return isReadingAppPage(lines) }
+        return (phoneShaped && isReadingAppPage(lines)) || isPrintedPage(lines)
     }
 
     /// Lines at the bottom of a screenshot: where Apple Books, Kindle and other reading apps show the page.
     static let bottom = 0.9
+    /// Reading progress: "5 pages left in chapter", "Location 1234", or a line that is only "22%" (never a
+    /// percentage inside other words, such as an offer's "Save 20%").
     static let progress = try! NSRegularExpression(
-        pattern: "\\bleft in (chapter|book)\\b|\\blocation\\s+\\d+|\\b\\d{1,3}\\s?%|\\b\\d{1,4}\\s+of\\s+\\d{1,5}\\b",
+        pattern: "\\bleft in (chapter|book)\\b|\\b(location|loc)\\.?\\s+\\d+|^\\d{1,3}\\s?%$",
         options: [.caseInsensitive])
 
     /// Apple Books ("Page 12 of 280", "5 pages left in chapter") and Kindle ("Location 1234", "22%",
-    /// "4 mins left in chapter"). The status bar's time and battery are at the top and never count.
+    /// "4 mins left in chapter"). The status bar's time and battery are at the top and never count. A short
+    /// document's page count ("Page 3 of 12") is not a book.
     public static func isReadingAppPage(_ lines: [OCRLine]) -> Bool {
         let page = ScreenshotCleaner.clean(lines)
         guard page.isBookPage, isProse(page.body) else { return false }
         let foot = lines.filter { $0.bottom > bottom }.map { $0.text.trimmingCharacters(in: .whitespaces) }
+        guard !foot.contains(where: isShortDocument) else { return false }
         return PageNumbers.fromLines(footer: foot, header: []) != nil || foot.contains { matches(progress, $0) }
+    }
+
+    /// Fewer pages than any book has.
+    static let minBookPages = 40
+    static let ofTotal = try! NSRegularExpression(pattern: "\\b\\d{1,4}\\s+of\\s+(\\d{1,5})\\b", options: [.caseInsensitive])
+
+    /// "Page 3 of 12": the page count of a document too short to be a book.
+    static func isShortDocument(_ s: String) -> Bool {
+        guard let m = ofTotal.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let r = Range(m.range(at: 1), in: s),
+              let total = Int(s[r]) else { return false }
+        return total < minBookPages
     }
 
     /// A photo of a printed page: at least 8 lines and 80 words of book text, most lines the full width of
@@ -47,7 +64,7 @@ public enum BookFinder {
         for i in 1..<body.count { gaps.append(body[i].top - body[i - 1].bottom) }
         gaps.sort()
         let apart = max(gaps[gaps.count / 2] * 1.5, lineHeight * 0.5)
-        for l in all where isPageMark(l.text) {
+        for l in all where isPageMark(l.text) && !isShortDocument(l.text) {
             let above = first.top - l.bottom
             let below = l.top - last.bottom
             if above >= apart || below >= apart { return true }

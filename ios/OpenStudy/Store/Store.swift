@@ -242,6 +242,11 @@ final class Store: ObservableObject {
     func saveCheckedBookIds(_ ids: Set<String>) {
         guard persist, let data = try? JSONEncoder().encode(ids.sorted()) else { return }
         try? data.write(to: checkedBooksURL, options: .atomic)
+        // Never in a backup of this iPhone (the atomic write makes a new file, so mark it every time).
+        var url = checkedBooksURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 
     // MARK: Derived

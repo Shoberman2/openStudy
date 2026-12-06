@@ -195,7 +195,7 @@ final class Importer: ObservableObject {
         } else {
             let lines = await OCR.lines(in: img)
             // Not a book page: looked at and forgotten (nothing is counted, saved or sent).
-            if input.booksOnly && !BookFinder.isBookPage(lines, phoneShaped: phone) { return nil }
+            if input.booksOnly && !BookFinder.isBookPage(lines, phoneShaped: phone, screenshot: input.isScreenshotAsset) { return nil }
             rawLines = lines.map(\.text).filter { !ScreenshotCleaner.isNoise($0) }.joined(separator: "\n")
             if phone {
                 let cleaned = ScreenshotCleaner.clean(lines)
@@ -421,6 +421,7 @@ final class Importer: ObservableObject {
             message = "Photo access is off. Turn it on in Settings to find books in your photos."
             return
         }
+        let resets = store.resets
         var checked = store.loadCheckedBookIds()
         let skip = store.knownAssetIds.union(checked)
         // Listing a big library takes a moment: off the main thread, so the screen keeps moving.
@@ -431,23 +432,50 @@ final class Importer: ObservableObject {
         stage = "Finding books in your photos"
         sweeping = true
         sweepingBooks = true
+        unloaded = []
         defer { sweeping = false; sweepingBooks = false }
+        var savedFound = 0
         await readAll(assets, load: { a in
-            guard let small = await Self.requestImage(a, size: CGSize(width: Self.detectSide, height: Self.detectSide), fast: true),
-                  await OCR.quickWordCount(small) >= BookFinder.quickWords,
-                  let full = await Self.requestImage(a, size: CGSize(width: 1400, height: 3000), fast: false) else { return nil }
+            guard let small = await Self.requestImage(a, size: CGSize(width: Self.detectSide, height: Self.detectSide), fast: true) else {
+                await self.notLoaded(a.localIdentifier)
+                return nil
+            }
+            guard await OCR.quickWordCount(small) >= BookFinder.quickWords else { return nil }
+            guard let full = await Self.requestImage(a, size: CGSize(width: 1400, height: 3000), fast: false) else {
+                await self.notLoaded(a.localIdentifier)
+                return nil
+            }
             return ImageInput(image: full, assetId: a.localIdentifier, date: a.creationDate,
                               isScreenshotAsset: a.mediaSubtypes.contains(.photoScreenshot), booksOnly: true)
         }, added: { a, added in
             if added { found += 1 }
-            checked.insert(a.localIdentifier)
-            if (done + 1) % 50 == 0 { store.saveCheckedBookIds(checked) }
+            // A photo that could not be loaded (in iCloud, offline) is looked at again next time.
+            if !unloaded.contains(a.localIdentifier) { checked.insert(a.localIdentifier) }
+            if (done + 1) % 50 == 0, saveChecked(checked, resets: resets, pagesSince: found > savedFound) { savedFound = found }
         })
-        store.saveCheckedBookIds(checked)
-        store.library.log("library_scan", ["source": "books", "checked": .number(Double(done)), "found": .number(Double(found))])
+        // Reset while the sweep ran: nothing of it is kept or logged for the empty library.
+        guard store.resets == resets else { running = false; message = nil; return }
+        saveChecked(checked, resets: resets, pagesSince: true)
+        // Only what was found is logged: nothing about the other photos, not even how many there were.
+        store.library.log("library_scan", ["source": "books", "found": .number(Double(found))])
         let summary = sweepText
         finish(kind: "photo", extra: ["source": .string("books")])
         message = summary + (cancelled ? " Stopped early. Run it again to pick up where you left off." : found > 0 ? " Sort makes a set for each book." : "")
+    }
+
+    /// Photos Find books could not load this run (spec 48).
+    private var unloaded: Set<String> = []
+    private func notLoaded(_ id: String) { unloaded.insert(id) }
+
+    /// Notes the photos looked at, after the pages kept from them are written (so an app closed mid-sweep never
+    /// skips a page it did not keep), and never across a Reset (which stops the sweep).
+    @discardableResult
+    private func saveChecked(_ ids: Set<String>, resets: Int, pagesSince: Bool) -> Bool {
+        guard let store else { return false }
+        guard store.resets == resets else { cancelled = true; return false }
+        if pagesSince && !store.saveNow() && store.persists { return false }
+        store.saveCheckedBookIds(ids)
+        return true
     }
 
     /// Every photo, newest first, except the ones in `known`.

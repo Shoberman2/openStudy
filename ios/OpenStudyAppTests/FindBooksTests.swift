@@ -94,15 +94,22 @@ final class FindBooksTests: XCTestCase {
         XCTAssertFalse(letter, "printed text with no page number")
     }
 
-    /// Against the simulator's photo library: needs the Media added (`xcrun simctl addmedia booted ...`) and
-    /// photo access granted to com.openstudy.shelf; skipped otherwise.
+    /// Against the simulator's photo library, with the library saved to a temporary folder as on a phone:
+    /// needs the Media added (`xcrun simctl addmedia booted ...`) and photo access granted to
+    /// com.openstudy.shelf; skipped otherwise.
     func testFindBooksInPhotosKeepsOnlyTheBookPages() async throws {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
             throw XCTSkip("Photo access not granted to the host app")
         }
         let all = PHAsset.fetchAssets(with: .image, options: nil)
         guard all.count >= 8 else { throw XCTSkip("Photo library has \(all.count) images; add the test media first") }
-        let (store, importer) = importer()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("os-books-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = Store(persist: true, directory: dir)
+        store.library = Library()
+        store.library.profile.onboarded = true
+        let importer = Importer()
+        importer.store = store
         await importer.findBooksInPhotos()
         let message = try XCTUnwrap(importer.message)
         XCTAssertEqual(message, "Checked \(Importer.count(all.count)) of \(Importer.count(all.count)) photos. Found 3 book pages. Sort makes a set for each book.")
@@ -110,8 +117,24 @@ final class FindBooksTests: XCTestCase {
         XCTAssertEqual(pages.compactMap(\.pageNumber).sorted(), [12, 13, 14], message)
         XCTAssertTrue(pages.allSatisfy { $0.header == "Atomic Habits" && $0.assetId != nil }, "nothing but the book's pages is kept")
         XCTAssertEqual(Grouper.group(store.library.inbox).map(\.title), ["Atomic Habits"])
+        // Only what was found is logged: not how many other photos there were.
         let scan = try XCTUnwrap(store.library.events.last { $0.name == "library_scan" })
-        XCTAssertEqual(scan.props?["source"], .string("books"))
+        XCTAssertEqual(scan.props, ["source": .string("books"), "found": .number(3)])
         XCTAssertEqual(store.library.events.last { $0.name == "import" }?.props?["source"], .string("books"))
+
+        // On disk: the kept pages, and the ids of the photos looked at, kept out of the phone's backups.
+        let checked = try JSONDecoder().decode([String].self, from: Data(contentsOf: store.checkedBooksURL))
+        XCTAssertEqual(Set(checked), Set((0..<all.count).map { all.object(at: $0).localIdentifier }))
+        XCTAssertEqual(try store.checkedBooksURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let relaunched = Store(persist: true, directory: dir)
+        XCTAssertEqual(relaunched.library.pages.count, 3, "the pages were written before their photos were noted as looked at")
+
+        // The next run looks at new photos only; Reset forgets the photos looked at.
+        let again = Importer()
+        again.store = relaunched
+        await again.findBooksInPhotos()
+        XCTAssertEqual(again.message, "No new photos to check.")
+        relaunched.reset()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: relaunched.checkedBooksURL.path))
     }
 }

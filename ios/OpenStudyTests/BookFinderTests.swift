@@ -33,22 +33,28 @@ final class BookFinderTests: XCTestCase {
     func testAReadingAppPageIsKeptByItsPageNumberOrProgress() {
         let page = statusBar + [OCRLine(text: "Atomic Habits", top: 0.065, bottom: 0.08, left: 0.4, right: 0.6)] + lines(top: 0.13)
         let foot = { (t: String) in OCRLine(text: t, top: 0.935, bottom: 0.95, left: 0.4, right: 0.6) }
-        XCTAssertTrue(BookFinder.isBookPage(page + [foot("Page 12 of 280")], phoneShaped: true), "Apple Books")
-        XCTAssertTrue(BookFinder.isBookPage(page + [foot("5 pages left in chapter")], phoneShaped: true), "Apple Books, progress")
-        XCTAssertTrue(BookFinder.isBookPage(page + [foot("Location 1234 of 5678 · 22%")], phoneShaped: true), "Kindle")
-        XCTAssertTrue(BookFinder.isBookPage(page + [foot("4 mins left in chapter")], phoneShaped: true), "Kindle, time left")
-        XCTAssertTrue(BookFinder.isBookPage(page + [foot("47")], phoneShaped: true), "a bare page number")
+        XCTAssertTrue(BookFinder.isBookPage(page + [foot("Page 12 of 280")], phoneShaped: true, screenshot: true), "Apple Books")
+        XCTAssertTrue(BookFinder.isBookPage(page + [foot("5 pages left in chapter")], phoneShaped: true, screenshot: true), "Apple Books, progress")
+        XCTAssertTrue(BookFinder.isBookPage(page + [foot("Location 1234 of 5678 · 22%")], phoneShaped: true, screenshot: true), "Kindle")
+        XCTAssertTrue(BookFinder.isBookPage(page + [foot("4 mins left in chapter")], phoneShaped: true, screenshot: true), "Kindle, time left")
+        XCTAssertTrue(BookFinder.isBookPage(page + [foot("47")], phoneShaped: true, screenshot: true), "a bare page number")
+        XCTAssertTrue(BookFinder.isBookPage(page + [foot("22%")], phoneShaped: true, screenshot: true), "Kindle, percentage only")
     }
 
     func testAScreenshotOfOtherTextIsForgotten() {
         let article = statusBar + [OCRLine(text: "news.example.com", top: 0.065, bottom: 0.08, left: 0.3, right: 0.7)] + lines(top: 0.13)
-        XCTAssertFalse(BookFinder.isBookPage(article, phoneShaped: true), "an article: no page number or reading progress")
+        XCTAssertFalse(BookFinder.isBookPage(article, phoneShaped: true, screenshot: true), "an article: no page number or reading progress")
+        let foot = { (t: String) in OCRLine(text: t, top: 0.935, bottom: 0.95, left: 0.3, right: 0.7) }
+        XCTAssertFalse(BookFinder.isBookPage(article + [foot("Subscribe today and save 20%")], phoneShaped: true, screenshot: true), "an offer's percentage")
+        XCTAssertFalse(BookFinder.isBookPage(article + [foot("Save 20%")], phoneShaped: true, screenshot: true), "an offer's percentage on its own line")
+        XCTAssertFalse(BookFinder.isBookPage(article + [foot("Page 3 of 12")], phoneShaped: true, screenshot: true), "a short PDF's page count")
+        XCTAssertTrue(BookFinder.isBookPage(article + [foot("Page 3 of 212")], phoneShaped: true, screenshot: true), "a long one's is a book's")
         // A chat with the keyboard up: its "123" key sits where a page number would.
         let keyboard = [("q w e r t y u i o p", 0.74), ("a s d f g h j k l", 0.8), ("z x c v b n m", 0.86)].map { OCRLine(text: $0.0, top: $0.1, bottom: $0.1 + 0.03, left: 0.03, right: 0.97) }
         let chat = statusBar + lines(top: 0.12, height: 0.018, gap: 0.008) + keyboard + [OCRLine(text: "123", top: 0.93, bottom: 0.955, left: 0.03, right: 0.12)]
-        XCTAssertFalse(BookFinder.isBookPage(chat, phoneShaped: true), "a chat with the keyboard")
+        XCTAssertFalse(BookFinder.isBookPage(chat, phoneShaped: true, screenshot: true), "a chat with the keyboard")
         // Too little text for a page.
-        XCTAssertFalse(BookFinder.isBookPage(statusBar + lines("Meet at noon by the library steps and bring the notes.", top: 0.4) + [OCRLine(text: "12", top: 0.935, bottom: 0.95, left: 0.45, right: 0.55)], phoneShaped: true))
+        XCTAssertFalse(BookFinder.isBookPage(statusBar + lines("Meet at noon by the library steps and bring the notes.", top: 0.4) + [OCRLine(text: "12", top: 0.935, bottom: 0.95, left: 0.45, right: 0.55)], phoneShaped: true, screenshot: true))
     }
 
     func testAPhotoOfAPrintedPageNeedsItsPageNumberSetApart() {
@@ -57,6 +63,11 @@ final class BookFinderTests: XCTestCase {
         XCTAssertTrue(BookFinder.isBookPage(text + [OCRLine(text: "47", top: last + 0.05, bottom: last + 0.075, left: 0.47, right: 0.53)], phoneShaped: false), "number below")
         XCTAssertTrue(BookFinder.isBookPage([OCRLine(text: "48 ATOMIC HABITS", top: 0.06, bottom: 0.08, left: 0.12, right: 0.5)] + text, phoneShaped: false), "running head above")
         XCTAssertFalse(BookFinder.isBookPage(text, phoneShaped: false), "no page number: a letter or a handout")
+        XCTAssertFalse(BookFinder.isBookPage(text + [OCRLine(text: "Page 3 of 12", top: last + 0.05, bottom: last + 0.075, left: 0.4, right: 0.6)], phoneShaped: false), "a short report's page")
+        // A camera photo cropped tall is still judged as a printed page; a screenshot never is.
+        let head = OCRLine(text: "48 ATOMIC HABITS", top: 0.06, bottom: 0.08, left: 0.12, right: 0.5)
+        XCTAssertTrue(BookFinder.isBookPage([head] + text, phoneShaped: true), "a tall photo of a printed page")
+        XCTAssertFalse(BookFinder.isBookPage([head] + text, phoneShaped: true, screenshot: true), "a screenshot needs the reading app's footer")
         // A line ending in a number right after the text is not a page number.
         XCTAssertFalse(BookFinder.isBookPage(text + [OCRLine(text: "the war ended in 1945", top: last + 0.015, bottom: last + 0.045, left: 0.12, right: 0.45)], phoneShaped: false))
     }
