@@ -30,6 +30,7 @@ struct HomeView: View {
         }
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear { store.writeAhead() }
         .alert("Practice", isPresented: $practiceEmpty) { Button("OK", role: .cancel) {} } message: { Text(store.nextReviewText) }
     }
 

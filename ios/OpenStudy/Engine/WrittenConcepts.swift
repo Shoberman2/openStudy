@@ -66,6 +66,30 @@ public enum WrittenConcepts {
             .map { WriterPage(id: $0.id, text: String($0.text.prefix(pageChars))) }
     }
 
+    /// At most this many lessons are written ahead at a time (spec 13.6).
+    public static let aheadLimit = 4
+
+    /// Lessons to write ahead, so none waits for a writer when it opens (spec 13.6): the Continue lesson,
+    /// then the plan's lessons not done yet, today first, that still need writing; `skip` (lessons tried ahead without
+    /// an answer) is left out before the cap, so it never holds the next ones back.
+    public static func aheadLessons(_ lib: Library, now: Date = Date(), skip: Set<String> = []) -> [String] {
+        var ids: [String] = []
+        if let (_, lesson) = lib.continueTarget(now: now) { ids.append(lesson.id) }
+        for day in PlanEngine.build(lib, now: now).days {
+            for item in day.items where item.kind == .lesson && !item.done { if let id = item.lessonId { ids.append(id) } }
+        }
+        var seen = Set<String>()
+        return Array(ids.filter { seen.insert($0).inserted && !skip.contains($0) && needsWrittenConcepts(lib, lessonId: $0) }.prefix(aheadLimit))
+    }
+
+    /// What the writer returned for cards that still say what it was sent: a writer works in the
+    /// background, so the library can change before its answer comes back (spec 13.6).
+    public static func stillCurrent(_ lib: Library, lessonId: String, sent: [WriterCard], written: [WrittenConcept]) -> [WrittenConcept] {
+        let now = Dictionary(writerInput(lib, lessonId: lessonId).map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+        let same = Set(sent.filter { now[$0.id] == $0.text }.map(\.id))
+        return written.filter { same.contains($0.id) }
+    }
+
     static func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Applies written cards to the lesson's input cards. A card needs a question, an answer and 3
