@@ -51,7 +51,9 @@ extension Library {
             return page
         }
         lessons = other.lessons
-        cards = other.cards.filter { !$0.isPicture }
+        // Picture cards only where this iPhone has the picture: its own, with progress made elsewhere.
+        let pictured = Set(pages.filter { $0.image != nil }.map(\.id))
+        cards = other.cards.filter { !$0.isPicture || ($0.pageId.map(pictured.contains) ?? false) }
         profile = other.profile
         stats = other.stats
     }
@@ -66,7 +68,8 @@ extension Library {
         func reviews(_ card: Card) -> UInt {
             UInt(clamping: card.srs.reps) + UInt(clamping: card.srs.lapses)
         }
-        let schedules = Dictionary(other.cards.filter { !$0.isPicture }.map { ($0.id, $0) },
+        // Every card this iPhone has, picture cards too, keeps the schedule with more reviews.
+        let schedules = Dictionary(other.cards.map { ($0.id, $0) },
                                    uniquingKeysWith: { a, b in reviews(b) > reviews(a) ? b : a })
         for i in cards.indices {
             if let other = schedules[cards[i].id], reviews(other) > reviews(cards[i]) {

@@ -243,6 +243,9 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
       if (stored) {
         at = stored.version;
         let outcome: "none" | "took" | "merged" = "none";
+        // What the take stored. The library `apply` resolves with can also hold this tab's edits made
+        // meanwhile, which are not in the copy: they must still look like a change.
+        let taken: Library | null = null;
         const after = await io.apply((lib) => {
           const now = io.last();
           const mine = syncPrint(lib);
@@ -252,7 +255,8 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
           }
           if (now && now.mine === mine) {
             outcome = "took";
-            return logEvent(takeCopy(lib, stored.library), "library_synced", { kind: "took" });
+            taken = logEvent(takeCopy(lib, stored.library), "library_synced", { kind: "took" });
+            return taken;
           }
           outcome = "merged";
           first = !now && !(io.broughtIn?.() ?? false);
@@ -264,7 +268,7 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
         });
         if (outcome === "none") return { kind: "same" };
         if (outcome === "took") {
-          const took = { version: stored.version, mine: syncPrint(after) };
+          const took = { version: stored.version, mine: syncPrint(taken ?? after) };
           io.record(took);
           return { kind: "took", step: took };
         }

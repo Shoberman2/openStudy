@@ -36,13 +36,57 @@ type DeviceState = {
   live?: boolean;
   savedAt?: string;
   status?: BackupStatus;
-  /** Reset everything ran here: the next sync writes the cleared library over the account's copy (spec 52). */
-  resetPending?: boolean;
+  /**
+   * Reset everything ran here (its time): the next sync writes the cleared library over the account's copy
+   * (spec 52). Only the sync that began after it clears it, so an older save still on its way cannot.
+   */
+  resetPending?: number;
 };
 
 const stateKey = (userId: string) => `openstudy.backup.${userId}`;
+/**
+ * The account this browser last synced with. A step counts only for it: after a Reset made while signed
+ * out, or a library another account left here, the library is no common ground with any account's copy,
+ * so the next sync merges with the copy instead of writing over it.
+ */
+const OWNER_KEY = "openstudy.sync.owner";
+
+function syncOwner(): string | null {
+  try {
+    return localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setSyncOwner(userId: string | null) {
+  // A Reset still waiting for the account this browser synced with before is dropped: the library here
+  // is another account's now, and must never be written over that one.
+  const before = syncOwner();
+  if (before && before !== userId && readState(before).resetPending) writeState(before, { resetPending: undefined });
+  try {
+    if (userId) localStorage.setItem(OWNER_KEY, userId);
+    else localStorage.removeItem(OWNER_KEY);
+  } catch {
+    /* storage unavailable: the next sync merges */
+  }
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** This browser's last step with the account, when it still is one (spec 52). */
+function stepOf(userId: string, s: DeviceState, owner: string | null): LastSave | null {
+  return s.live && s.last && owner === userId ? s.last : null;
+}
+
+/** Reset everything while signed out (spec 52): the library is this browser's alone, so no account's step holds. */
+export function forgetSyncSteps() {
+  setSyncOwner(null);
+}
+
 /** The account signed in now, as the auth listener last heard (undefined until it has). */
 let signedInAs: string | null | undefined;
+/** How many components follow the account: it is unknown again only when none does. */
+let following = 0;
 const ACCOUNT_CHANGED = "account_changed";
 const CHANGED = "openstudy-backup";
 
@@ -136,6 +180,7 @@ export function useUserId(): string | null {
   const [userId, setUserId] = useState<string | null>(null);
   useEffect(() => {
     if (!authConfigured()) return;
+    following++;
     let alive = true;
     let heard = false;
     let unsubscribe = () => {};
@@ -157,8 +202,9 @@ export function useUserId(): string | null {
     });
     return () => {
       alive = false;
-      // Unknown again: a bring-in still on its way writes nothing.
-      signedInAs = undefined;
+      // Unknown again once nothing follows the account (leaving one page must not stop the app's sync):
+      // a bring-in still on its way then writes nothing.
+      if (--following === 0) signedInAs = undefined;
       unsubscribe();
     };
   }, []);
@@ -181,6 +227,8 @@ export function AccountBackup() {
 
     const once = async () => {
       if (!alive) return;
+      // The Reset this sync writes, if one is waiting: a Reset made while it runs is the next sync's.
+      const resetMark = readState(userId).resetPending;
       // The library as stored, with every tab's changes, read again on each try. After a Reset in any tab
       // the read stops this sync (CHANGE_STOPPED); the next one goes on from the cleared library.
       const since = resetEpoch();
@@ -197,20 +245,20 @@ export function AccountBackup() {
           if (seen.before) for (const key of orphanImages(seen.before, after)) void deleteImage(key);
           return after;
         },
-        last: () => {
-          const s = readState(userId);
-          return s.live ? (s.last ?? null) : null;
-        },
+        last: () => stepOf(userId, readState(userId), syncOwner()),
         record: (step) => {
           // Another tab may have recorded a newer step meanwhile: an older one changes nothing.
-          const s = readState(userId);
-          if (!s.live || !s.last || step.version >= s.last.version) writeState(userId, { last: step, live: true, linked: true, savedAt: new Date().toISOString(), status: "saved" });
+          const prev = stepOf(userId, readState(userId), syncOwner());
+          if (!prev || step.version >= prev.version) {
+            writeState(userId, { last: step, live: true, linked: true, savedAt: new Date().toISOString(), status: "saved" });
+            setSyncOwner(userId);
+          }
         },
         resetPending: () => !!readState(userId).resetPending,
         broughtIn: () => !!readState(userId).linked,
       });
       if (r.kind === "saved") {
-        if (readState(userId).resetPending) writeState(userId, { resetPending: false });
+        if (resetMark && readState(userId).resetPending === resetMark) writeState(userId, { resetPending: undefined });
         if (alive && !readState(userId).logged) {
           writeState(userId, { logged: true });
           update((l) => logEvent(l, "library_saved", { kind: "first" }));
@@ -293,7 +341,7 @@ const subscribe = (cb: () => void) => {
  * copy, whatever it holds, so the Reset reaches every device instead of being filled back from the account.
  */
 export function markResetEverywhere(userId: string) {
-  writeState(userId, { resetPending: true });
+  writeState(userId, { resetPending: Date.now() });
 }
 
 /**
@@ -301,15 +349,17 @@ export function markResetEverywhere(userId: string) {
  * until then, onboarding waits for the account's library, which may already hold the answers.
  */
 export function useFirstSyncDone(userId: string | null): boolean {
+  // Whether this browser's step is for this account (1 or 0), then its record.
   const raw = useSyncExternalStore(
     subscribe,
-    () => (userId ? (localStorage.getItem(stateKey(userId)) ?? "") : ""),
+    () => (userId ? `${syncOwner() === userId ? 1 : 0}${localStorage.getItem(stateKey(userId)) ?? ""}` : ""),
     () => "",
   );
   if (!userId) return true;
   try {
-    const s = (raw ? JSON.parse(raw) : {}) as DeviceState;
-    return !!s.last || s.status === "failed" || s.status === "too_large";
+    const s = (raw.length > 1 ? JSON.parse(raw.slice(1)) : {}) as DeviceState;
+    // A save from before live sync is not a step: until the first sync, the account's answers may still come.
+    return !!stepOf(userId, s, raw[0] === "1" ? userId : null) || s.status === "failed" || s.status === "too_large";
   } catch {
     return true;
   }

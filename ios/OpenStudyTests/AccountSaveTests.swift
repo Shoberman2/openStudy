@@ -165,6 +165,25 @@ final class AccountSaveTests: XCTestCase {
         XCTAssertEqual(phone.events, localEvents)
     }
 
+    func testTakeAndMergeKeepThisIPhonesPictureCardsWithProgressMadeElsewhere() {
+        var phone = phoneLibrary()
+        phone.cards.append(Card(id: "own-picture", lessonId: "l1", projectId: "p1", pageId: "pg1", kind: "picture", statement: "A cell"))
+        var remote = phone
+        remote.cards[1].srs.reps = 4
+        remote.pages.append(Page(id: "web-page", projectId: "p1", kind: "screenshot", text: "Web"))
+        remote.cards.append(Card(id: "web-picture", lessonId: "l1", projectId: "p1", pageId: "web-page", kind: "picture", statement: "Web picture"))
+
+        var taken = phone
+        taken.takeAccountCopy(remote)
+        XCTAssertEqual(taken.cards.map(\.id), ["c1", "own-picture"])
+        XCTAssertEqual(taken.cards[1].srs.reps, 4)
+
+        var merged = phone
+        merged.mergeAccountCopy(remote)
+        XCTAssertEqual(merged.cards.map(\.id), ["c1", "own-picture"])
+        XCTAssertEqual(merged.cards[1].srs.reps, 4)
+    }
+
     func testMergeUnionsRecordsAndKeepsTheGreaterProgress() {
         var phone = phoneLibrary()
         phone.profile.name = "Phone"

@@ -20,6 +20,9 @@ final class AccountSaver: ObservableObject {
 
     private static let generationKey = "accountSync.localResetGeneration"
     private var generation: Int { UserDefaults.standard.integer(forKey: Self.generationKey) }
+    /// The account this iPhone last synced with. Signing in to another one leaves the first account's
+    /// library here, which is no common ground with the new account's copy.
+    private static let accountKey = "accountSync.lastAccount"
 
     /// Mark before clearing the library, so an offline Reset survives a relaunch.
     func markResetEverywhere() -> String? {
@@ -133,7 +136,6 @@ final class AccountSaver: ObservableObject {
         let account = AccountController.shared
         guard let store, signedInId == userId else { return }
         let resets = store.resets
-        let generation = self.generation
         func isCurrent() -> Bool {
             store.resets == resets && account.epoch == epoch && account.isSignedIn(as: userId)
         }
@@ -150,6 +152,14 @@ final class AccountSaver: ObservableObject {
         }
         // The library in use may be older than a file a later build can read (spec 50).
         guard !store.holdsUnreadLibrary else { return }
+        // Another account synced here last: every step is stale, so this account merges with its copy,
+        // and a Reset still waiting for the other account is dropped (the library here is not its any more).
+        if let previous = UserDefaults.standard.string(forKey: Self.accountKey), previous != userId {
+            update(previous) { $0.resetPending = nil }
+            libraryDidReset()
+        }
+        UserDefaults.standard.set(userId, forKey: Self.accountKey)
+        let generation = self.generation
 
         for _ in 0..<3 {
             let state = Self.state(userId)
@@ -201,7 +211,8 @@ final class AccountSaver: ObservableObject {
             let ownUnanswered = version.map { v in
                 guard (state.unansweredGeneration ?? state.generation ?? 0) == generation,
                       (state.unanswered ?? []).contains(v) else { return false }
-                guard let fingerprint = state.unansweredBodies?[v] else { return true }
+                // A write an older build sent kept no fingerprint, so it is not known to be ours: merge.
+                guard let fingerprint = state.unansweredBodies?[v] else { return false }
                 return base.flatMap(AccountSave.body).map(AccountSave.fingerprint) == fingerprint
             } ?? false
 

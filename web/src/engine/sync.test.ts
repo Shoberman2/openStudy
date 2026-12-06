@@ -45,6 +45,26 @@ function device(start: Library) {
 }
 
 describe("One library on the iPhone and the web (spec 52)", () => {
+  it("an edit made in this tab while a take is stored is still written, not taken as in step", async () => {
+    const { m, store } = account();
+    const a = device({ ...emptyLibrary(), profile: onboardedProfile(), projects: [project("p1")], pages: [page("x1")] });
+    expect((await syncLibrary(store, a.io)).kind).toBe("saved");
+    const b = device(structuredClone(m.row!.library));
+    b.d.step = { ...a.d.step! };
+    // A adds a page; B, unchanged since, takes it while its own tab adds page "late" (the store replays it on top).
+    a.d.lib = { ...a.d.lib, pages: [...a.d.lib.pages, page("x2")] };
+    expect((await syncLibrary(store, a.io)).kind).toBe("saved");
+    b.io.apply = async (fn) => {
+      const stored = fn(b.d.lib);
+      b.d.lib = { ...stored, pages: [...stored.pages, page("late")] };
+      return b.d.lib;
+    };
+    expect((await syncLibrary(store, b.io)).kind).toBe("took");
+    const next = await syncLibrary(store, b.io);
+    expect(next.kind).toBe("saved");
+    expect(m.row!.library.pages.map((p) => p.id)).toEqual(["x1", "x2", "late"]);
+  });
+
   it("a device that saved before live sync merges first, keeping what only the account's copy had, and is not counted as a first bring-in", async () => {
     const { m, store } = account();
     // A save from before live sync (spec 29) kept the iPhone's set p2 in the account's copy, which this browser never had.

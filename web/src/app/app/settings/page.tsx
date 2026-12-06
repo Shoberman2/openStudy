@@ -9,7 +9,7 @@ import { localDay } from "@/engine/util";
 import { aiAccess } from "@/lib/ai";
 import { supabase } from "@/lib/auth";
 import { setSharingUsage, sharingUsage } from "@/lib/events";
-import { markResetEverywhere, useUserId } from "@/lib/cloud-backup";
+import { forgetSyncSteps, markResetEverywhere, useUserId } from "@/lib/cloud-backup";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useThemeSetting } from "@/lib/theme";
@@ -245,7 +245,9 @@ export default function SettingsPage() {
             onClick={() => {
               // Signed in (spec 52): the Reset reaches the account's copy and every device signed in to it.
               if (!confirm(userId ? "Delete every study set, page and lesson here and on every device signed in to your account?" : "Delete every study set, page and lesson on this device?")) return;
+              // Signed out, the cleared library is this browser's alone: the next sign-in merges with the account.
               if (userId) markResetEverywhere(userId);
+              else forgetSyncSteps();
               replace(emptyLibrary());
               router.replace("/app/welcome");
             }}
