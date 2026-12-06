@@ -4,7 +4,7 @@ import UIKit
 
 /// DEBUG-only launch arguments to exercise screens without tapping:
 ///   -demo                 sample library, onboarding done, some progress (in memory, not persisted)
-///   -screen home|path|pages|lesson|practice|welcome|onboarding|sort|settings|profile|complete|deweycard|dewey
+///   -screen home|path|pages|lesson|practice|welcome|onboarding|sort|settings|profile|complete|deweycard|dewey|import|albums
 ///   -ask <question>       with -screen dewey, asks Dewey this at once
 ///   -exercise <kind>      first exercise of the lesson is this kind (mc, tf, bank, type, match, flash, apply, q-bank1, picture ...)
 ///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
@@ -98,6 +98,7 @@ enum DebugLaunch {
         case "path": store.path = [.project("smpcarnegi")]
         case "pages": store.path = [.project("smpcarnegi")]; UserDefaults.standard.set(1, forKey: "debug.projectTab")
         case "sort": store.path = [.sort]
+        case "import", "albums": store.showImport = true
         case "settings": store.path = [.settings]
         case "profile": store.path = [.profile]
         case "plan": store.path = [.plan]

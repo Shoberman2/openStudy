@@ -1,8 +1,8 @@
 "use client";
 
-import { CircleAlert, CircleCheck, FileText, Image as ImageIcon, LoaderCircle, NotebookText, Presentation, Upload } from "lucide-react";
+import { CircleAlert, CircleCheck, FileText, FolderOpen, Image as ImageIcon, LoaderCircle, NotebookText, Presentation, Upload } from "lucide-react";
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { hasBridgeMarker, importNotes, isNotesExport, notesSummary, parseBridgeText, type AppleNote } from "@/engine/applenotes";
 import { logEvent } from "@/engine/library";
@@ -12,7 +12,9 @@ import { parseWordList, wordListText } from "@/engine/words";
 import type { Library, Page as LibPage } from "@/engine/types";
 import { localDay, newId } from "@/engine/util";
 import { exportPilotRun, latestRun, openRun, prunePilot, startPilot, stopPilot } from "@/engine/pilot";
-import type { FileKind } from "@/engine/formats";
+import { fileKind, type FileKind } from "@/engine/formats";
+import { byPath, folderSetName, isHiddenPath } from "@/engine/folders";
+import { canPickFolders, droppedEntries, fileFolders, pickedFolderFiles, readDropped, type FolderFile } from "@/lib/folder-files";
 import type { FileStatus } from "@/lib/importer";
 import { useImportQueue } from "@/lib/import-queue";
 import { fetchLocalNotes, localNotesOn } from "@/lib/ai";
@@ -195,6 +197,8 @@ function AppleNotes({ update }: { update: (fn: (l: Library) => Library) => void 
   );
 }
 
+const noSubscribe = () => () => {};
+
 const KIND_ICON: Record<FileKind, typeof FileText> = { image: ImageIcon, pdf: FileText, pptx: Presentation, docx: FileText, text: FileText, unknown: FileText };
 
 /** Lists longer than this show the files still working and the ones that need attention (spec 21). */
@@ -207,6 +211,10 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
   const [showAll, setShowAll] = useState(false);
 
   const [notesMsg, setNotesMsg] = useState("");
+  const [leftOut, setLeftOut] = useState("");
+  const folderInput = useRef<HTMLInputElement>(null);
+  // Only where a browser can pick a whole folder (not iPhone or iPad Safari); the server renders without it.
+  const folders = useSyncExternalStore(noSubscribe, canPickFolders, () => false);
   const { onReset } = useLibrary();
   const addFiles = async (all: File[]) => {
     // Files chosen before a Reset (here or in another tab) are not added after it, even when this
@@ -241,6 +249,31 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
     } finally {
       off();
     }
+  };
+
+  /**
+   * Whole folders (spec 47): every file that OpenStudy reads, in the folder's own order; each folder
+   * becomes a study set named after it (the folder directly inside the chosen one, or the chosen one).
+   */
+  const addFolderFiles = async (entries: FolderFile[]) => {
+    const visible = entries.filter((e) => !isHiddenPath(e.path));
+    const readable = byPath(
+      visible.filter((e) => fileKind(e.file.name, e.file.type) !== "unknown"),
+      (e) => e.path,
+    );
+    const left = visible.length - readable.length;
+    setLeftOut(left ? `Left out ${left} file${left === 1 ? "" : "s"} that ${left === 1 ? "is not" : "are not"} notes, slides, documents or pictures.` : "");
+    const sets = new Set<string>();
+    for (const e of readable) {
+      const name = folderSetName(e.path);
+      if (name) {
+        fileFolders.set(e.file, name);
+        sets.add(name.toLowerCase());
+      }
+    }
+    if (!readable.length) return;
+    update((l) => logEvent(l, "folder_import", { files: readable.length, sets: sets.size, left }));
+    await addFiles(readable.map((e) => e.file));
   };
 
   const { finished, pages, attention, failed, duplicates } = counts;
@@ -281,20 +314,14 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          void addFiles([...e.dataTransfer.files]);
+          // A dropped folder is read whole; the entries must be taken while the drop event lasts.
+          const entries = droppedEntries(e.dataTransfer);
+          if (entries) void readDropped(entries).then(addFolderFiles);
+          else void addFiles([...e.dataTransfer.files]);
         }}
         className={`flex cursor-pointer flex-col items-center justify-center rounded-[20px] border-2 border-dashed px-5 py-10 text-center transition-colors ${dragging ? "border-blue bg-blue-soft" : "border-[var(--line-strong)] bg-shelf"}`}
       >
-        <span className="flex h-14 w-14 items-center justify-center rounded-[16px] bg-paper text-blue" style={{ boxShadow: "0 3px 0 var(--line)" }}>
-          <Upload size={28} strokeWidth={2.5} />
-        </span>
-        <span className="mt-4 max-w-[420px] text-[20px] font-black leading-tight">Drop your notes, slides, PDFs, docs or photos.</span>
-        <span className="mt-2 max-w-[380px] text-[15px] text-muted">
-          Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first. For Kindle highlights, add My Clippings.txt from the Kindle&apos;s documents folder.
-        </span>
-        <span className="btn btn-sm mt-5">
-          <Upload size={18} strokeWidth={2.5} /> Choose files
-        </span>
+        {/* First inside the label, so the label (the whole drop zone) opens this file picker, not the folder button's. */}
         <input
           type="file"
           multiple
@@ -306,8 +333,51 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
             e.target.value = "";
           }}
         />
+        <span className="flex h-14 w-14 items-center justify-center rounded-[16px] bg-paper text-blue" style={{ boxShadow: "0 3px 0 var(--line)" }}>
+          <Upload size={28} strokeWidth={2.5} />
+        </span>
+        <span className="mt-4 max-w-[420px] text-[20px] font-black leading-tight">Drop your notes, slides, PDFs, docs, photos or whole folders.</span>
+        <span className="mt-2 max-w-[380px] text-[15px] text-muted">
+          Each folder becomes its own study set. Read on this device. From Keynote or Google Slides, export to .pptx or .pdf first. For Kindle highlights, add My Clippings.txt from the Kindle&apos;s documents folder.
+        </span>
+        <span className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <span className="btn btn-sm">
+            <Upload size={18} strokeWidth={2.5} /> Choose files
+          </span>
+          {folders && (
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              data-testid="choose-folder"
+              onClick={(e) => {
+                // Opens the folder picker, not the label's file picker.
+                e.preventDefault();
+                folderInput.current?.click();
+              }}
+            >
+              <FolderOpen size={18} strokeWidth={2.5} /> Choose a folder
+            </button>
+          )}
+        </span>
       </label>
 
+      <input
+        ref={(el) => {
+          folderInput.current = el;
+          if (el) el.webkitdirectory = true;
+        }}
+        type="file"
+        multiple
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        data-testid="folder-input"
+        onChange={(e) => {
+          void addFolderFiles(pickedFolderFiles(e.target.files));
+          e.target.value = "";
+        }}
+      />
+      {leftOut && <p className="mt-4 text-[16px] font-bold text-muted">{leftOut}</p>}
       {notesMsg && (
         <p className="anim-fade mt-4 flex items-center gap-2 font-bold text-ink" aria-live="polite">
           <CircleCheck size={20} strokeWidth={2.75} className="text-green" /> {notesMsg}

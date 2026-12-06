@@ -78,6 +78,8 @@ struct ImageInput {
     var date: Date?
     var sourceName: String?
     var isScreenshotAsset = false
+    /// The folder or album it came from (spec 47): its page takes that name, so Sort makes it a set.
+    var setTitle: String?
 }
 
 @MainActor
@@ -97,6 +99,8 @@ final class Importer: ObservableObject {
     private var notesAlready = 0
     private var duplicates = 0
     private var dupIndex = DuplicateIndex()
+    /// While a file from a chosen folder is read: the set its pages take (spec 47).
+    private var fileSet: String?
 
     weak var store: Store?
 
@@ -134,6 +138,7 @@ final class Importer: ObservableObject {
     /// Adds a page unless it duplicates one in the library or earlier in this import (spec 10.3).
     @discardableResult
     private func add(_ page: Page) -> Bool {
+        let page = Folders.titled(page, fileSet)
         if dupIndex.isDuplicate(page) { duplicates += 1; return false }
         store?.library.pages.append(page)
         imported += 1
@@ -197,7 +202,7 @@ final class Importer: ObservableObject {
         let source = rawLines ?? text
         let list = WordList.parse(source, title: input.sourceName)
         if list.isWordList { page.text = WordList.pageText(source); page.words = list.words; page.heading = Grouper.words }
-        return ReadPage(page: page, image: img)
+        return ReadPage(page: Folders.titled(page, input.setTitle ?? fileSet), image: img)
     }
 
     /// Adds a read page unless it duplicates one already here (spec 10.3).
@@ -306,6 +311,34 @@ final class Importer: ObservableObject {
         }
     }
 
+    /// "Choose albums" (spec 47): every photo in the chosen Photos albums, in each album's own order. Each
+    /// album becomes its own study set on Sort; a photo already brought in is skipped.
+    func importAlbums(_ albums: [PHAssetCollection]) async {
+        guard let store else { return }
+        let known = store.knownAssetIds
+        var seen = Set<String>()
+        var items: [(asset: PHAsset, set: String)] = []
+        for album in albums {
+            let opts = PHFetchOptions()
+            opts.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+            let title = Folders.cleanName(album.localizedTitle ?? "") ?? "Album"
+            PHAsset.fetchAssets(in: album, options: opts).enumerateObjects { a, _, _ in
+                // A photo in two albums is read once, for the first album chosen.
+                if !known.contains(a.localIdentifier), seen.insert(a.localIdentifier).inserted { items.append((a, title)) }
+            }
+        }
+        begin(total: items.count, stage: "Reading your albums")
+        await readAll(items) { item in
+            guard let img = await Self.requestImage(item.asset, size: CGSize(width: 1400, height: 3000), fast: false) else {
+                await self.noteUnreadable()
+                return nil
+            }
+            return ImageInput(image: img, assetId: item.asset.localIdentifier, date: item.asset.creationDate,
+                              isScreenshotAsset: item.asset.mediaSubtypes.contains(.photoScreenshot), setTitle: item.set)
+        }
+        finish(kind: "album", extra: ["albums": .number(Double(albums.count))])
+    }
+
     /// Long side of the fast-pass image (spec 9.2). At 720 a vocab list barely clears 25 words; 1080 leaves room.
     static let detectSide: CGFloat = 1080
 
@@ -390,12 +423,44 @@ final class Importer: ObservableObject {
     static let imageExts: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "bmp"]
 
     func importFiles(_ urls: [URL]) async {
+        await readFiles(urls.map { ($0, nil) }, kind: "files")
+    }
+
+    /// "Import a folder" (spec 47): every file OpenStudy reads inside the chosen folders, sub-folders
+    /// too, in the order the Files app lists them. Each folder becomes its own study set on Sort.
+    func importFolders(_ folders: [URL]) async {
+        begin(total: 0, stage: "Opening the folder")
+        let scoped = folders.filter { $0.startAccessingSecurityScopedResource() }
+        defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+        let listing = await Task.detached { Folders.list(folders) }.value
+        let sets = Set(listing.files.compactMap { $0.set?.lowercased() }).count
+        await readFiles(listing.files, kind: "folder", download: true,
+                        extra: ["folders": .number(Double(folders.count)), "sets": .number(Double(sets)), "left": .number(Double(listing.leftOut))])
+        if listing.files.isEmpty { message = "No notes, slides, documents or pictures in that folder." }
+        if listing.leftOut > 0 {
+            message = (message ?? "") + " Left out \(listing.leftOut) \(listing.leftOut == 1 ? "file that is not" : "files that are not") notes, slides, documents or pictures."
+        }
+    }
+
+    /// Makes sure a file in iCloud Drive is on the phone before it is read (a coordinated read downloads it).
+    nonisolated static func download(_ url: URL) async {
+        await Task.detached {
+            var error: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { _ in }
+        }.value
+    }
+
+    private func readFiles(_ items: [(url: URL, set: String?)], kind: String, download: Bool = false, extra: [String: JSONValue] = [:]) async {
+        let urls = items.map(\.url)
         begin(total: urls.count, stage: "Reading files")
+        defer { fileSet = nil }
         var unsupported: [String] = []
-        for url in urls {
+        for (url, set) in items {
             if cancelled { break }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            fileSet = set
+            if download { await Self.download(url) }
             let name = url.lastPathComponent
             let ext = url.pathExtension.lowercased()
             let before = imported
@@ -414,7 +479,7 @@ final class Importer: ObservableObject {
                 } else { unsupported.append(name) }
             case _ where Self.imageExts.contains(ext):
                 if let data = try? Data(contentsOf: url), let img = UIImage(data: data) {
-                    await ingest(ImageInput(image: img, date: Self.exifDate(data), sourceName: name))
+                    await ingest(ImageInput(image: img, date: Self.exifDate(data), sourceName: name, setTitle: set))
                 } else { skipped += 1 }
             default:
                 unsupported.append(name)
@@ -422,7 +487,7 @@ final class Importer: ObservableObject {
             if imported > before { files += 1 } else if !unsupported.contains(name) && !Self.imageExts.contains(ext) && ext != "json" { skipped += 1 }
             done += 1
         }
-        finish(kind: "files", extra: ["types": .string(Usage.types(urls.map(\.pathExtension)))])
+        finish(kind: kind, extra: ["types": .string(Usage.types(urls.map(\.pathExtension)))].merging(extra) { $1 })
         if !unsupported.isEmpty {
             message = (message ?? "") + " Not supported: \(unsupported.joined(separator: ", ")). Export Keynote or Google Slides to .pptx or .pdf."
         }
