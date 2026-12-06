@@ -16,7 +16,8 @@ function SignIn() {
   const { update } = useLibrary();
   const { account, reload } = useAccount();
   const forSale = usePlusForSale();
-  const [mode, setMode] = useState<AuthMode>("create");
+  // "I have an account" in onboarding opens on Sign in (spec 52).
+  const [mode, setMode] = useState<AuthMode>(params.get("mode") === "signin" ? "signin" : "create");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);

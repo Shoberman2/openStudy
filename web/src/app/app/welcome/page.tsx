@@ -3,10 +3,12 @@
 // Onboarding (spec 17.2): three screens to the first drill. Goals and practice style no longer
 // change the session mix (13.8), so they are not asked; the exam date is asked after the first drill.
 import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { logEvent } from "@/engine/library";
 import type { Bringing, DailyGoal, Library, Profile } from "@/engine/types";
+import { useFirstSyncDone, useUserId } from "@/lib/cloud-backup";
 import { useLibrary } from "@/lib/store";
 import { ProgressBar } from "@/components/ui/basics";
 import { OptionTile } from "@/components/ui/OptionTile";
@@ -42,20 +44,46 @@ const SUBS: Record<Step, string> = {
   first: "You will be answering questions from them in a minute.",
 };
 
+/** How long onboarding waits for the account's library before asking the questions anyway. */
+const BRING_IN_WAIT_MS = 10_000;
+
 export default function Welcome() {
-  const { ready, update } = useLibrary();
+  const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [stepIdx, setStepIdx] = useState(0);
   const [bringing, setBringing] = useState<Bringing[]>([]);
   const [daily, setDaily] = useState<DailyGoal | null>(null);
+  // Signed in (spec 52): the account's library may already hold the answers, so it is brought in first.
+  const userId = useUserId();
+  const synced = useFirstSyncDone(userId);
+  const [waited, setWaited] = useState(false);
+  // Set by finishing onboarding here, so its own answers do not count as answers brought in.
+  const [finishing, setFinishing] = useState(false);
+  const onboarded = ready && lib.profile.onboarded;
+  useEffect(() => {
+    if (onboarded && !finishing) router.replace("/app");
+  }, [onboarded, finishing, router]);
+  useEffect(() => {
+    if (!userId || synced) return;
+    const t = setTimeout(() => setWaited(true), BRING_IN_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [userId, synced]);
 
-  if (!ready) return <Loading />;
+  if (!ready || (onboarded && !finishing)) return <Loading />;
+  if (userId && !synced && !waited)
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-[640px] flex-col items-center justify-center px-4 text-center">
+        <p className="text-[20px] font-extrabold">Bringing in your library...</p>
+        <p className="mt-2 text-[17px] text-muted">From your account, with what you already set up.</p>
+      </main>
+    );
 
   const steps: Step[] = ["bringing", "daily", "first"];
   const step = steps[stepIdx];
   const canContinue = step === "bringing" ? bringing.length > 0 : step === "daily" ? daily !== null : false;
 
   const finish = (dest: "files" | "notes") => {
+    setFinishing(true);
     update((l) => {
       let next: Library = { ...l, profile: { ...l.profile, bringing, goals: DEFAULT_GOALS, practice: DEFAULT_PRACTICE, dailyGoalXP: daily ?? 20, onboarded: true } };
       next = logEvent(next, "onboarding_done", { goal: DEFAULT_GOALS.join(","), practice: DEFAULT_PRACTICE.join(","), bringing: bringing.join(","), dailyGoalXP: daily ?? 20, exam: false });
@@ -93,6 +121,11 @@ export default function Welcome() {
               />
             ))}
           {step === "daily" && MINUTES.map((o) => <OptionTile key={o.value} {...o} selected={daily === o.value} onClick={() => setDaily(o.value)} />)}
+          {step === "bringing" && !userId && (
+            <Link href="/app/signin?next=/app&mode=signin" className="mt-2 inline-flex min-h-[44px] items-center justify-center text-[17px] font-extrabold text-blue hover:underline">
+              I have an account
+            </Link>
+          )}
           {step === "first" && (
             <>
               <OptionTile label="Upload files" sub="Notes, slides, PDFs, docs or photos" selected={false} onClick={() => finish("files")} />
