@@ -180,7 +180,7 @@ struct ProfileView: View {
 
     func bringIn() async {
         bringing = true
-        let line = await store.bringInFromAccount(first: false)
+        let line = await store.accountSaver.bringInManually()
         bringing = false
         if let line { message = line }
     }

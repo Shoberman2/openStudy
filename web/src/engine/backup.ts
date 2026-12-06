@@ -1,6 +1,6 @@
 // The library's copy in the account (spec 29). Pure.
 import { exportLibrary, logEvent, mergeLibrary } from "./library";
-import type { Library } from "./types";
+import type { Card, Library } from "./types";
 
 export type BroughtIn = { projects: number; pages: number; lessons: number; cards: number };
 
@@ -140,6 +140,160 @@ export async function saveCopy(
     const copy = accountCopy(lib, base);
     if (new TextEncoder().encode(JSON.stringify(copy)).length > ACCOUNT_COPY_LIMIT) return { kind: "too_large" };
     if (await store.write(copy, at)) return { kind: "saved", save: { version: (at ?? 0) + 1, mine }, copy };
+  }
+  return { kind: "busy" };
+}
+
+// ---- One library on the iPhone and the web (spec 52) ----
+
+/** The fingerprint of a library as the account keeps it: what tells whether it changed since a sync. */
+export const syncPrint = (lib: Library): string => fingerprint(JSON.stringify(accountCopy(lib, null)));
+
+/**
+ * This device takes the account's copy (spec 52, step 2): its library was unchanged since it was last in
+ * step, so the copy (another device's newer save) is the library now: new, changed and deleted records,
+ * the profile and the stats. Only what never leaves a device stays: page pictures (by page id), the usage
+ * history, the device's own study state (spec 21; the copy's waiting pages are taken) and the XP gain ids.
+ */
+export function takeCopy(local: Library, copy: Library): Library {
+  const images = new Map(local.pages.flatMap((p) => (p.image ? [[p.id, p.image] as const] : [])));
+  const { webStudy: copyWeb, events: _theirs, ...rest } = copy;
+  void _theirs;
+  const { unbuilt: _localUnbuilt, ...deviceOnly } = local.webStudy ?? { schema: 1 as const };
+  void _localUnbuilt;
+  const unbuilt = copyWeb?.unbuilt && Object.keys(copyWeb.unbuilt).length ? copyWeb.unbuilt : undefined;
+  const webStudy = local.webStudy || unbuilt ? { ...deviceOnly, schema: 1 as const, ...(unbuilt ? { unbuilt } : {}) } : undefined;
+  const { recentXP: _copyGains, ...stats } = copy.stats;
+  void _copyGains;
+  return {
+    ...rest,
+    stats: { ...stats, ...(local.stats.recentXP ? { recentXP: local.stats.recentXP } : {}) },
+    pages: copy.pages.map((p) => {
+      const image = images.get(p.id);
+      return image ? { ...p, image } : p;
+    }),
+    events: local.events,
+    ...(webStudy ? { webStudy } : {}),
+  };
+}
+
+const reviews = (c: Card) => c.srs.reps + c.srs.lapses;
+
+/**
+ * Both this device and another changed the library since this one was last in step (spec 52, step 3):
+ * what either has is kept (`bringIn`, which also merges the profile, XP and the days studied); the same
+ * card keeps the schedule with more reviews, and the same topic the higher level and session count.
+ */
+export function mergeCopy(local: Library, copy: Library): { lib: Library; added: BroughtIn } {
+  const { lib, added } = bringIn(local, copy);
+  const theirCards = new Map(copy.cards.map((c) => [c.id, c]));
+  const theirLessons = new Map(copy.lessons.map((l) => [l.id, l]));
+  const merged: Library = {
+    ...lib,
+    cards: lib.cards.map((c) => {
+      const t = theirCards.get(c.id);
+      return t && reviews(t) > reviews(c) ? { ...c, srs: t.srs } : c;
+    }),
+    lessons: lib.lessons.map((l) => {
+      const t = theirLessons.get(l.id);
+      if (!t || (t.level <= l.level && t.sessions <= l.sessions && (!t.conceptsWritten || l.conceptsWritten))) return l;
+      return { ...l, level: Math.max(l.level, t.level), sessions: Math.max(l.sessions, t.sessions), ...(t.conceptsWritten || l.conceptsWritten ? { conceptsWritten: true } : {}) };
+    }),
+  };
+  return { lib: merged, added };
+}
+
+export type SyncResult =
+  | { kind: "same" }
+  | { kind: "took"; step: LastSave }
+  | { kind: "saved"; step: LastSave; copy: Library; merged: boolean; first: boolean }
+  | { kind: "too_large" }
+  | { kind: "busy" };
+
+export type SyncIO = {
+  /** The library as this device stores it, with every tab's changes. */
+  read: () => Promise<Library>;
+  /** Changes the stored library in one storage transaction (`commitChange`); resolves with the result. */
+  apply: (fn: (stored: Library) => Library) => Promise<Library>;
+  /** This device's last step with the account (read again at each check: another tab may have synced). */
+  last: () => LastSave | null;
+  /** Records a new last step (the take is recorded before the sync goes on). */
+  record: (step: LastSave) => void;
+  /** Reset everything here: written over the account's copy whatever it holds, never merged with it. */
+  resetPending?: () => boolean;
+  /** This device brought the account's copy in before (spec 29), so a first merge is not its first bring-in. */
+  broughtIn?: () => boolean;
+};
+
+/**
+ * One sync with the account (spec 52): take a newer copy when this library is unchanged since its last
+ * step, merge when both changed, and write this library as it is when it changed. A write only replaces
+ * the version it read; when another device saved in between, it starts again, `tries` times at most.
+ */
+export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): Promise<SyncResult> {
+  let merged = false;
+  let first = false;
+  for (let i = 0; i < tries; i++) {
+    let at = await store.version();
+    const step = io.last();
+    const reset = io.resetPending?.() ?? false;
+    if (!reset && at !== null && step && at === step.version && syncPrint(await io.read()) === step.mine) return { kind: "same" };
+    if (!reset && at !== null && at !== step?.version) {
+      const stored = await store.read();
+      if (stored) {
+        at = stored.version;
+        // Set inside `apply` (the cast keeps TypeScript from narrowing them to their first values).
+        let outcome = "none" as "none" | "stale" | "took" | "merged";
+        // What the take stored. The library `apply` resolves with can also hold this tab's edits made
+        // meanwhile, which are not in the copy: they must still look like a change.
+        let taken = null as Library | null;
+        const after = await io.apply((lib) => {
+          const now = io.last();
+          // Another tab took or wrote a newer copy since this one was read: start again from it.
+          if (now && now.version > stored.version) {
+            outcome = "stale";
+            return lib;
+          }
+          const mine = syncPrint(lib);
+          if (now && now.version === stored.version && now.mine === mine) {
+            outcome = "none";
+            return lib;
+          }
+          if (now && now.mine === mine) {
+            outcome = "took";
+            taken = logEvent(takeCopy(lib, stored.library), "library_synced", { kind: "took" });
+            return taken;
+          }
+          outcome = "merged";
+          first = !now && !(io.broughtIn?.() ?? false);
+          const m = mergeCopy(lib, stored.library);
+          let next = logEvent(m.lib, "library_synced", { kind: "merged" });
+          // A device's first step with the account is still counted as its first bring-in (spec 29).
+          if (first) next = logEvent(next, "library_brought_in", { kind: "first", pages: m.added.pages, projects: m.added.projects, lessons: m.added.lessons, count: m.added.cards });
+          return next;
+        });
+        if (outcome === "stale") continue;
+        if (outcome === "none") return { kind: "same" };
+        if (outcome === "took") {
+          const took = { version: stored.version, mine: syncPrint(taken ?? after) };
+          io.record(took);
+          return { kind: "took", step: took };
+        }
+        merged = true;
+      } else at = null;
+    }
+    const lib = await io.read();
+    const mine = syncPrint(lib);
+    const now = io.last();
+    // Unchanged since the last step and that step is the copy now: nothing to write.
+    if (!reset && now && now.version === at && now.mine === mine) return { kind: "same" };
+    const copy = accountCopy(lib, null);
+    if (new TextEncoder().encode(JSON.stringify(copy)).length > ACCOUNT_COPY_LIMIT) return { kind: "too_large" };
+    if (await store.write(copy, at)) {
+      const saved = { version: (at ?? 0) + 1, mine };
+      io.record(saved);
+      return { kind: "saved", step: saved, copy, merged, first };
+    }
   }
   return { kind: "busy" };
 }

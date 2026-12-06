@@ -7,6 +7,11 @@ public struct BroughtIn: Equatable {
     public var lessons = 0
     public var cards = 0
 
+    func eventProperties(kind: String) -> [String: JSONValue] {
+        ["kind": .string(kind), "pages": .number(Double(pages)), "projects": .number(Double(projects)),
+         "lessons": .number(Double(lessons)), "count": .number(Double(cards))]
+    }
+
     /// What the iPhone says afterwards: "Brought in 12 pages, 1 project and 30 cards."
     public var line: String {
         func part(_ n: Int, _ one: String, _ many: String) -> String? { n > 0 ? "\(n) \(n == 1 ? one : many)" : nil }
@@ -32,5 +37,54 @@ extension Library {
         only.events = []
         merge(only)
         return BroughtIn(projects: only.projects.count, pages: only.pages.count, lessons: only.lessons.count, cards: only.cards.count)
+    }
+
+    /// Replaces the synced records and progress. Usage history and the pictures of surviving pages
+    /// belong to this iPhone. Proof of recall and other device state live outside the library.
+    mutating func takeAccountCopy(_ other: Library) {
+        let images = Dictionary(pages.compactMap { page in page.image.map { (page.id, $0) } },
+                                uniquingKeysWith: { first, _ in first })
+        projects = other.projects
+        pages = other.pages.map { page in
+            var page = page
+            page.image = images[page.id]
+            return page
+        }
+        lessons = other.lessons
+        // Picture cards only where this iPhone has the picture: its own, with progress made elsewhere.
+        let pictured = Set(pages.filter { $0.image != nil }.map(\.id))
+        cards = other.cards.filter { !$0.isPicture || ($0.pageId.map(pictured.contains) ?? false) }
+        profile = other.profile
+        stats = other.stats
+    }
+
+    /// When both devices edited the library, keep both sets of new records and the greater progress.
+    @discardableResult
+    mutating func mergeAccountCopy(_ other: Library) -> BroughtIn {
+        let localProfile = profile
+        let added = bringIn(other)
+        profile = localProfile.onboarded ? localProfile : other.profile
+
+        func reviews(_ card: Card) -> UInt {
+            UInt(clamping: card.srs.reps) + UInt(clamping: card.srs.lapses)
+        }
+        // Every card this iPhone has, picture cards too, keeps the schedule with more reviews.
+        let schedules = Dictionary(other.cards.map { ($0.id, $0) },
+                                   uniquingKeysWith: { a, b in reviews(b) > reviews(a) ? b : a })
+        for i in cards.indices {
+            if let other = schedules[cards[i].id], reviews(other) > reviews(cards[i]) {
+                cards[i].srs = other.srs
+            }
+        }
+
+        let progress = Dictionary(other.lessons.map { ($0.id, (level: $0.level, sessions: $0.sessions)) },
+                                  uniquingKeysWith: { (max($0.level, $1.level), max($0.sessions, $1.sessions)) })
+        for i in lessons.indices {
+            if let other = progress[lessons[i].id] {
+                lessons[i].level = max(lessons[i].level, other.level)
+                lessons[i].sessions = max(lessons[i].sessions, other.sessions)
+            }
+        }
+        return added
     }
 }

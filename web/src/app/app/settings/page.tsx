@@ -9,6 +9,7 @@ import { localDay } from "@/engine/util";
 import { aiAccess } from "@/lib/ai";
 import { supabase } from "@/lib/auth";
 import { setSharingUsage, sharingUsage } from "@/lib/events";
+import { forgetSyncSteps, markResetEverywhere, useUserId } from "@/lib/cloud-backup";
 import { useLibrary } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useThemeSetting } from "@/lib/theme";
@@ -59,6 +60,7 @@ const noSubscribe = () => () => {};
 
 export default function SettingsPage() {
   const { lib, ready, update, replace } = useLibrary();
+  const userId = useUserId();
   const router = useRouter();
   const now = useLocalDay();
   const [smart, setSmart] = useState<"on" | "sign_in" | "off" | null>(null);
@@ -241,7 +243,11 @@ export default function SettingsPage() {
           <button
             className="btn btn-red mt-6"
             onClick={() => {
-              if (!confirm("Delete every study set, page and lesson on this device?")) return;
+              // Signed in (spec 52): the Reset reaches the account's copy and every device signed in to it.
+              if (!confirm(userId ? "Delete every study set, page and lesson here and on every device signed in to your account?" : "Delete every study set, page and lesson on this device?")) return;
+              // Signed out, the cleared library is this browser's alone: the next sign-in merges with the account.
+              if (userId) markResetEverywhere(userId);
+              else forgetSyncSteps();
               replace(emptyLibrary());
               router.replace("/app/welcome");
             }}

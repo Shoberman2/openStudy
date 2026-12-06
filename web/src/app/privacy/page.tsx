@@ -32,7 +32,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Your library, when you sign in:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
-          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Another browser, iPhone or device can then bring it in. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it.
+          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Every browser, iPhone or device signed in to your account stays in step with it. We also keep its last 10 earlier versions, so one saved by mistake can be put back; only our server reads those. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it and its earlier versions.
         </li>
         <li>
           <strong>Your subscription status:</strong> whether you are subscribed or in a trial and when it renews. App Store purchases are confirmed with Apple; web payments are processed by
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
 
       <h2>Deleting your data</h2>
       <p>
-        Delete your account from your profile to remove your email, your subscription record and the copy of your library saved to your account from our server; usage data is then no longer linked to you. To remove your library, use Settings, then Reset everything, or delete the app. Contact us
+        Delete your account from your profile to remove your email, your subscription record and the copy of your library saved to your account, with its earlier versions, from our server; usage data is then no longer linked to you. To remove your library, use Settings, then Reset everything, or delete the app. While you are signed in, Reset everything clears it on every device signed in to your account and in the copy saved to your account; its earlier versions stay until you delete your account. Contact us
         for anything else.
       </p>
 

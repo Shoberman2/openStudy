@@ -141,6 +141,236 @@ final class AccountSaveTests: XCTestCase {
         XCTAssertEqual(words.map { $0["pronunciation"] as? String }, ["SANG-gwin", "luh-KON-ik"], "matched by term, unread fields kept")
     }
 
+    func testTakeReplacesTheLibraryAndKeepsOnlyLocalPicturesAndEvents() throws {
+        var phone = phoneLibrary()
+        phone.projects.append(Project(id: "deleted", title: "Deleted", color: .green))
+        phone.pages.append(Page(id: "gone", projectId: "deleted", kind: "note", text: "Gone", image: "gone.jpg"))
+        var remote = try AccountSave.decode(webCopy())
+        remote.profile.name = "Web learner"
+        remote.pages[0].image = "other-device.jpg"
+        remote.pages[1].image = "web-only.jpg"
+        remote.log("web_event")
+        let localEvents = phone.events
+
+        phone.takeAccountCopy(remote)
+
+        XCTAssertEqual(phone.projects, remote.projects)
+        XCTAssertEqual(phone.pages.map(\.id), remote.pages.map(\.id))
+        XCTAssertEqual(phone.pages.map(\.text), remote.pages.map(\.text))
+        XCTAssertEqual(phone.pages.map(\.image), ["pg1.jpg", nil])
+        XCTAssertEqual(phone.lessons, remote.lessons)
+        XCTAssertTrue(phone.cards.isEmpty)
+        XCTAssertEqual(phone.profile, remote.profile)
+        XCTAssertEqual(phone.stats, remote.stats)
+        XCTAssertEqual(phone.events, localEvents)
+    }
+
+    func testTakeAndMergeKeepThisIPhonesPictureCardsWithProgressMadeElsewhere() {
+        var phone = phoneLibrary()
+        phone.cards.append(Card(id: "own-picture", lessonId: "l1", projectId: "p1", pageId: "pg1", kind: "picture", statement: "A cell"))
+        var remote = phone
+        remote.cards[1].srs.reps = 4
+        remote.pages.append(Page(id: "web-page", projectId: "p1", kind: "screenshot", text: "Web"))
+        remote.cards.append(Card(id: "web-picture", lessonId: "l1", projectId: "p1", pageId: "web-page", kind: "picture", statement: "Web picture"))
+
+        var taken = phone
+        taken.takeAccountCopy(remote)
+        XCTAssertEqual(taken.cards.map(\.id), ["c1", "own-picture"])
+        XCTAssertEqual(taken.cards[1].srs.reps, 4)
+
+        var merged = phone
+        merged.mergeAccountCopy(remote)
+        XCTAssertEqual(merged.cards.map(\.id), ["c1", "own-picture"])
+        XCTAssertEqual(merged.cards[1].srs.reps, 4)
+    }
+
+    func testMergeUnionsRecordsAndKeepsTheGreaterProgress() {
+        var phone = phoneLibrary()
+        phone.profile.name = "Phone"
+        phone.cards[0].srs.reps = 3
+        phone.lessons[0].sessions = 4
+        var remote = phoneLibrary()
+        remote.profile.name = "Web"
+        remote.projects[0].title = "Web title"
+        remote.projects.append(Project(id: "web", title: "Web set", color: .green))
+        remote.pages.append(Page(id: "web-page", projectId: "web", kind: "note", text: "New"))
+        remote.lessons[0].level = 3
+        remote.lessons[0].sessions = 1
+        remote.lessons.append(Lesson(id: "web-lesson", projectId: "web", title: "New", summary: "", order: 0))
+        remote.cards[0].srs.reps = 1
+        remote.cards[0].srs.lapses = 3
+        remote.cards[0].srs.interval = 7
+        remote.cards.append(Card(id: "web-card", lessonId: "web-lesson", projectId: "web", kind: "fact", statement: "New"))
+        remote.cards.append(Card(id: "picture", lessonId: "web-lesson", projectId: "web", kind: "picture", statement: "Picture"))
+        remote.stats.xp = 40
+        remote.stats.dayXP = ["2026-12-01": 9]
+
+        phone.mergeAccountCopy(remote)
+
+        XCTAssertEqual(phone.projects.map(\.id), ["p1", "web"])
+        XCTAssertEqual(phone.projects[0].title, "Biology")
+        XCTAssertEqual(phone.pages.map(\.id), ["pg1", "web-page"])
+        XCTAssertEqual(phone.lessons.map(\.id), ["l1", "web-lesson"])
+        XCTAssertEqual(phone.cards.map(\.id), ["c1", "web-card"])
+        XCTAssertEqual(phone.cards[0].srs, remote.cards[0].srs)
+        XCTAssertEqual(phone.lessons[0].level, 3)
+        XCTAssertEqual(phone.lessons[0].sessions, 4)
+        XCTAssertEqual(phone.profile.name, "Phone")
+        XCTAssertEqual(phone.stats.xp, 40)
+        XCTAssertEqual(phone.stats.dayXP, ["2026-12-01": 9, "2026-12-03": 4])
+
+        var newPhone = Library()
+        newPhone.mergeAccountCopy(remote)
+        XCTAssertEqual(newPhone.profile, remote.profile)
+        XCTAssertTrue(newPhone.profile.onboarded)
+        var unfinished = Library()
+        remote.profile.onboarded = false
+        unfinished.mergeAccountCopy(remote)
+        XCTAssertEqual(unfinished.profile, remote.profile)
+    }
+
+    func testExactCopyDropsDeletedRecordsAndKeepsPicturesAndUnreadFields() throws {
+        var web = webCopy()
+        let remotePicture = try XCTUnwrap(record(web, "cards", "c9"))
+        var deletedPicture = remotePicture
+        deletedPicture["id"] = "deleted-picture"
+        deletedPicture["projectId"] = "deleted"
+        var deletedSet = try XCTUnwrap(record(web, "projects", "p1"))
+        deletedSet["id"] = "deleted"
+        var deletedLesson = try XCTUnwrap(record(web, "lessons", "l1"))
+        deletedLesson["id"] = "deleted-lesson"
+        var deletedCard = remotePicture
+        deletedCard["id"] = "deleted-card"
+        deletedCard["kind"] = "fact"
+        var matchingCard = deletedCard
+        matchingCard["id"] = "c1"
+        var webSchedule = try XCTUnwrap(matchingCard["srs"] as? [String: Any])
+        webSchedule["stability"] = 12.5
+        matchingCard["srs"] = webSchedule
+        web["projects"] = [try XCTUnwrap(record(web, "projects", "p1")), deletedSet]
+        web["lessons"] = [try XCTUnwrap(record(web, "lessons", "l1")), deletedLesson]
+        // A picture card whose page this iPhone deleted (its set stays) goes with the page.
+        var deletedPagePicture = remotePicture
+        deletedPagePicture["id"] = "deleted-page-picture"
+        deletedPagePicture["pageId"] = "deleted-page"
+        web["cards"] = [remotePicture, deletedPicture, deletedCard, matchingCard, deletedPagePicture]
+        // The iPhone has the web page c9 shows (without its picture), as a sync brings it in.
+        var phone = phoneLibrary()
+        phone.pages.append(Page(id: "pg2", projectId: "p1", kind: "pdf", text: "Ribosomes build proteins."))
+
+        let copy = try AccountSave.exactCopy(phone, over: web)
+
+        XCTAssertEqual(ids(copy, "projects"), ["p1"])
+        XCTAssertEqual(ids(copy, "pages"), ["pg1", "pg2"])
+        XCTAssertEqual(ids(copy, "lessons"), ["l1"])
+        XCTAssertEqual(ids(copy, "cards"), ["c1", "c9"])
+        XCTAssertEqual(try JSONSerialization.data(withJSONObject: XCTUnwrap(record(copy, "cards", "c9")), options: .sortedKeys),
+                       try JSONSerialization.data(withJSONObject: remotePicture, options: .sortedKeys))
+        XCTAssertEqual(record(copy, "pages", "pg1")?["kindleLocation"] as? [Int], [10, 12])
+        XCTAssertNil(record(copy, "pages", "pg1")?["image"])
+        XCTAssertNil(record(copy, "projects", "p1")?["goalDate"])
+        XCTAssertEqual((record(copy, "cards", "c1")?["srs"] as? [String: Any])?["stability"] as? Double, 12.5)
+        XCTAssertEqual((copy["stats"] as? [String: Any])?["xp"] as? Int, 10)
+        XCTAssertEqual((copy["profile"] as? [String: Any])?["pendingGoalDate"] as? String, "2027-01-10")
+        XCTAssertEqual((copy["events"] as? [Any])?.count, 0)
+        XCTAssertThrowsError(try AccountSave.exactCopy(phoneLibrary(), over: ["cards": "invalid"]))
+    }
+
+    func testSyncSequenceAcrossTwoDevices() throws {
+        struct Device {
+            var library: Library
+            var state = AccountSave.DeviceState()
+        }
+        let initial = phoneLibrary()
+        var a = Device(library: initial)
+        var b = Device(library: Library())
+        var version: Int?
+        var copy: [String: Any]?
+
+        func sync(_ device: inout Device) throws -> AccountSave.SyncStep {
+            let step = device.state.step(version: version, fingerprint: AccountSave.fingerprint(device.library),
+                                         generation: 0)
+            switch step {
+            case .nothing: return step
+            case .take: device.library.takeAccountCopy(try AccountSave.decode(XCTUnwrap(copy)))
+            case .merge: device.library.mergeAccountCopy(try AccountSave.decode(XCTUnwrap(copy)))
+            case .write: break
+            }
+            if step == .merge || step == .write {
+                copy = try AccountSave.exactCopy(device.library, over: copy)
+                version = (version ?? 0) + 1
+            }
+            if step == .take {
+                device.state.version = version
+                device.state.mine = AccountSave.fingerprint(device.library)
+                device.state.generation = 0
+            } else {
+                device.state.recordWrite(version: try XCTUnwrap(version), fingerprint: AccountSave.fingerprint(device.library),
+                                         generation: 0, clearReset: false)
+            }
+            return step
+        }
+
+        XCTAssertEqual(try sync(&a), .write)
+        XCTAssertEqual(try sync(&b), .merge)
+        XCTAssertEqual(try sync(&a), .take)
+        XCTAssertEqual(try sync(&b), .nothing)
+
+        a.library.projects.append(Project(id: "a", title: "A", color: .green, category: "Reading"))
+        XCTAssertEqual(try sync(&a), .write)
+        let addedVersion = version
+        XCTAssertEqual(try sync(&b), .take)
+        XCTAssertEqual(version, addedVersion)
+        XCTAssertEqual(b.library.projects.map(\.id), ["p1", "a"])
+
+        b.library.projects.removeAll { $0.id == "a" }
+        XCTAssertEqual(try sync(&b), .write)
+        XCTAssertEqual(try sync(&a), .take)
+        XCTAssertEqual(a.library.projects.map(\.id), ["p1"])
+
+        a.library.projects.append(Project(id: "new-a", title: "New A", color: .green, category: "Reading"))
+        b.library.projects.append(Project(id: "new-b", title: "New B", color: .green, category: "Reading"))
+        XCTAssertEqual(try sync(&a), .write)
+        XCTAssertEqual(try sync(&b), .merge)
+        XCTAssertEqual(try sync(&a), .take)
+        XCTAssertEqual(Set(a.library.projects.map(\.id)), ["p1", "new-a", "new-b"])
+        XCTAssertEqual(a.library.projects, b.library.projects)
+    }
+
+    func testPendingResetWritesOverANewerCopyAndClearsOnlyAfterSuccess() throws {
+        let remote = phoneLibrary()
+        let base = try AccountSave.exactCopy(remote, over: nil)
+        XCTAssertEqual(ids(base, "cards"), ["c1"])
+        var state = AccountSave.DeviceState()
+        state.recordWrite(version: 1, fingerprint: AccountSave.fingerprint(remote), generation: 0, clearReset: false)
+        state.resetPending = true
+        // The same pending intent must survive a relaunch before the account can be reached.
+        state = try JSONDecoder().decode(AccountSave.DeviceState.self, from: JSONEncoder().encode(state))
+        let cleared = Library()
+        let fingerprint = AccountSave.fingerprint(cleared)
+
+        XCTAssertEqual(state.step(version: 2, fingerprint: fingerprint, generation: 1), .write)
+        let replacement = try AccountSave.exactCopy(cleared, over: base)
+        XCTAssertEqual(try AccountSave.decode(replacement), cleared)
+        XCTAssertEqual(state.resetPending, true)
+        XCTAssertEqual(state.step(version: 3, fingerprint: fingerprint, generation: 1), .write)
+        state.recordWrite(version: 4, fingerprint: fingerprint, generation: 1, clearReset: true)
+        XCTAssertNil(state.resetPending)
+        XCTAssertEqual(state.version, 4)
+        XCTAssertEqual(state.mine, fingerprint)
+        XCTAssertEqual(state.step(version: 4, fingerprint: fingerprint, generation: 1), .nothing)
+    }
+
+    func testAnOlderCursorAndASignedOutResetDoNotTurnMissingRecordsIntoDeletions() {
+        let fingerprint = AccountSave.fingerprint(Library())
+        var state = AccountSave.DeviceState(version: 1, mine: fingerprint)
+        XCTAssertEqual(state.step(version: 1, fingerprint: fingerprint, generation: 0), .merge)
+        state.recordWrite(version: 1, fingerprint: fingerprint, generation: 0, clearReset: false)
+        XCTAssertEqual(state.step(version: 1, fingerprint: fingerprint, generation: 0), .nothing)
+        XCTAssertEqual(state.step(version: 1, fingerprint: fingerprint, generation: 1), .merge)
+        XCTAssertNil(state.resetPending)
+    }
+
     func testTheProfileAndStatsMergeLeavesRecordsAlone() {
         var lib = phoneLibrary()
         lib.cards.append(lib.cards[0])

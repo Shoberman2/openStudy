@@ -7,13 +7,19 @@ struct SignInView: View {
     @EnvironmentObject var store: Store
     var onDone: () -> Void
     var onCancel: () -> Void
-    @State private var mode: AccountController.Mode = .create
+    @State private var mode: AccountController.Mode
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
     @State private var message: String?
     @State private var notice: String?
     @FocusState private var focus: Field?
+
+    init(mode: AccountController.Mode = .create, onDone: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        _mode = State(initialValue: mode)
+        self.onDone = onDone
+        self.onCancel = onCancel
+    }
 
     enum Field { case email, password }
 

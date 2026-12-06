@@ -1,15 +1,7 @@
 import CryptoKit
 import Foundation
 
-// MARK: - The library saved to the account from the iPhone (spec 29, on the iPhone in spec 35)
-
-/// The copy of the library the iPhone saves to the account. Pure, so it can be tested.
-///
-/// It is this iPhone's library in its backup form (no picture files, no usage history), plus everything
-/// only the account's copy has, so a save never drops another device's work: projects, pages, lessons and
-/// cards this iPhone doesn't have (picture cards too), and every field the iPhone doesn't read, as the
-/// copy has it (a field the web added later, a page still waiting to be built). Where both have the same
-/// record, this iPhone's version wins.
+/// The iPhone's account backup format and the decisions for live sync (specs 35 and 52).
 public enum AccountSave {
     /// A copy over this size (bytes of JSON) is not saved.
     public static let limit = 8_000_000
@@ -39,26 +31,97 @@ public enum AccountSave {
         return copy
     }
 
-    /// Tells whether the library changed since this iPhone last saved it, without keeping it.
+    /// Compares the library with the last sync without storing another copy of it.
     public static func fingerprint(_ lib: Library) -> String {
         guard let data = try? backupForm(lib).encoded() else { return "" }
-        return "\(data.count):" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return fingerprint(data)
+    }
+
+    static func fingerprint(_ data: Data) -> String {
+        "\(data.count):" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    enum SyncStep: Equatable {
+        case nothing, take, merge, write
+    }
+
+    /// This iPhone's stored cursor for one account. Optional fields read older saved state.
+    struct DeviceState: Codable, Equatable {
+        var version: Int?
+        var mine: String?
+        var savedAt: Date?
+        var status: Status?
+        var logged: Bool?
+        /// Versions sent without a definitive reply, with body fingerprints for new writes.
+        var unanswered: [Int]?
+        var unansweredBodies: [Int: String]?
+        var unansweredGeneration: Int?
+        var tookCopy: Bool?
+        var resetPending: Bool?
+        /// A cursor from before live sync, or from before a local Reset, is not a shared baseline.
+        var generation: Int?
+
+        func step(version remote: Int?, fingerprint: String, generation: Int, ownUnanswered: Bool = false) -> SyncStep {
+            if resetPending == true { return .write }
+            let current = self.generation == generation
+            if remote != nil, (!current || remote != version), !ownUnanswered {
+                return current && fingerprint == mine ? .take : .merge
+            }
+            if current, fingerprint == mine, remote == version, !ownUnanswered { return .nothing }
+            return .write
+        }
+
+        mutating func recordWrite(version: Int, fingerprint: String, generation: Int, clearReset: Bool, now: Date = Date()) {
+            self.version = version
+            mine = fingerprint
+            self.generation = generation
+            savedAt = now
+            status = .saved
+            logged = true
+            tookCopy = false
+            unanswered = nil
+            unansweredBodies = nil
+            unansweredGeneration = nil
+            if clearReset { resetPending = nil }
+        }
     }
 
     public enum Failure: Error, Equatable { case unreadable }
 
-    /// The copy to save: this library over the account's copy (`base`, as JSON; nil when there is none).
+    /// The legacy union copy from spec 35, including records only the account has.
     /// Throws when the account's copy can't be read as a library, so it is never replaced by a guess.
     public static func copy(_ lib: Library, over base: [String: Any]?) throws -> [String: Any] {
         var mine = backupForm(lib)
         if let base {
-            guard JSONSerialization.isValidJSONObject(base), let data = try? JSONSerialization.data(withJSONObject: base),
-                  var theirs = try? Library.decode(data) else { throw Failure.unreadable }
-            // Profile and stats merge as an import does (XP and the days studied, spec 27); records are
-            // added below, as the copy has them.
-            theirs.projects = []; theirs.pages = []; theirs.lessons = []; theirs.cards = []; theirs.events = []
-            mine.mergeProfileAndStats(theirs)
+            mine.mergeProfileAndStats(try decode(base))
         }
+        return try preservingUnread(in: mine, over: base) { _, _ in true }
+    }
+
+    /// Spec 52 writes the synced library exactly. The only account-only records it keeps are
+    /// picture cards whose set and page are still on this iPhone.
+    public static func exactCopy(_ lib: Library, over base: [String: Any]?) throws -> [String: Any] {
+        if let base { _ = try decode(base) }
+        let projects = Set(lib.projects.map(\.id))
+        let pages = Set(lib.pages.map(\.id))
+        return try preservingUnread(in: backupForm(lib), over: base) { part, record in
+            guard part == "cards", record["kind"] as? String == "picture",
+                  let id = record["projectId"] as? String, projects.contains(id) else { return false }
+            // A picture card whose page this iPhone deleted goes with it.
+            return (record["pageId"] as? String).map(pages.contains) ?? true
+        }
+    }
+
+    static func decode(_ json: [String: Any]) throws -> Library {
+        guard JSONSerialization.isValidJSONObject(json),
+              let data = try? JSONSerialization.data(withJSONObject: json),
+              let library = try? Library.decode(data) else { throw Failure.unreadable }
+        return library
+    }
+
+    private static func preservingUnread(
+        in mine: Library, over base: [String: Any]?, keepAccountOnly: (String, [String: Any]) -> Bool
+    ) throws -> [String: Any] {
         guard let data = try? mine.encoded(), var out = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw Failure.unreadable
         }
@@ -87,8 +150,9 @@ public enum AccountSave {
                 }
                 return r
             }
-            // What only the account's copy has, as it has it (all of it, the same id twice included).
-            for r in theirList where !((r["id"] as? String).map(ids.contains) ?? false) { merged.append(r) }
+            for r in theirList where !((r["id"] as? String).map(ids.contains) ?? false) && keepAccountOnly(part, r) {
+                merged.append(r)
+            }
             out[part] = merged
         }
         return out
