@@ -59,6 +59,16 @@ describe("the background question writer (13.6)", () => {
     expect(stored.events.filter((e) => e.name === "questions_written")).toHaveLength(0);
   });
 
+  it("never marks a lesson ahead of time when the writer gives no answer, and opening it still marks it", async () => {
+    access.now = "on";
+    access.written = null;
+    await queueWrites(["l1"]);
+    expect(stored.lessons[0].conceptsWritten).toBeUndefined();
+    await queueWrites(["l1"], true);
+    expect(stored.lessons[0].conceptsWritten).toBe(true);
+    expect(stored.events.at(-1)).toMatchObject({ name: "questions_written", props: { source: "none" } });
+  });
+
   it("marks an opened lesson even with no writer, as before", async () => {
     access.now = "off";
     await queueWrites(["l1"], true);

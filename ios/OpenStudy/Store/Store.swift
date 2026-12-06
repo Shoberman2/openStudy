@@ -434,14 +434,18 @@ final class Store: ObservableObject {
         guard plusAllowed(sample: isSample(lesson.projectId), from: "lesson", then: { [weak self] in self?.start(lesson: lesson) }) else { return }
         begin(lesson)
         // The lesson never waits for a writer: one writes its questions in the background, for next time (spec 13.6).
-        if WrittenConcepts.needsWrittenConcepts(library, lessonId: lesson.id) { queueWrites([lesson.id]) }
+        if WrittenConcepts.needsWrittenConcepts(library, lessonId: lesson.id) { queueWrites([lesson.id], opened: true) }
     }
 
     // MARK: Written questions, in the background (spec 13.6)
 
-    /// Lessons waiting for a writer, and the one it is writing now. One lesson is written at a time.
-    private var writeQueue: [String] = []
+    /// Lessons waiting for a writer, and the one it is writing now. One lesson is written at a time. `opened`: the
+    /// lesson was opened, so it is marked whatever happens; written ahead, it is marked only when a writer answers.
+    private var writeQueue: [(id: String, opened: Bool)] = []
     private var writingNow: String?
+    private var writingOpened = false
+    /// Lessons tried ahead without an answer since the app started: not tried ahead again until it starts again.
+    private var triedAhead: Set<String> = []
 
     /// Writes ahead the lessons coming up (Continue, then the plan), when a writer is on.
     func writeAhead(now: Date = Date()) {
@@ -449,8 +453,12 @@ final class Store: ObservableObject {
         queueWrites(WrittenConcepts.aheadLessons(library, now: now))
     }
 
-    private func queueWrites(_ ids: [String]) {
-        for id in ids where id != writingNow && !writeQueue.contains(id) { writeQueue.append(id) }
+    private func queueWrites(_ ids: [String], opened: Bool = false) {
+        for id in ids {
+            if id == writingNow { writingOpened = writingOpened || opened }
+            else if let i = writeQueue.firstIndex(where: { $0.id == id }) { writeQueue[i].opened = writeQueue[i].opened || opened }
+            else if opened || !triedAhead.contains(id) { writeQueue.append((id: id, opened: opened)) }
+        }
         guard writingNow == nil, !writeQueue.isEmpty else { return }
         Task { await drainWrites() }
     }
@@ -458,16 +466,26 @@ final class Store: ObservableObject {
     private func drainWrites() async {
         guard writingNow == nil else { return }
         while !writeQueue.isEmpty {
-            let id = writeQueue.removeFirst()
+            let job = writeQueue.removeFirst()
+            let id = job.id
+            let server = smartOn ? smartClient : nil
+            // Ahead of time, only when a writer can run now (signed out meanwhile, nothing is tried).
+            guard job.opened || QuestionWriter.available(server: server) else { continue }
             guard WrittenConcepts.needsWrittenConcepts(library, lessonId: id), let lesson = library.lessons.first(where: { $0.id == id }) else { continue }
             writingNow = id
+            writingOpened = job.opened
             let before = resets
             let project = library.project(lesson.projectId)
             let input = QuestionWriter.Input(lessonTitle: lesson.title, projectTitle: project?.title ?? "", projectType: project?.kind ?? "book",
                                              cards: WrittenConcepts.writerInput(library, lessonId: id),
                                              pages: WrittenConcepts.writerPages(library, lessonId: id))
-            let result = await QuestionWriter.write(input, server: smartOn ? smartClient : nil)
+            let result = await QuestionWriter.write(input, server: server)
+            // Read after the wait: the lesson may have been opened meanwhile.
+            let opened = writingOpened
             writingNow = nil
+            writingOpened = false
+            // Written ahead, no answer leaves the lesson as it was; it is marked when it is opened.
+            if !opened && result.source == "none" { triedAhead.insert(id); continue }
             // The library can change while the writer works: nothing after a Reset, and otherwise only if the lesson
             // still needs it, and only to cards that still say what was sent.
             guard resets == before, WrittenConcepts.needsWrittenConcepts(library, lessonId: id) else { continue }
@@ -683,6 +701,7 @@ final class Store: ObservableObject {
     func reset() {
         resets += 1
         writeQueue = []
+        triedAhead = []
         try? FileManager.default.removeItem(at: imagesURL)
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()

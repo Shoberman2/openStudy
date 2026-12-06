@@ -21,7 +21,10 @@ function getHealth() {
   if (!health) {
     healthFailedAt = 0;
     health = fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
-      .then((r) => (r.ok ? r.json() : {}))
+      .then((r) => {
+        if (!r.ok) throw new Error(`health ${r.status}`);
+        return r.json();
+      })
       .then((j: { ai?: boolean; notes?: boolean; account?: boolean }) => ({ ai: !!j.ai, notes: !!j.notes, account: !!j.account }))
       .catch(() => {
         healthFailedAt = Date.now();

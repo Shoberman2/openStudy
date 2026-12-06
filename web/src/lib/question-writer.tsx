@@ -15,26 +15,33 @@ type Writer = {
   commitChange: (fn: (lib: Library) => Library, since: string | undefined) => Promise<Library>;
 };
 
-/** `opened`: the lesson was opened, so it is marked even when no writer runs (as before 2026-12-05). */
+/**
+ * `opened`: the lesson was opened, so it is marked whatever happens (as before 2026-12-05). A lesson
+ * written ahead is marked only when the writer answers: never because no request went out.
+ */
 type Job = { id: string; opened: boolean };
 
 const queue: Job[] = [];
-let current: string | null = null;
+let current: Job | null = null;
 let writer: Writer | null = null;
+/** Lessons this tab tried to write ahead without an answer: not tried ahead again until a reload. */
+const triedAhead = new Set<string>();
 
 /** Queues lessons to be written, once each; the queue runs one lesson at a time. Resolves when this call's run ends. */
 export function queueWrites(ids: string[], opened = false): Promise<void> {
   for (const id of ids) {
-    const queued = queue.find((j) => j.id === id);
+    const queued = current?.id === id ? current : queue.find((j) => j.id === id);
     if (queued) queued.opened ||= opened;
-    else if (id !== current) queue.push({ id, opened });
+    else if (opened || !triedAhead.has(id)) queue.push({ id, opened });
   }
   return drain();
 }
 
-/** Tests only: the library the queue reads and writes. */
+/** Tests only: the library the queue reads and writes, with nothing queued or tried yet. */
 export function setWriterForTests(w: Writer | null): void {
   writer = w;
+  queue.length = 0;
+  triedAhead.clear();
 }
 
 /** Two tabs never pay for the same lesson: each write holds a lock every tab of this site shares. */
@@ -43,7 +50,8 @@ async function withLock(fn: () => Promise<void>): Promise<void> {
   else await fn();
 }
 
-async function writeOne(w: Writer, id: string): Promise<void> {
+async function writeOne(w: Writer, job: Job): Promise<void> {
+  const id = job.id;
   const since = w.resetEpoch();
   // What every tab has stored, read under the lock: another tab may have written this lesson already.
   const lib = await w.readStored(since);
@@ -52,6 +60,12 @@ async function writeOne(w: Writer, id: string): Promise<void> {
   if (!lesson || !project || !needsWrittenConcepts(lib, id)) return;
   const sent = writerInput(lib, id);
   const written = await writeConcepts({ title: lesson.title }, { title: project.title, type: project.type }, sent, writerPages(lib, id));
+  // Ahead of time, no answer (signed out meanwhile, a limit, a failure) leaves the lesson as it was. Read
+  // after the wait: the lesson may have been opened meanwhile.
+  if (!written && !job.opened) {
+    triedAhead.add(id);
+    return;
+  }
   // Applied to what is stored now: only if the lesson still needs it, and only to cards that still say what was sent.
   await w.commitChange(
     (stored) => (needsWrittenConcepts(stored, id) ? applyWrittenConcepts(stored, id, stillCurrent(stored, id, sent, written ?? []), written ? "server" : "none") : stored),
@@ -64,11 +78,11 @@ async function drain(): Promise<void> {
   while (queue.length && writer) {
     const w = writer;
     const job = queue.shift()!;
-    current = job.id;
+    current = job;
     try {
-      // Ahead of time, only when a write will really be sent: a lesson is never marked without a writer.
-      if (!job.opened && (await aiAccess()) !== "on") continue;
-      await withLock(() => writeOne(w, job.id));
+      // Ahead of time, only when a write can be sent (saves taking the lock for nothing).
+      if (!job.opened && (await aiAccess()) !== "on" && !job.opened) continue;
+      await withLock(() => writeOne(w, job));
     } catch {
       // A Reset since the write began, or storage failed: the lesson is tried again later.
     } finally {
