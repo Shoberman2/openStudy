@@ -164,7 +164,7 @@ final class LibrarySafetyTests: XCTestCase {
     /// iPhone's later save, each record not changed since takes the account's version (a page keeps its
     /// picture); what was changed here stays.
     func testTheAccountSettlesAnOlderCopy() throws {
-        var saved = library(["Biology", "Chemistry"])
+        var saved = library(["Biology", "Chemistry", "History"])
         saved.pages = [Page(projectId: saved.projects[0].id, kind: "screenshot", text: "Cells", image: "p1.jpg")]
         try saved.encoded().write(to: dir.appendingPathComponent("library.json"))
         // The library as a launch reads it (a launch fills in what an older file left out).
@@ -175,19 +175,24 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertEqual(store.fallback?.base, base)
         XCTAssertNotNil(store.fallback?.readAt)
         store.library.projects[1].title = "Chemistry 2"
+        store.library.projects.remove(at: 2)
 
         var account = base
+        account.profile.name = "Sam"
         account.projects[0].title = "Biology 101"
         account.projects[1].title = "Chem"
         account.pages[0].text = "Cells and tissues"
         account.pages[0].image = nil
-        account.projects.append(Project(title: "From the web", color: .allCases[2]))
+        account.projects.append(Project(title: "Made after the copy", color: .allCases[2]))
         XCTAssertTrue(store.settleFallback(with: account, newer: true))
-        XCTAssertEqual(store.library.projects.map(\.title), ["Biology 101", "Chemistry 2"], "the account's for what was not changed here")
+        XCTAssertEqual(store.library.projects.map(\.title), ["Biology 101", "Chemistry 2", "Made after the copy"],
+                       "the account's for what was not changed here, what was made after the copy, and History stays deleted")
+        XCTAssertEqual(store.library.profile.name, "Sam")
+        XCTAssertTrue(store.library.profile.onboarded)
         XCTAssertEqual(store.library.pages.map(\.text), ["Cells and tissues"])
         XCTAssertEqual(store.library.pages.map(\.image), ["p1.jpg"], "the picture stays")
         XCTAssertNil(store.fallback)
-        XCTAssertEqual(Store(persist: true, directory: dir).library.projects.map(\.title), ["Biology 101", "Chemistry 2"], "written")
+        XCTAssertEqual(Store(persist: true, directory: dir).library.projects.map(\.title), ["Biology 101", "Chemistry 2", "Made after the copy"], "written")
     }
 
     func testAnOlderAccountCopyChangesNothing() throws {
@@ -219,6 +224,41 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: locked.previousURL.path))
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
         XCTAssertEqual(Store(persist: true, directory: dir).library.projects.map(\.title), ["Biology"])
+    }
+
+    /// Reset writes the empty library before it changes anything: when the disk refuses it, nothing is reset.
+    func testAResetTheDiskRefusesResetsNothing() throws {
+        try library(["Biology"]).encoded().write(to: dir.appendingPathComponent("library.json"))
+        try Data(#"{"projects":[{"id":7}]}"#.utf8).write(to: dir.appendingPathComponent("library-unreadable-1.json"))
+        let store = Store(persist: true, directory: dir)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        store.reset()
+        XCTAssertEqual(store.library.projects.map(\.title), ["Biology"])
+        XCTAssertEqual(store.resets, 0)
+        XCTAssertEqual(store.toast, "Could not delete your books. Try again.")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        XCTAssertEqual(asides().count, 1)
+        XCTAssertEqual(Store(persist: true, directory: dir).library.projects.map(\.title), ["Biology"])
+        store.reset()
+        XCTAssertTrue(store.library.projects.isEmpty)
+        XCTAssertTrue(asides().isEmpty)
+        XCTAssertTrue(Store(persist: true, directory: dir).library.projects.isEmpty)
+    }
+
+    /// A kept file that cannot be opened now may be the newest: nothing comes back and nothing is saved to the account.
+    func testAKeptFileThatCannotBeOpenedHoldsEverything() throws {
+        try library(["Biology"]).encoded().write(to: dir.appendingPathComponent("library.json"))
+        try library(["Biology", "History"]).encoded().write(to: dir.appendingPathComponent("library-unreadable-1.json"))
+        let locked = dir.appendingPathComponent("library-unreadable-2.json")
+        try library(["Biology", "History", "Physics"]).encoded().write(to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path) }
+        let store = Store(persist: true, directory: dir)
+        XCTAssertEqual(store.library.projects.map(\.title), ["Biology"])
+        XCTAssertTrue(store.holdsUnreadLibrary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path)
+        XCTAssertEqual(Set(Store(persist: true, directory: dir).library.projects.map(\.title)), ["Biology", "History", "Physics"])
     }
 
     func testEachSetHasItsSpot() {

@@ -180,7 +180,8 @@ final class Store: ObservableObject {
         var lib = library
         var merged: [URL] = []
         for url in unreadableURLs {
-            guard let data = try? Data(contentsOf: url) else { continue }
+            // A kept file that cannot be opened now may be the newest: nothing comes back until it can.
+            guard let data = try? Data(contentsOf: url) else { return }
             guard let kept = try? Library.decode(data) else {
                 if (try? JSONSerialization.jsonObject(with: data)) != nil { return }
                 continue
@@ -201,7 +202,11 @@ final class Store: ObservableObject {
     /// while there is one, this iPhone's library may be older than the account's copy, so nothing is saved
     /// to the account (spec 50). A file that is not JSON at all cannot come back and does not hold saving.
     var holdsUnreadLibrary: Bool {
-        unreadableURLs.contains { url in (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) } != nil }
+        unreadableURLs.contains { url in
+            // One that cannot be opened now holds too: it may be the newest.
+            guard let data = try? Data(contentsOf: url) else { return true }
+            return (try? JSONSerialization.jsonObject(with: data)) != nil
+        }
     }
 
     /// The first save to the account after this iPhone started from an older copy (spec 50). When the
@@ -210,7 +215,7 @@ final class Store: ObservableObject {
     /// keeps its picture, which stays on this iPhone). Then the note goes and saving goes on as usual.
     /// False when the library could not be written, so nothing is sent.
     func settleFallback(with account: Library?, newer: Bool) -> Bool {
-        guard let fallback else { return true }
+        guard persist, let fallback else { return true }
         if newer, let account {
             func takeBack<T: Identifiable & Equatable>(_ mine: [T], _ base: [T], _ theirs: [T], keep: (T, T) -> T = { $1 }) -> [T] where T.ID == String {
                 let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -229,6 +234,21 @@ final class Store: ObservableObject {
             }
             lib.lessons = takeBack(lib.lessons, fallback.base.lessons, account.lessons)
             lib.cards = takeBack(lib.cards, fallback.base.cards, account.cards)
+            // The profile too, when it was not changed here since.
+            if lib.profile == fallback.base.profile {
+                let onboarded = lib.profile.onboarded || account.profile.onboarded
+                lib.profile = account.profile
+                lib.profile.onboarded = onboarded
+            }
+            // Records made after that copy was read come back as a bring-in does (no picture files); one in
+            // the copy and gone here was deleted here, and stays deleted.
+            var made = account
+            made.projects = account.projects.filter { p in !fallback.base.projects.contains { $0.id == p.id } }
+            made.pages = account.pages.filter { p in !fallback.base.pages.contains { $0.id == p.id } }
+            made.lessons = account.lessons.filter { l in !fallback.base.lessons.contains { $0.id == l.id } }
+            made.cards = account.cards.filter { c in !fallback.base.cards.contains { $0.id == c.id } }
+            made.events = []
+            _ = lib.bringIn(made)
             if lib != library {
                 library = lib
                 guard saveNow() else { return false }
@@ -867,6 +887,14 @@ final class Store: ObservableObject {
     }
 
     func reset() {
+        // The empty library is written before anything changes (spec 50): when the disk refuses it, nothing
+        // is reset and the app says so. A session that could not open its library resets only what it shows.
+        if persist {
+            guard let empty = try? Library().encoded(), writer.write(empty, gen: writer.next()) else {
+                toast = "Could not delete your books. Try again."
+                return
+            }
+        }
         resets += 1
         writeQueue = []
         triedAhead = []
@@ -875,17 +903,17 @@ final class Store: ObservableObject {
         drill = nil
         proofLog = ProofLog()
         library = Library()
-        // Files go only once the empty library is written (spec 50): a session that could not open its
-        // library, or a write the disk refused, leaves the library, its pictures and its kept copies as they were.
-        guard saveNow() else { return }
-        try? FileManager.default.removeItem(at: imagesURL)
-        try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
+        guard persist else { return }
+        saveProofsNow()
+        // The copies kept for an update (spec 50) go first, so none can come back over the empty library;
+        // Reset forgets everything.
+        for url in unreadableURLs { try? FileManager.default.removeItem(at: url) }
+        try? FileManager.default.removeItem(at: fallbackURL)
+        try? FileManager.default.removeItem(at: previousURL)
         // Find books looks at every photo again for the empty library (spec 48).
         try? FileManager.default.removeItem(at: checkedBooksURL)
-        // The copies kept for an update (spec 50) go too: Reset forgets everything.
-        try? FileManager.default.removeItem(at: previousURL)
-        try? FileManager.default.removeItem(at: fallbackURL)
-        for url in unreadableURLs { try? FileManager.default.removeItem(at: url) }
+        try? FileManager.default.removeItem(at: imagesURL)
+        try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
     }
 
     // MARK: The library from the web (spec 31)

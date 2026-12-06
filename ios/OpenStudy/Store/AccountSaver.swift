@@ -138,8 +138,10 @@ final class AccountSaver: ObservableObject {
         // Started from an older copy while a newer library waits for a build that can read it (spec 50):
         // saving now could put older records over the account's.
         if store.holdsUnreadLibrary { return }
-        // Nothing is sent when the library has not changed since this iPhone's last save to this account.
-        if unchanged(AccountSave.fingerprint(store.library), userId) { return }
+        // Nothing is sent when the library has not changed since this iPhone's last save to this account,
+        // unless it started from an older copy: that is settled first (spec 50).
+        let settling = store.persists && store.fallback != nil
+        if !settling, unchanged(AccountSave.fingerprint(store.library), userId) { return }
         for _ in 0..<3 {
             let resets = store.resets
             var base: [String: Any]?
@@ -167,7 +169,7 @@ final class AccountSaver: ObservableObject {
             // A Reset (or another sign-in) while the copy was read: the save is asked for again after this one.
             guard store.resets == resets, signedInId == userId else { requestSave(); return }
             // Started from an older copy (spec 50): the account's copy settles which records are newer first.
-            if store.fallback != nil {
+            if store.persists, store.fallback != nil {
                 var account: Library?
                 if let base {
                     account = (try? JSONSerialization.data(withJSONObject: base)).flatMap { try? Library.decode($0) }
