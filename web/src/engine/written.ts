@@ -37,14 +37,15 @@ export function writerPages(lib: Library, lessonId: string): { id: string; text:
 
 /**
  * Lessons to write ahead, so none waits for a writer when it opens (spec 13.6): the Continue lesson,
- * then the plan's lessons not done yet, today first, that still need writing.
+ * then the plan's lessons not done yet, today first, that still need writing; `skip` (lessons tried
+ * ahead without an answer) is left out before the cap, so it never holds the next ones back.
  */
-export function aheadLessons(lib: Library, now: Date = new Date()): string[] {
+export function aheadLessons(lib: Library, now: Date = new Date(), skip: ReadonlySet<string> = new Set()): string[] {
   const ids: string[] = [];
   const next = continueTarget(lib);
   if (next) ids.push(next.lesson.id);
   for (const d of buildPlan(lib, now).days) for (const it of d.items) if (it.kind === "lesson" && !it.done) ids.push(it.lessonId);
-  return [...new Set(ids)].filter((id) => needsWrittenConcepts(lib, id)).slice(0, WRITE_AHEAD);
+  return [...new Set(ids)].filter((id) => !skip.has(id) && needsWrittenConcepts(lib, id)).slice(0, WRITE_AHEAD);
 }
 
 /**

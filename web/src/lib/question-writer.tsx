@@ -19,7 +19,7 @@ type Writer = {
  * `opened`: the lesson was opened, so it is marked whatever happens (as before 2026-12-05). A lesson
  * written ahead is marked only when the writer answers: never because no request went out.
  */
-type Job = { id: string; opened: boolean };
+type Job = { id: string; opened: boolean; since?: string; known: boolean };
 
 const queue: Job[] = [];
 let current: Job | null = null;
@@ -30,9 +30,12 @@ const triedAhead = new Set<string>();
 /** Queues lessons to be written, once each; the queue runs one lesson at a time. Resolves when this call's run ends. */
 export function queueWrites(ids: string[], opened = false): Promise<void> {
   for (const id of ids) {
-    const queued = current?.id === id ? current : queue.find((j) => j.id === id);
+    // The reset epoch is read when the job is queued: a job from before a Reset never touches the library after it.
+    const since = writer?.resetEpoch();
+    const same = (j: Job) => j.id === id && (!writer || !j.known || j.since === since);
+    const queued = current && same(current) ? current : queue.find(same);
     if (queued) queued.opened ||= opened;
-    else if (opened || !triedAhead.has(id)) queue.push({ id, opened });
+    else if (opened || !triedAhead.has(id)) queue.push({ id, opened, since, known: !!writer });
   }
   return drain();
 }
@@ -52,7 +55,7 @@ async function withLock(fn: () => Promise<void>): Promise<void> {
 
 async function writeOne(w: Writer, job: Job): Promise<void> {
   const id = job.id;
-  const since = w.resetEpoch();
+  const since = job.known ? job.since : w.resetEpoch();
   // What every tab has stored, read under the lock: another tab may have written this lesson already.
   const lib = await w.readStored(since);
   const lesson = lib.lessons.find((l) => l.id === id);
@@ -116,7 +119,7 @@ export function QuestionWriter() {
     if (!ready) return;
     let alive = true;
     void aiAccess().then((access) => {
-      if (alive && access === "on") void queueWrites(aheadLessons(latest.current));
+      if (alive && access === "on") void queueWrites(aheadLessons(latest.current, new Date(), triedAhead));
     });
     return () => {
       alive = false;

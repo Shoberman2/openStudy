@@ -70,15 +70,16 @@ public enum WrittenConcepts {
     public static let aheadLimit = 4
 
     /// Lessons to write ahead, so none waits for a writer when it opens (spec 13.6): the Continue lesson,
-    /// then the plan's lessons not done yet, today first, that still need writing.
-    public static func aheadLessons(_ lib: Library, now: Date = Date()) -> [String] {
+    /// then the plan's lessons not done yet, today first, that still need writing; `skip` (lessons tried ahead without
+    /// an answer) is left out before the cap, so it never holds the next ones back.
+    public static func aheadLessons(_ lib: Library, now: Date = Date(), skip: Set<String> = []) -> [String] {
         var ids: [String] = []
         if let (_, lesson) = lib.continueTarget(now: now) { ids.append(lesson.id) }
         for day in PlanEngine.build(lib, now: now).days {
             for item in day.items where item.kind == .lesson && !item.done { if let id = item.lessonId { ids.append(id) } }
         }
         var seen = Set<String>()
-        return Array(ids.filter { seen.insert($0).inserted && needsWrittenConcepts(lib, lessonId: $0) }.prefix(aheadLimit))
+        return Array(ids.filter { seen.insert($0).inserted && !skip.contains($0) && needsWrittenConcepts(lib, lessonId: $0) }.prefix(aheadLimit))
     }
 
     /// What the writer returned for cards that still say what it was sent: a writer works in the

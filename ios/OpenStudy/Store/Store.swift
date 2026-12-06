@@ -444,18 +444,20 @@ final class Store: ObservableObject {
     private var writeQueue: [(id: String, opened: Bool)] = []
     private var writingNow: String?
     private var writingOpened = false
+    private var writingResets = 0
     /// Lessons tried ahead without an answer since the app started: not tried ahead again until it starts again.
     private var triedAhead: Set<String> = []
 
     /// Writes ahead the lessons coming up (Continue, then the plan), when a writer is on.
     func writeAhead(now: Date = Date()) {
         guard QuestionWriter.available(server: smartOn ? smartClient : nil) else { return }
-        queueWrites(WrittenConcepts.aheadLessons(library, now: now))
+        queueWrites(WrittenConcepts.aheadLessons(library, now: now, skip: triedAhead))
     }
 
     private func queueWrites(_ ids: [String], opened: Bool = false) {
         for id in ids {
-            if id == writingNow { writingOpened = writingOpened || opened }
+            // The job being written belongs to this library only if no Reset came since it began.
+            if id == writingNow && writingResets == resets { writingOpened = writingOpened || opened }
             else if let i = writeQueue.firstIndex(where: { $0.id == id }) { writeQueue[i].opened = writeQueue[i].opened || opened }
             else if opened || !triedAhead.contains(id) { writeQueue.append((id: id, opened: opened)) }
         }
@@ -475,6 +477,7 @@ final class Store: ObservableObject {
             writingNow = id
             writingOpened = job.opened
             let before = resets
+            writingResets = before
             let project = library.project(lesson.projectId)
             let input = QuestionWriter.Input(lessonTitle: lesson.title, projectTitle: project?.title ?? "", projectType: project?.kind ?? "book",
                                              cards: WrittenConcepts.writerInput(library, lessonId: id),
@@ -484,11 +487,13 @@ final class Store: ObservableObject {
             let opened = writingOpened
             writingNow = nil
             writingOpened = false
+            // Nothing after a Reset: the library it was written for is gone.
+            guard resets == before else { continue }
             // Written ahead, no answer leaves the lesson as it was; it is marked when it is opened.
             if !opened && result.source == "none" { triedAhead.insert(id); continue }
-            // The library can change while the writer works: nothing after a Reset, and otherwise only if the lesson
-            // still needs it, and only to cards that still say what was sent.
-            guard resets == before, WrittenConcepts.needsWrittenConcepts(library, lessonId: id) else { continue }
+            // The library can change while the writer works: only if the lesson still needs it, and only to cards that
+            // still say what was sent.
+            guard WrittenConcepts.needsWrittenConcepts(library, lessonId: id) else { continue }
             let kept = WrittenConcepts.stillCurrent(library, lessonId: id, sent: input.cards, written: result.cards)
             library = WrittenConcepts.applyWrittenConcepts(library, lessonId: id, written: kept, source: result.source)
         }

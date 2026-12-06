@@ -48,6 +48,17 @@ final class WriteAheadTests: XCTestCase {
         XCTAssertLessThanOrEqual(WrittenConcepts.aheadLessons(library(lessons, projects: projects), now: now).count, WrittenConcepts.aheadLimit)
     }
 
+    func testLeavesOutTriedLessonsBeforeTheCap() {
+        let lessons = (0..<12).map { Lesson(id: "l\($0)", projectId: "p\($0)", title: "l\($0)", summary: "", order: 0) }
+        let projects = (0..<12).map { Project(id: "p\($0)", title: "P\($0)", color: .blue, createdAt: "2026-12-0\($0 % 5 + 1)T10:00:00.000Z") }
+        let lib = library(lessons, projects: projects)
+        let first = WrittenConcepts.aheadLessons(lib, now: now)
+        XCTAssertEqual(first.count, WrittenConcepts.aheadLimit)
+        let next = WrittenConcepts.aheadLessons(lib, now: now, skip: Set(first))
+        XCTAssertFalse(next.isEmpty)
+        XCTAssertTrue(Set(next).isDisjoint(with: first))
+    }
+
     func testKeepsOnlyAnswersForCardsThatStillSayWhatWasSent() {
         var lib = library([Lesson(id: "a1", projectId: "a", title: "a1", summary: "", order: 0)],
                           projects: [Project(id: "a", title: "A", color: .blue)])

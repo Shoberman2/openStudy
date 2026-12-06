@@ -49,6 +49,17 @@ describe("writing questions ahead (13.6)", () => {
     expect(aheadLessons(lib(lessons, projects), NOW).length).toBeLessThanOrEqual(WRITE_AHEAD);
   });
 
+  it("leaves out lessons already tried before the cap, so they never hold the next ones back", () => {
+    const lessons = Array.from({ length: 12 }, (_, i) => lesson(`l${i}`, `p${i}`, 0));
+    const projects = lessons.map((x, i) => project(x.projectId, `2026-12-0${(i % 5) + 1}T10:00:00Z`));
+    const l = lib(lessons, projects);
+    const first = aheadLessons(l, NOW);
+    expect(first).toHaveLength(WRITE_AHEAD);
+    const next = aheadLessons(l, NOW, new Set(first));
+    expect(next.length).toBeGreaterThan(0);
+    expect(next.some((id) => first.includes(id))).toBe(false);
+  });
+
   it("lists nothing when every lesson is written", () => {
     expect(aheadLessons(lib([lesson("a1", "a", 0, { conceptsWritten: true })], [project("a", "2026-12-05T10:00:00Z")]), NOW)).toEqual([]);
   });
