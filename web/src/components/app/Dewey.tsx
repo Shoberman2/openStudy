@@ -5,6 +5,7 @@
 import { useRef, useState } from "react";
 import type { Library } from "@/engine/types";
 import { Sheet } from "@/components/ui/basics";
+import { useImportQueue } from "@/lib/import-queue";
 import { AskBox } from "./AskBox";
 
 export const DEWEY = "Dewey";
@@ -24,26 +25,29 @@ export function askAllPages(lib: Library) {
   return lib.pages.filter((p) => p.projectId && ids.has(p.projectId));
 }
 
-/** "Ask Dewey" on Home: the owl opens a sheet that asks your notes. */
+/**
+ * "Ask Dewey" on Home: a round button with the owl in the bottom-right corner, as the assistant is on
+ * every Spencer product (spec 46). It opens a sheet that asks your notes.
+ */
 export function AskDewey({ lib, update }: { lib: Library; update: (fn: (l: Library) => Library) => void }) {
   const [open, setOpen] = useState(false);
-  // Closing the sheet gives keyboard focus back to this card, also in Safari, where a click does not focus a button.
+  // Closing the sheet gives keyboard focus back to this button, also in Safari, where a click does not focus a button.
   const card = useRef<HTMLButtonElement>(null);
+  // While files are read, the import line runs along the bottom: the owl sits above it.
+  const { reading } = useImportQueue();
   return (
     <>
       <button
         ref={card}
         type="button"
         onClick={() => setOpen(true)}
-        className="mt-10 flex w-full items-center gap-4 rounded-[16px] border-2 border-line p-4 text-left transition-transform hover:bg-shelf active:translate-y-[1px]"
+        className={`fixed right-4 z-30 grid h-14 w-14 place-items-center rounded-full border-2 border-line bg-paper shadow-[0_8px_24px_rgba(20,22,27,0.10)] transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-[0_10px_28px_rgba(20,22,27,0.14)] active:translate-y-[1px] lg:right-6 ${
+          reading ? "bottom-[calc(env(safe-area-inset-bottom)+72px)]" : "bottom-[calc(env(safe-area-inset-bottom)+20px)] lg:bottom-6"
+        }`}
         aria-label={`Ask ${DEWEY}, the owl, about your notes`}
         data-testid="ask-dewey"
       >
-        <DeweyImage size={64} />
-        <span className="min-w-0">
-          <span className="block text-[20px] font-black">Ask {DEWEY}</span>
-          <span className="block text-[16px] text-muted">Anything about your notes</span>
-        </span>
+        <DeweyImage size={34} />
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={`Ask ${DEWEY}`} returnFocus={card}>
         <div className="flex flex-col items-center pt-2 text-center">

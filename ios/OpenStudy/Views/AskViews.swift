@@ -182,25 +182,23 @@ struct DeweyImage: View {
     }
 }
 
-/// "Ask Dewey" on Home: tap the owl to ask anything about your notes.
-struct AskDeweyCard: View {
+/// "Ask Dewey" on Home: a round button with the owl in the bottom-right corner, as the assistant is on every
+/// Spencer product (spec 46). Tap the owl to ask anything about your notes.
+struct AskDeweyButton: View {
     @EnvironmentObject var store: Store
     @State private var open = false
     @State private var taps = 0
 
     var body: some View {
         Button { taps += 1; open = true } label: {
-            HStack(spacing: 14) {
-                DeweyImage(width: 64)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Ask \(Dewey.name)").font(Typo.headline).foregroundStyle(Palette.ink)
-                    Text("Anything about your notes").font(Typo.rounded(16, .medium)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
+            DeweyImage(width: 34)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Palette.paper))
+                .overlay(Circle().strokeBorder(Palette.line, lineWidth: 2))
+                .shadow(color: Color.black.opacity(0.10), radius: 12, y: 6)
+                .contentShape(Circle())
         }
-        .buttonStyle(TileStyle(minHeight: 92))
+        .buttonStyle(.plain)
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
         .accessibilityLabel("Ask \(Dewey.name), the owl, about your notes")
         .accessibilityIdentifier("ask-dewey")
