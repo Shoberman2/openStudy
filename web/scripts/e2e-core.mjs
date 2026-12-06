@@ -920,6 +920,15 @@ async function folderJourney() {
       Object.keys(sizes).sort().join("|") === "Atomic Habits|Deep Work|Deep Work Notes" && sizes["Atomic Habits"] >= 2 && sizes["Deep Work"] >= 1 && sizes["Deep Work Notes"] >= 1,
       JSON.stringify(sizes),
     );
+    // Filing them all at once keeps them apart too: "Deep Work Notes" never joins the "Deep Work" just made.
+    await f.getByRole("button", { name: /^Create all \d+ study sets$/ }).click();
+    await f.waitForURL(new RegExp(`${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/app/?$`), { timeout: 60_000 });
+    // Home lists each set as a link: its name, then "N topics".
+    const setsAfter = async () =>
+      f.getByRole("link").evaluateAll((els) => els.map((e) => /^(.+?)\d+ topics?\b/.exec(e.textContent?.trim() ?? "")?.[1]).filter(Boolean));
+    await f.getByText("Deep Work Notes").first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const made = await setsAfter();
+    check("Create all makes one study set per folder", ["Atomic Habits", "Deep Work", "Deep Work Notes"].every((t) => made.includes(t)) && made.length === 3, JSON.stringify(made));
   } catch (e) {
     check("folder journey finished", false, String(e).split("\n")[0]);
   } finally {

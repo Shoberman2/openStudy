@@ -317,9 +317,11 @@ function Files({ update }: { update: (fn: (l: Library) => Library) => void }) {
           <p className="font-extrabold">Import stopped before it finished.</p>
           <p className="mt-1 text-[16px] text-muted">
             {interrupted.finished} of {interrupted.total} files were done.{" "}
-            {interrupted.folder
-              ? "Choose the folder again to finish, so every page keeps its folder's set; files already added are skipped."
-              : "Choose the files again to finish; ones already added are skipped."}
+            {interrupted.folder && interrupted.loose
+              ? "Choose the folder again, then the other files, to finish; ones already added are skipped."
+              : interrupted.folder
+                ? "Choose the folder again to finish, so every page keeps its folder's set; files already added are skipped."
+                : "Choose the files again to finish; ones already added are skipped."}
           </p>
           <button className="mt-2 min-h-11 font-extrabold text-blue hover:underline" onClick={queue.dismissInterrupted}>
             Dismiss

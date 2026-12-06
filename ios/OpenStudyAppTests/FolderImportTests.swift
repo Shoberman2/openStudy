@@ -46,6 +46,20 @@ final class FolderImportTests: XCTestCase {
         XCTAssertEqual(event.props?["sets"], .number(2))
     }
 
+    /// "Create all" files folder sets by their exact names: "Biology Lab" never joins the "Biology" it just made.
+    func testCreateAllKeepsFoldersWithSimilarNamesApart() async throws {
+        let (store, _) = importer()
+        let text = "Cells divide by mitosis and meiosis in living things, and each new cell gets a full copy of the genome."
+        store.library.pages = [
+            Folders.titled(Page(id: "b1", kind: "note", text: text), "Biology"),
+            Folders.titled(Page(id: "b2", kind: "note", text: "Lab safety: goggles on, and label every sample before it goes in the centrifuge."), "Biology Lab"),
+        ]
+        await store.organizeAll(Grouper.group(store.library.inbox)) { _, _ in }
+        XCTAssertEqual(store.library.projects.map(\.title).sorted(), ["Biology", "Biology Lab"])
+        XCTAssertNil(store.matchingProject(title: "Biology Labs", author: nil, named: true))
+        XCTAssertEqual(store.matchingProject(title: "biology  lab", author: nil, named: true)?.title, "Biology Lab")
+    }
+
     /// "Choose albums" against the simulator's photo library: needs photo access granted to com.openstudy.shelf
     /// (`xcrun simctl privacy booted grant photos com.openstudy.shelf`); skipped otherwise. Makes two test
     /// albums the first time and reuses them after.

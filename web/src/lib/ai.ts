@@ -143,6 +143,13 @@ export async function suggestGroups(all: GroupPage[], shelfCategories: string[] 
   // Pages with an exact Notes title never need the model.
   if (!pages.length || pages.every((p) => p.suggestedTitle)) return offline();
   if (!(await smartOrganizeOn())) return offline();
+  // Sets named by a folder or album keep their pages (spec 47): only the other pages go to the model.
+  if (pages.some((p) => p.setFrom)) {
+    const named = groupPages(pages.filter((p) => p.setFrom));
+    const rest = await suggestGroups(pages.filter((p) => !p.setFrom), shelfCategories);
+    const keys = new Set(named.map((g) => g.key));
+    return { groups: [...named, ...rest.groups.map((g) => (keys.has(g.key) ? { ...g, key: `${g.key}:2` } : g))], smart: rest.smart };
+  }
   // The route sorts up to 400 pages per call; a whole Notes library is chunked and merged by title.
   type AiGroup = { title: string; author?: string; pageIds: string[]; type?: ProjectType; category?: string };
   const merged = new Map<string, AiGroup>();

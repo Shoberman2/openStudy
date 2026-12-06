@@ -168,11 +168,14 @@ struct SortView: View {
         smartBusy = true
         defer { smartBusy = false }
         // Word pages never go to the server: they always group offline (spec 10.10).
+        // Sets named by a folder or album keep their pages (spec 47): they group offline too.
         let inbox = store.library.inbox
         let wordPages = inbox.filter { !($0.words ?? []).isEmpty }
-        let rest = inbox.filter { ($0.words ?? []).isEmpty }
-        if rest.isEmpty { withAnimation(Motion.quick) { groups = Grouper.group(wordPages) }; return }
-        if let result = await client.sort(rest) { withAnimation(Motion.quick) { groups = (wordPages.isEmpty ? [] : Grouper.group(wordPages)) + result } }
+        let named = inbox.filter { ($0.words ?? []).isEmpty && $0.setFrom != nil }
+        let rest = inbox.filter { ($0.words ?? []).isEmpty && $0.setFrom == nil }
+        let offline = (wordPages.isEmpty ? [] : Grouper.group(wordPages)) + (named.isEmpty ? [] : Grouper.group(named))
+        if rest.isEmpty { withAnimation(Motion.quick) { groups = offline }; return }
+        if let result = await client.sort(rest) { withAnimation(Motion.quick) { groups = offline + result } }
         else { store.toast = "Smart organize is off, using offline sorting" }
     }
 }
@@ -187,7 +190,7 @@ struct GroupCard: View {
 
     var body: some View {
         let pages = group.pageIds.compactMap { id in store.library.pages.first { $0.id == id } }
-        let match = store.matchingProject(title: group.title, author: group.author)
+        let match = store.matchingProject(title: group.title, author: group.author, named: pages.contains { $0.setFrom != nil })
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 TextField("Book title", text: $group.title)

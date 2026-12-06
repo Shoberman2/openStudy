@@ -17,6 +17,9 @@ enum Folders {
         return clean.isEmpty ? nil : clean
     }
 
+    /// A folder's or album's name as a key: case and runs of spaces ignored, punctuation kept.
+    static func nameKey(_ name: String) -> String { cleanName(name.lowercased()) ?? "" }
+
     /// Hidden files and folders (".DS_Store", ".git") are never read.
     static func isHidden(_ path: [String]) -> Bool { path.contains { $0.hasPrefix(".") } }
 
@@ -64,6 +67,10 @@ enum Folders {
                 if placeholder {
                     name = String(name.dropFirst().dropLast(7))
                     file = url.deletingLastPathComponent().appendingPathComponent(name)
+                    // The real name is read later: if something already sits there, it must be a plain file too.
+                    if let real = try? file.resourceValues(forKeys: keys), real.isSymbolicLink == true || real.isRegularFile != true {
+                        leftOut += 1; continue
+                    }
                 }
                 // Read without following links: `url` itself, not what it points to.
                 let values = try? url.resourceValues(forKeys: keys)

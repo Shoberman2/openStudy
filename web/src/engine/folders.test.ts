@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupPages, type GroupPage } from "./grouping";
+import { matchingProject } from "./identity";
 import { byPath, folderSetName, inFolder, isHiddenPath, titleInFolder } from "./folders";
 
 describe("whole folders (spec 47)", () => {
@@ -63,5 +64,23 @@ describe("whole folders (spec 47)", () => {
     expect(sets).toEqual(expect.arrayContaining([["Biology", ["b1", "b3"]], ["Biology Lab", ["b2"]]]));
     expect(sets.find(([, ids]) => ids.includes("s1"))?.[1]).toEqual(["s1", "s2"]);
     expect(groups.length).toBe(3);
+  });
+
+  it("keeps punctuation in folder names, so \"Biology-Lab\" and \"Biology Lab\" are two sets", () => {
+    const page = (id: string, extra: Partial<GroupPage>) => ({ id, kind: "photo" as const, text: "Cells divide by mitosis.", createdAt: "2026-12-05T10:00:00Z", ...extra });
+    const groups = groupPages([
+      page("a", { suggestedTitle: "Biology-Lab", setFrom: "folder" }),
+      page("b", { suggestedTitle: "Biology Lab", setFrom: "folder" }),
+      page("c", { suggestedTitle: "biology  lab", setFrom: "album" }),
+    ]);
+    expect(groups.map((g) => [...g.pageIds].sort()).sort()).toEqual([["a"], ["b", "c"]]);
+  });
+
+  it("files a folder's set into a study set only of exactly its name; other sets still match the same book", () => {
+    const projects = [{ title: "Biology" }, { title: "Sapiens: A Brief History of Humankind" }];
+    expect(matchingProject(projects, "Biology Lab", undefined, true)).toBeUndefined();
+    expect(matchingProject(projects, "biology", undefined, true)?.title).toBe("Biology");
+    expect(matchingProject(projects, "Sapiens", undefined, true)).toBeUndefined();
+    expect(matchingProject(projects, "Sapiens")?.title).toBe("Sapiens: A Brief History of Humankind");
   });
 });

@@ -471,12 +471,16 @@ final class Importer: ObservableObject {
             var copy: URL?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { real in
                 let fm = FileManager.default
+                let plain: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey]
+                // Only a plain file is read: never a link, here or in the copy.
+                let isPlain = { (u: URL) in (try? u.resourceValues(forKeys: plain)).map { $0.isSymbolicLink != true && $0.isRegularFile == true } ?? false }
+                guard isPlain(real) else { return }
                 let dir = fm.temporaryDirectory.appendingPathComponent("folder-import-\(UUID().uuidString)", isDirectory: true)
                 do {
                     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
                     let to = dir.appendingPathComponent(url.lastPathComponent)
                     try fm.copyItem(at: real, to: to)
-                    copy = to
+                    if isPlain(to) { copy = to } else { try? fm.removeItem(at: dir) }
                 } catch { try? fm.removeItem(at: dir) }
             }
             if error != nil, let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()); return nil }

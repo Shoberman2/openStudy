@@ -1,7 +1,7 @@
 // Offline grouping of inbox pages into suggested projects (spec 3.3, extended by 8.3 and 9.5).
 import { categorize, lexiconCategory, sharedFolder } from "./categories";
 import { cleanFileTitle } from "./formats";
-import { authorsConflict, titlesMatch } from "./identity";
+import { authorsConflict, nameKey, titlesMatch } from "./identity";
 import { centroid, cosine, tfidf } from "./tfidf";
 import { STOPWORDS, tokens, words } from "./text";
 import type { PageKind, ProjectType } from "./types";
@@ -146,8 +146,10 @@ export function groupPages(pages: GroupPage[]): SuggestedGroup[] {
     if (k === "unsorted") add("unsorted", p.id, UNSORTED);
     // A renamed Apple Note keeps the author its title named.
     else if (k) {
-      add("t:" + k, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
-      if (p.setFrom) groups.get("t:" + k)!.named = true;
+      // A folder's or album's name keeps its punctuation, so "Biology-Lab" and "Biology Lab" stay two sets.
+      const key = "t:" + (p.setFrom ? nameKey(p.suggestedTitle!) : k);
+      add(key, p.id, p.suggestedTitle!.trim(), pageAuthor(p));
+      if (p.setFrom) groups.get(key)!.named = true;
     } else rest.push(p);
   }
 

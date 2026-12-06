@@ -88,7 +88,14 @@ export function authorsConflict(a?: string | null, b?: string | null): boolean {
   return !!normalizeAuthor(a) && !!normalizeAuthor(b) && !sameAuthor(a, b);
 }
 
-/** The existing project a group belongs to (Sort "Add to", 9.6 extend). */
-export function matchingProject<P extends { title: string; author?: string }>(projects: P[], title: string, author?: string): P | undefined {
+/** A folder's or album's name as a key: case and runs of spaces ignored, punctuation kept ("Biology-Lab" is not "Biology Lab"). */
+export const nameKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * The existing project a group belongs to (Sort "Add to", 9.6 extend). `named`: a folder or album named the
+ * group (spec 47), so only a project of exactly that name takes it.
+ */
+export function matchingProject<P extends { title: string; author?: string }>(projects: P[], title: string, author?: string, named = false): P | undefined {
+  if (named) return projects.find((p) => nameKey(p.title) === nameKey(title) && !authorsConflict(p.author, author));
   return projects.find((p) => titlesMatch(p.title, title) && !authorsConflict(p.author, author));
 }

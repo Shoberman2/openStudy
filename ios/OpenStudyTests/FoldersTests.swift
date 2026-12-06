@@ -89,4 +89,29 @@ final class FoldersTests: XCTestCase {
         XCTAssertEqual(listing.files.map { $0.url.lastPathComponent }, ["notes.md"])
         XCTAssertEqual(listing.leftOut, 2, "the file link and the folder link are left out")
     }
+
+    func testFolderNamesKeepTheirPunctuation() {
+        let text = "Cells divide by mitosis."
+        let groups = Grouper.group([
+            Folders.titled(Page(id: "a", kind: "photo", text: text), "Biology-Lab"),
+            Folders.titled(Page(id: "b", kind: "photo", text: text), "Biology Lab"),
+            Folders.titled(Page(id: "c", kind: "photo", text: text), "biology  lab", from: "album"),
+        ])
+        XCTAssertEqual(groups.map { $0.pageIds.sorted() }.sorted { $0.count < $1.count }, [["a"], ["b", "c"]])
+    }
+
+    func testAnOldICloudPlaceholderNeverReadsALinkInItsPlace() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("os-placeholder-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: base) }
+        let root = base.appendingPathComponent("Books")
+        try fm.createDirectory(at: root.appendingPathComponent("Deep Work"), withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: base.appendingPathComponent("diary.txt"))
+        try Data("x".utf8).write(to: root.appendingPathComponent("Deep Work/.notes.txt.icloud"))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Deep Work/notes.txt"), withDestinationURL: base.appendingPathComponent("diary.txt"))
+        try Data("x".utf8).write(to: root.appendingPathComponent("Deep Work/.ch1.md.icloud"))
+        let listing = Folders.list([root])
+        XCTAssertEqual(listing.files.map { $0.url.lastPathComponent }, ["ch1.md"], "a placeholder with nothing in its place is still listed")
+        XCTAssertEqual(listing.leftOut, 2, "the placeholder whose real name is a link, and the link")
+    }
 }
