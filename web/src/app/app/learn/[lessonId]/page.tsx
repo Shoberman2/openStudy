@@ -51,7 +51,7 @@ function LearnPageSession() {
     };
     start(lib.cards);
     // Spec 13.6: the lesson never waits for a writer. One writes its questions in the background, for next time.
-    if (needsWrittenConcepts(lib, lesson.id)) queueWrites([lesson.id]);
+    if (needsWrittenConcepts(lib, lesson.id)) void queueWrites([lesson.id], true);
   }, [ready, lesson, project, lib, update, drill]);
 
   const sourceFor = useCallback(

@@ -461,15 +461,16 @@ final class Store: ObservableObject {
             let id = writeQueue.removeFirst()
             guard WrittenConcepts.needsWrittenConcepts(library, lessonId: id), let lesson = library.lessons.first(where: { $0.id == id }) else { continue }
             writingNow = id
+            let before = resets
             let project = library.project(lesson.projectId)
             let input = QuestionWriter.Input(lessonTitle: lesson.title, projectTitle: project?.title ?? "", projectType: project?.kind ?? "book",
                                              cards: WrittenConcepts.writerInput(library, lessonId: id),
                                              pages: WrittenConcepts.writerPages(library, lessonId: id))
             let result = await QuestionWriter.write(input, server: smartOn ? smartClient : nil)
             writingNow = nil
-            // The library can change while the writer works: apply only if the lesson still needs it, and only
-            // to cards that still say what was sent.
-            guard WrittenConcepts.needsWrittenConcepts(library, lessonId: id) else { continue }
+            // The library can change while the writer works: nothing after a Reset, and otherwise only if the lesson
+            // still needs it, and only to cards that still say what was sent.
+            guard resets == before, WrittenConcepts.needsWrittenConcepts(library, lessonId: id) else { continue }
             let kept = WrittenConcepts.stillCurrent(library, lessonId: id, sent: input.cards, written: result.cards)
             library = WrittenConcepts.applyWrittenConcepts(library, lessonId: id, written: kept, source: result.source)
         }
@@ -681,6 +682,7 @@ final class Store: ObservableObject {
 
     func reset() {
         resets += 1
+        writeQueue = []
         try? FileManager.default.removeItem(at: imagesURL)
         try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()

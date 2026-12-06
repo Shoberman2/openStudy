@@ -13,13 +13,21 @@ import type { WrittenConcept } from "@/engine/written";
 import { accessToken } from "./auth";
 
 let health: Promise<{ ai: boolean; notes: boolean; account: boolean }> | null = null;
+/** When the last health check failed or timed out: it is asked again a minute later, not never. */
+let healthFailedAt = 0;
 
 function getHealth() {
-  if (!health)
-    health = fetch("/api/health", { cache: "no-store" })
+  if (health && healthFailedAt && Date.now() - healthFailedAt > 60_000) health = null;
+  if (!health) {
+    healthFailedAt = 0;
+    health = fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
       .then((r) => (r.ok ? r.json() : {}))
       .then((j: { ai?: boolean; notes?: boolean; account?: boolean }) => ({ ai: !!j.ai, notes: !!j.notes, account: !!j.account }))
-      .catch(() => ({ ai: false, notes: false, account: false }));
+      .catch(() => {
+        healthFailedAt = Date.now();
+        return { ai: false, notes: false, account: false };
+      });
+  }
   return health;
 }
 
@@ -88,7 +96,7 @@ export async function fetchLocalNotes(): Promise<NotesExport | "permission" | "f
  * One AI request with the account's token. `sent: false` when it was not sent at all (signed out, or
  * this tab is waiting after a limit); `data` is null on any failure, so callers use the offline engine.
  */
-async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { sent: true; data: T | null }> {
+async function ask<T>(url: string, body: unknown, signal?: AbortSignal): Promise<{ sent: false } | { sent: true; data: T | null }> {
   try {
     if (quiet()) return { sent: false };
     const token = await usableToken();
@@ -98,7 +106,7 @@ async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { s
     if (quiet()) return { sent: false };
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (token) headers.authorization = `Bearer ${token}`;
-    const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal });
     if (!r.ok) {
       const no = (await r.json().catch(() => null)) as { error?: string; retryIn?: number } | null;
       // Until the end of the day the server counted on, timed from now, so this device's clock does not matter.
@@ -114,8 +122,8 @@ async function ask<T>(url: string, body: unknown): Promise<{ sent: false } | { s
 }
 
 /** One AI request; null when it was not sent or failed, so callers use the offline engine. */
-async function post<T>(url: string, body: unknown): Promise<T | null> {
-  const r = await ask<T>(url, body);
+async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T | null> {
+  const r = await ask<T>(url, body, signal);
   return r.sent ? r.data : null;
 }
 
@@ -275,8 +283,19 @@ export async function writeConcepts(
   cards: { id: string; text: string; pageId?: string }[],
   pages: { id: string; text: string }[] = [],
 ): Promise<WrittenConcept[] | null> {
-  if (!cards.length || !(await smartOrganizeOn())) return null;
-  const timeout = new Promise<null>((r) => setTimeout(() => r(null), 25_000));
-  const res = await Promise.race([post<{ cards: WrittenConcept[] }>("/api/questions", { lesson, project, cards, pages }), timeout]);
-  return res?.cards ?? null;
+  if (!cards.length) return null;
+  // 25 seconds for the whole attempt, the health check included; a request still out then is stopped.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 25_000);
+  const timedOut = new Promise<null>((r) => stop.signal.addEventListener("abort", () => r(null)));
+  const attempt = (async () => {
+    if (!(await smartOrganizeOn())) return null;
+    const res = await post<{ cards: WrittenConcept[] }>("/api/questions", { lesson, project, cards, pages }, stop.signal);
+    return res?.cards ?? null;
+  })();
+  try {
+    return await Promise.race([attempt, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
