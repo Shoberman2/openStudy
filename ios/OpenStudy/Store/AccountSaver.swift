@@ -135,8 +135,13 @@ final class AccountSaver: ObservableObject {
             return
             #endif
         }
-        // Nothing is sent when the library has not changed since this iPhone's last save to this account.
-        if unchanged(AccountSave.fingerprint(store.library), userId) { return }
+        // Started from an older copy while a newer library waits for a build that can read it (spec 50):
+        // saving now could put older records over the account's.
+        if store.holdsUnreadLibrary { return }
+        // Nothing is sent when the library has not changed since this iPhone's last save to this account,
+        // unless it started from an older copy: that is settled first (spec 50).
+        let settling = store.persists && store.fallback != nil
+        if !settling, unchanged(AccountSave.fingerprint(store.library), userId) { return }
         for _ in 0..<3 {
             let resets = store.resets
             var base: [String: Any]?
@@ -163,10 +168,24 @@ final class AccountSaver: ObservableObject {
             }
             // A Reset (or another sign-in) while the copy was read: the save is asked for again after this one.
             guard store.resets == resets, signedInId == userId else { requestSave(); return }
-            // The library as it is now, read after the copy.
+            // Started from an older copy (spec 50): the account's copy settles which records are newer first.
+            if store.persists, store.fallback != nil {
+                var account: Library?
+                if let base {
+                    account = (try? JSONSerialization.data(withJSONObject: base)).flatMap { try? Library.decode($0) }
+                    guard account != nil else { update(userId) { $0.status = .failed }; return }
+                }
+                let s = Self.state(userId)
+                let readAt = store.fallback?.readAt ?? .distantFuture
+                let own = at.map { v in (v == s.version && (s.savedAt ?? .distantPast) > readAt) || (s.unanswered ?? []).contains(v) } ?? false
+                guard store.settleFallback(with: account, newer: own) else { update(userId) { $0.status = .failed }; return }
+            }
+            // The library as it is now, read after the copy, and on this iPhone's disk before it goes to the
+            // account: the account's copy is never ahead of the library a relaunch reads.
             let lib = store.library
             let mine = AccountSave.fingerprint(lib)
             if unchanged(mine, userId) { return }
+            if store.persists, !store.saveNow() { update(userId) { $0.status = .failed }; return }
             guard let copy = try? AccountSave.copy(lib, over: base) else { update(userId) { $0.status = .failed }; return }
             guard let body = AccountSave.body(copy) else { update(userId) { $0.status = .tooLarge }; return }
             let pages = (copy["pages"] as? [Any])?.count ?? 0

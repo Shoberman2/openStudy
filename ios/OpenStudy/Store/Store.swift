@@ -76,6 +76,22 @@ final class Store: ObservableObject {
 
     let fileURL: URL
     let imagesURL: URL
+    /// The last library this build read whole (spec 50): what an update that cannot read `library.json` starts from.
+    var previousURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("library-previous.json") }
+    /// Libraries an update could not read, kept for a build that can (spec 50).
+    var unreadableURLs: [URL] {
+        let dir = fileURL.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasPrefix("library-unreadable-") && $0.hasSuffix(".json") }.sorted().map { dir.appendingPathComponent($0) }
+    }
+    /// Kept while this iPhone runs on an older copy of its library (spec 50): that copy and when it was read,
+    /// until the first save to the account settles which records are newer.
+    var fallbackURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("library-fallback.json") }
+    struct Fallback: Codable {
+        var base: Library
+        var readAt: Date?
+    }
+    var fallback: Fallback? { (try? Data(contentsOf: fallbackURL)).flatMap { try? JSONDecoder().decode(Fallback.self, from: $0) } }
     private var saveTask: Task<Void, Never>?
     /// This iPhone's proof of recall (spec 36): kept on this iPhone only, never exported or saved to the account.
     @Published private(set) var proofLog = ProofLog()
@@ -85,7 +101,8 @@ final class Store: ObservableObject {
     /// The drill now open: its proof session, the Reset count it began under, its cards and those already
     /// Remembered when it began.
     private var drill: (session: ProofSession, resets: Int, cardIds: Set<String>, rememberedBefore: Set<String>)?
-    private let persist: Bool
+    /// Off for a session that could not open the library file it found (spec 50): nothing is written over it.
+    private var persist: Bool
     /// The library is kept on disk (a demo library in a debug build is kept only in memory).
     var persists: Bool { persist }
 
@@ -105,14 +122,146 @@ final class Store: ObservableObject {
         fileURL = dir.appendingPathComponent("library.json")
         imagesURL = dir.appendingPathComponent("images", isDirectory: true)
         proofsURL = dir.appendingPathComponent("proofs.json")
-        if persist, let data = try? Data(contentsOf: fileURL), let lib = try? Library.decode(data) {
+        // Nothing is ever written over a library this launch could not read (spec 50).
+        let previous = dir.appendingPathComponent("library-previous.json")
+        let lastRead = { (try? Data(contentsOf: previous)).flatMap { try? Library.decode($0) } }
+        // Started from the last copy: noted with that copy and when it was read, once, for the account (spec 50).
+        let fallbackFile = dir.appendingPathComponent("library-fallback.json")
+        let noteFallback = { (lib: Library) in
+            guard !FileManager.default.fileExists(atPath: fallbackFile.path) else { return }
+            let readAt = (try? FileManager.default.attributesOfItem(atPath: previous.path))?[.modificationDate] as? Date
+            if let data = try? JSONEncoder().encode(Fallback(base: lib, readAt: readAt)) { try? data.write(to: fallbackFile, options: .atomic) }
+        }
+        if persist, let data = try? Data(contentsOf: fileURL) {
+            if let lib = try? Library.decode(data) {
+                library = lib
+                try? data.write(to: previous, options: .atomic)
+            } else {
+                // An update that cannot read the library: the file is kept aside for a build that can, and
+                // the last library this iPhone read is used meanwhile. Not kept aside: nothing is written.
+                let aside = dir.appendingPathComponent("library-unreadable-\(Int(Date().timeIntervalSince1970 * 1000)).json")
+                if (try? FileManager.default.moveItem(at: fileURL, to: aside)) != nil {
+                    let last = lastRead()
+                    library = last ?? Library()
+                    if let last { noteFallback(last) }
+                } else {
+                    self.persist = false
+                    library = Library()
+                }
+            }
+        } else if persist, FileManager.default.fileExists(atPath: fileURL.path) {
+            // There, but it cannot be opened now (say, a launch after a restart while the iPhone is still
+            // locked): this session writes nothing, so the file is read as usual next time.
+            self.persist = false
+            library = Library()
+        } else if persist, let lib = lastRead() {
+            // No library file but a last copy: the app stopped after keeping a file aside and before its
+            // first save. It starts from that copy, written back at once.
             library = lib
+            noteFallback(lib)
+            if (try? lib.encoded().write(to: fileURL, options: .atomic)) == nil { self.persist = false }
         } else {
             library = Library()
         }
-        if persist, let data = try? Data(contentsOf: proofsURL), let log = try? JSONDecoder().decode(ProofLog.self, from: data) {
+        // `self.persist`: off when this launch found a library it could not read or keep aside.
+        if self.persist, let data = try? Data(contentsOf: proofsURL), let log = try? JSONDecoder().decode(ProofLog.self, from: data) {
             proofLog = log.checked()
         }
+        restoreUnreadable()
+    }
+
+    /// Libraries an earlier build could not read come back once this build can read them all: merged by id
+    /// into one library, oldest first (their records and profile win, being newer than the copy used
+    /// meanwhile), written through the one writer, and only then published and their files removed. While
+    /// one that a later build might read (valid JSON) is still unreadable, none comes back, so an older
+    /// kept file never lands over a newer one. A file that is not JSON at all cannot come back and waits for nothing.
+    private func restoreUnreadable() {
+        guard persist else { return }
+        var lib = library
+        var merged: [URL] = []
+        for url in unreadableURLs {
+            // A kept file that cannot be opened now may be the newest: nothing comes back until it can.
+            guard let data = try? Data(contentsOf: url) else { return }
+            guard let kept = try? Library.decode(data) else {
+                if (try? JSONSerialization.jsonObject(with: data)) != nil { return }
+                continue
+            }
+            let onboarded = lib.profile.onboarded || kept.profile.onboarded
+            lib.merge(kept)
+            lib.profile = kept.profile
+            lib.profile.onboarded = onboarded
+            merged.append(url)
+        }
+        guard !merged.isEmpty, let out = try? lib.encoded(), writer.write(out, gen: writer.next()) else { return }
+        try? out.write(to: previousURL, options: .atomic)
+        library = lib
+        for url in merged { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// A library kept aside that a later build may still read (a JSON file this build does not understand):
+    /// while there is one, this iPhone's library may be older than the account's copy, so nothing is saved
+    /// to the account (spec 50). A file that is not JSON at all cannot come back and does not hold saving.
+    var holdsUnreadLibrary: Bool {
+        unreadableURLs.contains { url in
+            // One that cannot be opened now holds too: it may be the newest.
+            guard let data = try? Data(contentsOf: url) else { return true }
+            return (try? JSONSerialization.jsonObject(with: data)) != nil
+        }
+    }
+
+    /// The first save to the account after this iPhone started from an older copy (spec 50). When the
+    /// account holds this iPhone's own save made after that copy was read (`newer`), it has the edits the
+    /// unreadable file held: each record not changed here since takes the account's version back (a page
+    /// keeps its picture, which stays on this iPhone). Then the note goes and saving goes on as usual.
+    /// False when the library could not be written, so nothing is sent.
+    func settleFallback(with account: Library?, newer: Bool) -> Bool {
+        guard persist, let fallback else { return true }
+        if newer, let account {
+            func takeBack<T: Identifiable & Equatable>(_ mine: [T], _ base: [T], _ theirs: [T], keep: (T, T) -> T = { $1 }) -> [T] where T.ID == String {
+                let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                let now = Dictionary(theirs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                return mine.map { r in
+                    guard let b = before[r.id], b == r, let t = now[r.id] else { return r }
+                    return keep(r, t)
+                }
+            }
+            var lib = library
+            lib.projects = takeBack(lib.projects, fallback.base.projects, account.projects)
+            lib.pages = takeBack(lib.pages, fallback.base.pages, account.pages) { mine, theirs in
+                var p = theirs
+                p.image = mine.image
+                return p
+            }
+            lib.lessons = takeBack(lib.lessons, fallback.base.lessons, account.lessons)
+            lib.cards = takeBack(lib.cards, fallback.base.cards, account.cards)
+            // The profile too, when it was not changed here since.
+            if lib.profile == fallback.base.profile {
+                let onboarded = lib.profile.onboarded || account.profile.onboarded
+                lib.profile = account.profile
+                lib.profile.onboarded = onboarded
+            }
+            // Records made after that copy was read come back as a bring-in does (no picture files); one in
+            // the copy and gone here was deleted here, and stays deleted.
+            var made = account
+            made.projects = account.projects.filter { p in !fallback.base.projects.contains { $0.id == p.id } }
+            made.pages = account.pages.filter { p in !fallback.base.pages.contains { $0.id == p.id } }
+            made.lessons = account.lessons.filter { l in !fallback.base.lessons.contains { $0.id == l.id } }
+            made.cards = account.cards.filter { c in !fallback.base.cards.contains { $0.id == c.id } }
+            // Only for sets still here: nothing comes back into a set deleted on the iPhone since.
+            let sets = Set(lib.projects.map(\.id) + made.projects.map(\.id))
+            made.pages = made.pages.filter { $0.projectId.map(sets.contains) ?? true }
+            made.lessons = made.lessons.filter { sets.contains($0.projectId) }
+            made.cards = made.cards.filter { sets.contains($0.projectId) }
+            made.events = []
+            _ = lib.bringIn(made)
+            // Written before it is shown and before the note goes: a write the disk refuses changes nothing.
+            if lib != library {
+                guard let data = try? lib.encoded(), writer.write(data, gen: writer.next()) else { return false }
+                library = lib
+            }
+        }
+        try? FileManager.default.removeItem(at: fallbackURL)
+        return true
     }
 
     // MARK: Persistence (debounced atomic writes)
@@ -744,19 +893,33 @@ final class Store: ObservableObject {
     }
 
     func reset() {
+        // The empty library is written before anything changes (spec 50): when the disk refuses it, nothing
+        // is reset and the app says so. A session that could not open its library resets only what it shows.
+        if persist {
+            guard let empty = try? Library().encoded(), writer.write(empty, gen: writer.next()) else {
+                toast = "Could not delete your books. Try again."
+                return
+            }
+        }
         resets += 1
         writeQueue = []
         triedAhead = []
-        try? FileManager.default.removeItem(at: imagesURL)
-        try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
-        // Find books looks at every photo again for the empty library (spec 48).
-        try? FileManager.default.removeItem(at: checkedBooksURL)
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         path = []
         drill = nil
         proofLog = ProofLog()
         library = Library()
-        saveNow()
+        guard persist else { return }
+        saveProofsNow()
+        // The copies kept for an update (spec 50) go first, so none can come back over the empty library;
+        // Reset forgets everything.
+        for url in unreadableURLs { try? FileManager.default.removeItem(at: url) }
+        try? FileManager.default.removeItem(at: fallbackURL)
+        try? FileManager.default.removeItem(at: previousURL)
+        // Find books looks at every photo again for the empty library (spec 48).
+        try? FileManager.default.removeItem(at: checkedBooksURL)
+        try? FileManager.default.removeItem(at: imagesURL)
+        try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
     }
 
     // MARK: The library from the web (spec 31)

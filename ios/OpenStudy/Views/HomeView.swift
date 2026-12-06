@@ -186,14 +186,36 @@ struct HomeView: View {
 
     // MARK: Shelf
 
+    /// Books, classes and courses, and everything else, each on its own shelf (spec 50). The add spine
+    /// stays on the first shelf; an empty shelf says what it is for.
     var shelf: some View {
-        let projects = store.library.projects
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Your shelf").font(Typo.headline).foregroundStyle(Palette.ink)
-                Spacer()
-                Text(projects.allSatisfy { $0.kind == "book" } ? (projects.count == 1 ? "1 book" : "\(projects.count) books") : (projects.count == 1 ? "1 project" : "\(projects.count) projects")).font(Typo.small).foregroundStyle(Palette.muted)
+        let spots = Spots.group(store.library.projects)
+        return VStack(alignment: .leading, spacing: 26) {
+            ForEach(Array(spots.enumerated()), id: \.element.spot.type) { i, s in
+                shelfRow(s.spot, s.projects, adds: i == 0)
             }
+        }
+        .padding(.top, 6)
+    }
+
+    func shelfRow(_ spot: Spots.Spot, _ projects: [Project], adds: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(spot.title).font(Typo.headline).foregroundStyle(Palette.ink)
+                Spacer()
+                if !projects.isEmpty { Text(spot.count(projects.count)).font(Typo.small).foregroundStyle(Palette.muted) }
+            }
+            if projects.isEmpty {
+                Text(spot.empty).font(Typo.body).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            if !projects.isEmpty || adds {
+                shelfBoard(projects, adds: adds)
+            }
+        }
+    }
+
+    func shelfBoard(_ projects: [Project], adds: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .bottom, spacing: 10) {
                     let clusters = Self.clusters(projects)
@@ -209,18 +231,19 @@ struct HomeView: View {
                     } else {
                         spines(Array(projects.enumerated()).map { ($0.offset, $0.element) })
                     }
-                    Button { store.showImport = true } label: { AddSpine(badge: store.inboxCount) }
-                        .buttonStyle(SpineButtonStyle())
-                        .accessibilityLabel("Add a book")
+                    if adds {
+                        Button { store.showImport = true } label: { AddSpine(badge: store.inboxCount) }
+                            .buttonStyle(SpineButtonStyle())
+                            .accessibilityLabel("Add notes")
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
             }
             .padding(.horizontal, -20)
             // The plank.
-            RoundedRectangle(cornerRadius: 4).fill(Palette.line).frame(height: 10).padding(.top, -14)
+            RoundedRectangle(cornerRadius: 4).fill(Palette.line).frame(height: 10).padding(.top, -2)
         }
-        .padding(.top, 6)
     }
 }
 

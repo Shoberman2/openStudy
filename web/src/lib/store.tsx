@@ -165,6 +165,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!ready || opened.current) return;
     opened.current = true;
     update((l) => logEvent(l, "app_open"));
+    // Ask the browser to keep this site's storage (the library) instead of clearing it when space runs
+    // low or the site goes unvisited for a while (spec 50). Browsers may say no; nothing else changes.
+    void navigator.storage?.persist?.().catch(() => false);
   }, [ready, update]);
   useEffect(() => {
     if (!ready) return;

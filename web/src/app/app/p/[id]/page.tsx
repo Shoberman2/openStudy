@@ -111,7 +111,15 @@ export default function ProjectPage() {
       setFinding(false);
     }
   };
-  const setType = (t: "book" | "class" | "other") => update((l) => ({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }));
+  // The spot on Home follows the type; a change is counted to see how often Sort's type is wrong (spec 50).
+  // Read and written against what every tab has stored, so two tabs never count one change twice.
+  const setType = (t: "book" | "class" | "other") =>
+    void commitChange((l) => {
+      const set = l.projects.find((x) => x.id === project.id);
+      const from = set ? (set.type ?? "book") : t;
+      if (from === t) return l;
+      return logEvent({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, type: t } : x)) }, "set_type_changed", { from, type: t });
+    }, resetEpoch()).catch(() => undefined);
 
   return (
     <>

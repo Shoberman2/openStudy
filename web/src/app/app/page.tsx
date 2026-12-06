@@ -7,6 +7,9 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { currentLesson, projectLessons } from "@/engine/library";
 import { LOOKED_UP_ID, lookedUpFacts } from "@/engine/lookup";
+import { bySpot } from "@/engine/spots";
+import type { Library, Project } from "@/engine/types";
+import { useAccount } from "@/lib/account";
 import { buildPlan } from "@/engine/plan";
 import { buildPractice } from "@/engine/session";
 import { useLibrary } from "@/lib/store";
@@ -111,33 +114,23 @@ export default function Home() {
         {projects.length > 0 && !(today && items.length > 0) && <StreakLine streak={streak} />}
 
         {projects.length > 0 && (
-          <section className="mt-12" aria-label="Study sets">
-            <h2 className="text-[22px] font-black">Study sets</h2>
-            <ul className="mt-3 grid grid-cols-1 gap-1">
-              {projects.map((p) => {
-                const lessons = projectLessons(lib, p.id);
-                const next = currentLesson(lessons);
-                // Looked Up (spec 19) lists facts, not topics, and opens its own page.
-                const facts = p.id === LOOKED_UP_ID ? lookedUpFacts(lib).length : 0;
-                const meta =
-                  p.id === LOOKED_UP_ID
-                    ? [`${facts} fact${facts === 1 ? "" : "s"}`]
-                    : [
-                        `${lessons.length} topic${lessons.length === 1 ? "" : "s"}`,
-                        p.goalDate ? `Exam ${shortDate(p.goalDate)}` : null,
-                        next ? `Next up: ${next.title}` : null,
-                      ].filter(Boolean);
-                return (
-                  <li key={p.id}>
-                    <Link href={p.id === LOOKED_UP_ID ? "/app/remember" : `/app/p/${p.id}`} className="block rounded-[14px] px-3 py-3 no-underline hover:bg-shelf">
-                      <span className="block truncate text-[18px] font-extrabold">{p.title}</span>
-                      <span className="block truncate text-[15px] text-muted">{meta.join(" · ")}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 px-3">
+          <>
+            {/* Books, classes and courses, and everything else, each in its own spot (spec 50). */}
+            {bySpot(projects).map((spot) => (
+              <section key={spot.type} className="mt-12" aria-label={spot.title}>
+                <h2 className="text-[22px] font-black">{spot.title}</h2>
+                {spot.projects.length > 0 ? (
+                  <ul className="mt-3 grid grid-cols-1 gap-1">
+                    {spot.projects.map((p) => (
+                      <SetRow key={p.id} p={p} lib={lib} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 px-3 text-[16px] text-muted">{spot.empty}</p>
+                )}
+              </section>
+            ))}
+            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 px-3">
               <Link href="/app/import" className="text-[16px] font-extrabold text-blue hover:underline">
                 Add notes
               </Link>
@@ -145,12 +138,49 @@ export default function Home() {
                 Remember a fact
               </Link>
             </div>
-          </section>
+            <SaveToAccount own={projects.some((p) => !p.sample)} />
+          </>
         )}
 
         {projects.length > 0 && <AskDewey lib={lib} update={update} />}
       </Page>
     </>
+  );
+}
+
+/** One set on Home: its title and a line about it. Looked Up (spec 19) lists facts and opens its own page. */
+function SetRow({ p, lib }: { p: Project; lib: Library }) {
+  const lessons = projectLessons(lib, p.id);
+  const next = currentLesson(lessons);
+  const facts = p.id === LOOKED_UP_ID ? lookedUpFacts(lib).length : 0;
+  const meta =
+    p.id === LOOKED_UP_ID
+      ? [`${facts} fact${facts === 1 ? "" : "s"}`]
+      : [`${lessons.length} topic${lessons.length === 1 ? "" : "s"}`, p.goalDate ? `Exam ${shortDate(p.goalDate)}` : null, next ? `Next up: ${next.title}` : null].filter(Boolean);
+  return (
+    <li>
+      <Link href={p.id === LOOKED_UP_ID ? "/app/remember" : `/app/p/${p.id}`} className="block rounded-[14px] px-3 py-3 no-underline hover:bg-shelf">
+        <span className="block truncate text-[18px] font-extrabold">{p.title}</span>
+        <span className="block truncate text-[15px] text-muted">{meta.join(" · ")}</span>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * Signed out with sets of your own (spec 50): the library is only in this browser, which can clear it,
+ * so Home says so once, quietly, with the way to keep it in an account.
+ */
+function SaveToAccount({ own }: { own: boolean }) {
+  const { account } = useAccount();
+  if (!own || !account || account.billing !== "on" || account.signedIn) return null;
+  return (
+    <p className="mt-8 px-3 text-[16px] text-muted">
+      Your library is only in this browser.{" "}
+      <Link href="/app/signin?next=%2Fapp" className="font-extrabold text-blue hover:underline">
+        Save it to your account
+      </Link>
+    </p>
   );
 }
 
