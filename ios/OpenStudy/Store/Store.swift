@@ -114,22 +114,34 @@ final class Store: ObservableObject {
         fileURL = dir.appendingPathComponent("library.json")
         imagesURL = dir.appendingPathComponent("images", isDirectory: true)
         proofsURL = dir.appendingPathComponent("proofs.json")
+        // Nothing is ever written over a library this launch could not read (spec 50).
+        let previous = dir.appendingPathComponent("library-previous.json")
+        let lastRead = { (try? Data(contentsOf: previous)).flatMap { try? Library.decode($0) } }
         if persist, let data = try? Data(contentsOf: fileURL) {
             if let lib = try? Library.decode(data) {
                 library = lib
-                try? data.write(to: dir.appendingPathComponent("library-previous.json"), options: .atomic)
+                try? data.write(to: previous, options: .atomic)
             } else {
-                // An update that cannot read the library never writes over it (spec 50): the file is kept
-                // aside for a build that can, and the last library this iPhone read is used meanwhile.
+                // An update that cannot read the library: the file is kept aside for a build that can, and
+                // the last library this iPhone read is used meanwhile. Not kept aside: nothing is written.
                 let aside = dir.appendingPathComponent("library-unreadable-\(Int(Date().timeIntervalSince1970 * 1000)).json")
-                try? FileManager.default.moveItem(at: fileURL, to: aside)
-                library = (try? Data(contentsOf: dir.appendingPathComponent("library-previous.json"))).flatMap { try? Library.decode($0) } ?? Library()
+                if (try? FileManager.default.moveItem(at: fileURL, to: aside)) != nil {
+                    library = lastRead() ?? Library()
+                } else {
+                    self.persist = false
+                    library = Library()
+                }
             }
         } else if persist, FileManager.default.fileExists(atPath: fileURL.path) {
             // There, but it cannot be opened now (say, a launch after a restart while the iPhone is still
-            // locked): this session writes nothing, so the file is read as usual next time (spec 50).
+            // locked): this session writes nothing, so the file is read as usual next time.
             self.persist = false
             library = Library()
+        } else if persist, let lib = lastRead() {
+            // No library file but a last copy: the app stopped after keeping a file aside and before its
+            // first save. It starts from that copy, written back at once.
+            library = lib
+            if (try? lib.encoded().write(to: fileURL, options: .atomic)) == nil { self.persist = false }
         } else {
             library = Library()
         }
@@ -139,19 +151,31 @@ final class Store: ObservableObject {
         if persist { restoreUnreadable() }
     }
 
-    /// A library an earlier build could not read comes back once this build can read it, merged by id
-    /// (its records win, being newer than the copy used meanwhile), and is written before its file goes.
+    /// Libraries an earlier build could not read come back once this build can read them: merged by id
+    /// into one library (their records and profile win, being newer than the copy used meanwhile),
+    /// written through the one writer, and only then published and their files removed.
     private func restoreUnreadable() {
+        var lib = library
+        var merged: [URL] = []
         for url in unreadableURLs {
             guard let data = try? Data(contentsOf: url), let kept = try? Library.decode(data) else { continue }
-            var lib = library
+            let onboarded = lib.profile.onboarded || kept.profile.onboarded
             lib.merge(kept)
-            if kept.profile.onboarded { lib.profile.onboarded = true }
-            guard let out = try? lib.encoded(), (try? out.write(to: fileURL, options: .atomic)) != nil else { return }
-            library = lib
-            try? out.write(to: previousURL, options: .atomic)
-            try? FileManager.default.removeItem(at: url)
+            lib.profile = kept.profile
+            lib.profile.onboarded = onboarded
+            merged.append(url)
         }
+        guard !merged.isEmpty, let out = try? lib.encoded(), writer.write(out, gen: writer.next()) else { return }
+        try? out.write(to: previousURL, options: .atomic)
+        library = lib
+        for url in merged { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// A library kept aside that a later build may still read (a JSON file this build does not understand):
+    /// while there is one, this iPhone's library may be older than the account's copy, so nothing is saved
+    /// to the account (spec 50). A file that is not JSON at all cannot come back and does not hold saving.
+    var holdsUnreadLibrary: Bool {
+        unreadableURLs.contains { url in (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) } != nil }
     }
 
     // MARK: Persistence (debounced atomic writes)

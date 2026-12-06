@@ -135,6 +135,9 @@ final class AccountSaver: ObservableObject {
             return
             #endif
         }
+        // Started from an older copy while a newer library waits for a build that can read it (spec 50):
+        // saving now could put older records over the account's.
+        if store.holdsUnreadLibrary { return }
         // Nothing is sent when the library has not changed since this iPhone's last save to this account.
         if unchanged(AccountSave.fingerprint(store.library), userId) { return }
         for _ in 0..<3 {

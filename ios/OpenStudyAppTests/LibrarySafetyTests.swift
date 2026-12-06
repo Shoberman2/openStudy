@@ -69,6 +69,52 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertEqual(Store(persist: true, directory: dir).library.projects.map(\.title), ["Biology"], "read as usual next time")
     }
 
+    func testALaunchAfterTheFileWasKeptAsideStartsFromTheLastCopy() throws {
+        try library(["Biology"]).encoded().write(to: dir.appendingPathComponent("library.json"))
+        _ = Store(persist: true, directory: dir)
+        // The next build keeps the file aside, then stops before its first save.
+        try Data(#"{"projects":[{"id":7}]}"#.utf8).write(to: dir.appendingPathComponent("library.json"))
+        _ = Store(persist: true, directory: dir)
+        XCTAssertEqual(asides().count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("library.json").path), "stopped before its first save")
+        let again = Store(persist: true, directory: dir)
+        XCTAssertEqual(again.library.projects.map(\.title), ["Biology"], "not empty")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("library.json").path), "written back at once")
+    }
+
+    func testNotKeptAsideMeansNothingIsWritten() throws {
+        let url = dir.appendingPathComponent("library.json")
+        let unreadable = Data(#"{"projects":[{"id":7}]}"#.utf8)
+        try unreadable.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        let store = Store(persist: true, directory: dir)
+        XCTAssertFalse(store.persists)
+        XCTAssertFalse(store.saveNow())
+        XCTAssertEqual(try Data(contentsOf: url), unreadable)
+    }
+
+    func testAccountSavingWaitsWhileANewerLibraryIsKept() throws {
+        try library(["Biology"]).encoded().write(to: dir.appendingPathComponent("library.json"))
+        try Data(#"{"projects":[{"id":7}]}"#.utf8).write(to: dir.appendingPathComponent("library-unreadable-1.json"))
+        XCTAssertTrue(Store(persist: true, directory: dir).holdsUnreadLibrary)
+        try Data("not json".utf8).write(to: dir.appendingPathComponent("library-unreadable-1.json"))
+        XCTAssertFalse(Store(persist: true, directory: dir).holdsUnreadLibrary, "a broken file cannot come back, so it holds nothing")
+    }
+
+    func testTheKeptProfileWins() throws {
+        var old = library(["Biology"])
+        old.profile.name = "Old"
+        try old.encoded().write(to: dir.appendingPathComponent("library.json"))
+        var kept = library(["Biology", "History"])
+        kept.profile.name = "Spencer"
+        try kept.encoded().write(to: dir.appendingPathComponent("library-unreadable-1.json"))
+        let store = Store(persist: true, directory: dir)
+        XCTAssertEqual(store.library.profile.name, "Spencer")
+        XCTAssertTrue(store.library.profile.onboarded)
+        XCTAssertFalse(store.holdsUnreadLibrary)
+    }
+
     func testResetForgetsTheKeptCopies() throws {
         try library(["Biology"]).encoded().write(to: dir.appendingPathComponent("library.json"))
         try Data("not a library".utf8).write(to: dir.appendingPathComponent("library-unreadable-1.json"))

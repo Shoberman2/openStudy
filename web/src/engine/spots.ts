@@ -10,8 +10,8 @@ export const SPOTS: Spot[] = [
   { type: "other", title: "Other", empty: "Contacts, chat history and other notes are kept here." },
 ];
 
-/** A set without a type is a book, as everywhere else (spec 3). */
-export const spotOf = (p: Pick<Project, "type">): ProjectType => p.type ?? "book";
+/** A set without a type is a book, as everywhere else (spec 3); a type this version does not know is other. */
+export const spotOf = (p: Pick<Project, "type">): ProjectType => (p.type === undefined || p.type === "book" ? "book" : p.type === "class" ? "class" : "other");
 
 /** Every spot, in order, with its sets in the order given. Empty spots are kept: each has its place. */
 export function bySpot<T extends Pick<Project, "type">>(projects: T[]): (Spot & { projects: T[] })[] {
