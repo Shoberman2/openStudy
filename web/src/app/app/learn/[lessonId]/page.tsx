@@ -1,6 +1,5 @@
 "use client";
 
-import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,10 +8,10 @@ import { logEvent } from "@/engine/library";
 import { addDays, localDay } from "@/engine/util";
 import { buildSession, conceptExercises } from "@/engine/session";
 import type { Card, Grade } from "@/engine/types";
-import { applyWrittenConcepts, needsWrittenConcepts, writerInput, writerPages } from "@/engine/written";
+import { needsWrittenConcepts } from "@/engine/written";
 import { applyGrades, finishLesson, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
-import { writeConcepts } from "@/lib/ai";
+import { queueWrites } from "@/lib/question-writer";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
 import { takeShortlistHandoff, useDrillLog } from "@/lib/drill-log";
@@ -50,17 +49,9 @@ function LearnPageSession() {
       drill.start(ex, lib, { kind: "lesson", cards, shortlist: takeShortlistHandoff(lesson.id) });
       update((l) => logEvent(l, "session_start", { lessonKind: lesson.kind, level: lesson.level, concepts: conceptExercises(ex, cards), projectId: lesson.projectId, lessonId: lesson.id }));
     };
-    if (!needsWrittenConcepts(lib, lesson.id)) return start(lib.cards);
-    // Spec 13.6: a model rewrites the lesson as questions about ideas the first time it is opened.
-    void writeConcepts({ title: lesson.title }, { title: project.title, type: project.type }, writerInput(lib, lesson.id), writerPages(lib, lesson.id)).then((written) => {
-      let cards = lib.cards;
-      update((l) => {
-        const next = applyWrittenConcepts(l, lesson.id, written ?? [], written ? "server" : "none");
-        cards = next.cards;
-        return next;
-      });
-      start(cards);
-    });
+    start(lib.cards);
+    // Spec 13.6: the lesson never waits for a writer. One writes its questions in the background, for next time.
+    if (needsWrittenConcepts(lib, lesson.id)) queueWrites([lesson.id]);
   }, [ready, lesson, project, lib, update, drill]);
 
   const sourceFor = useCallback(
@@ -132,13 +123,6 @@ function LearnPageSession() {
       </SessionComplete>
     );
   }
-  // Shown until the writer is done: applying its result marks the lesson as written (spec 13.6).
-  if (!exercises && needsWrittenConcepts(lib, lesson.id))
-    return (
-      <div className="flex min-h-dvh items-center justify-center gap-3 p-6 font-bold text-muted" aria-busy="true">
-        <LoaderCircle className="animate-spin" size={22} /> Writing questions for {lesson.title}
-      </div>
-    );
   if (!exercises) return <Loading />;
   if (!exercises.length)
     return (

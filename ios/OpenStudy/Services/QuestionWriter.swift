@@ -63,6 +63,15 @@ enum QuestionWriter {
         return Result(cards: [], source: "none")
     }
 
+    /// True when a writer can run now: the server's AI is on, or the on-device model is ready.
+    static func available(server: SmartOrganizeClient?) -> Bool {
+        if server != nil { return true }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) { return SystemLanguageModel.default.availability == .available }
+        #endif
+        return false
+    }
+
     /// The on-device model, or nil when it is missing, not ready or fails.
     static func device(_ input: Input) async -> [WrittenConcept]? {
         #if canImport(FoundationModels)
