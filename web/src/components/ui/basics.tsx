@@ -80,18 +80,14 @@ export function Sheet({ open, onClose, children, label, returnFocus }: { open: b
       if (e.key === "Escape") return onClose();
       const box = panel.current;
       if (!trap || e.key !== "Tab" || !box) return;
+      // Every Tab is moved here, never left to the browser: Safari without keyboard navigation skips
+      // buttons, so its own next stop could be outside the sheet.
+      e.preventDefault();
       const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
-      const at = document.activeElement;
-      if (!items.length) {
-        e.preventDefault();
-        box.focus();
-      } else if (e.shiftKey && (at === items[0] || at === box || !box.contains(at))) {
-        e.preventDefault();
-        items[items.length - 1].focus();
-      } else if (!e.shiftKey && (at === items[items.length - 1] || !box.contains(at))) {
-        e.preventDefault();
-        items[0].focus();
-      }
+      if (!items.length) return box.focus();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = at < 0 ? (e.shiftKey ? items.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+      items[next].focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
