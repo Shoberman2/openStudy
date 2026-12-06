@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTyped, quantity } from "./check";
 import { emptyLibrary, exportLibrary, normalizeLibrary } from "./library";
-import { forgetFact, freeToStudy, LOOKED_UP_ID, LOOKED_UP_LESSON_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
+import { forgetFact, freeCards, freeToStudy, LOOKED_UP_ID, LOOKED_UP_LESSON_ID, lookedUpFacts, lookupExercise, pageSets, rememberFact } from "./lookup";
 import { buildPlan } from "./plan";
 import { buildPractice, buildSession } from "./session";
 
@@ -112,5 +112,28 @@ describe("free to study while Plus is for sale (spec 49)", () => {
     expect(freeToStudy({ id: LOOKED_UP_ID })).toBe(true);
     expect(freeToStudy({ id: "p1" })).toBe(false);
     expect(freeToStudy({ id: "p2", sample: false })).toBe(false);
+  });
+});
+
+describe("Practice without Plus (spec 49)", () => {
+  const lib = rememberFact(emptyLibrary(), { question: "What is the capital of Australia?", answer: "Canberra", from: "assistant" }, new Date("2026-12-06T10:00:00Z"));
+  const own = { id: "bio", title: "Biology", author: "", type: "class" as const, color: "blue", createdAt: "2026-12-01T00:00:00Z" };
+  const sample = { ...own, id: "s1", title: "Sample", sample: true };
+  const ownLesson = { id: "cells", projectId: "bio", title: "Cells", summary: "", kind: "theme" as const, order: 0, level: 0, sessions: 0 };
+  const sampleLesson = { ...ownLesson, id: "s-l", projectId: "s1" };
+  const card = (id: string, projectId: string, lessonId: string) => ({ ...lib.cards[0], id, projectId, lessonId });
+  const mixed = {
+    ...lib,
+    projects: [...lib.projects, own as never, sample as never],
+    lessons: [...lib.lessons, ownLesson, sampleLesson],
+    cards: [...lib.cards, card("c-own", "bio", "cells"), card("c-sample", "s1", "s-l")],
+  };
+  it("reviews the assistant's facts and the samples, never your own sets", () => {
+    expect(freeCards(mixed).map((c) => c.id).sort()).toEqual([lib.cards[0].id, "c-sample"].sort());
+  });
+  it("needs both sets free for Practice both", () => {
+    expect(freeCards(mixed, [LOOKED_UP_LESSON_ID, "s-l"]).length).toBe(2);
+    expect(freeCards(mixed, [LOOKED_UP_LESSON_ID, "cells"])).toEqual([]);
+    expect(freeCards(mixed, ["s-l", "missing"])).toEqual([]);
   });
 });

@@ -565,7 +565,9 @@ final class Store: ObservableObject {
         guard c.lessons.count == 2 else { return }
         guard plusAllowed(sample: c.projects.allSatisfy { isFree($0) }, from: "connection", then: { [weak self] in self?.startConnection(c) }) else { return }
         var rng = SystemRandomNumberGenerator()
-        let ex = SessionBuilder.connection(library.cards(of: c.lessons[0]), library.cards(of: c.lessons[1]), pool: library.cards, profile: library.profile,
+        // Without Plus, the other questions' options come from the free sets too (spec 49).
+        let pool = hasOwnProjects && plusNeeded() ? library.cards.filter { isFree($0.projectId) } : library.cards
+        let ex = SessionBuilder.connection(library.cards(of: c.lessons[0]), library.cards(of: c.lessons[1]), pool: pool, profile: library.profile,
                                            drillProjects: SessionBuilder.drillProjects(library.projects), rng: &rng)
         guard !ex.isEmpty else { return }
         library.log("connection_practice", [:])

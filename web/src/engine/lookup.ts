@@ -13,6 +13,16 @@ export const LOOKED_UP_ID = "lookedup";
  * facts you look up and the facts your AI assistants save go.
  */
 export const freeToStudy = (p: { id: string; sample?: boolean }): boolean => !!p.sample || p.id === LOOKED_UP_ID;
+
+/**
+ * Practice without Plus (spec 49): the cards of the free sets only. "Practice both" (`pair`, two lesson
+ * ids) gets none unless both lessons' sets are free.
+ */
+export function freeCards(lib: Pick<Library, "projects" | "lessons" | "cards">, pair?: [string, string]): Card[] {
+  const free = new Set(lib.projects.filter(freeToStudy).map((p) => p.id));
+  if (pair && !pair.every((id) => free.has(lib.lessons.find((l) => l.id === id)?.projectId ?? ""))) return [];
+  return lib.cards.filter((c) => free.has(c.projectId));
+}
 export const LOOKED_UP_LESSON_ID = "lookedup-facts";
 export const LOOKED_UP_TITLE = "Looked Up";
 /** The id prefix of a fact an assistant saved (spec 43): `rmb-` and its inbox row id. */

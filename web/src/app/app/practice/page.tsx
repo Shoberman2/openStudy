@@ -13,15 +13,24 @@ import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
 import { streakOf } from "@/engine/streak";
-import { freeToStudy } from "@/engine/lookup";
+import { freeCards, freeToStudy } from "@/engine/lookup";
+import { usePlusForSale } from "@/lib/account";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Paywall } from "@/components/app/Paywall";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
 
-/** `only`: review the cards of these sets alone (the free ones, without Plus; spec 49). */
-function PracticePageSession({ only }: { only?: Set<string> }) {
+/** Without Plus and nothing free due: the paywall, once the server says Plus is for sale (spec 24, 49). */
+function NothingFreeDue() {
+  const forSale = usePlusForSale();
+  const router = useRouter();
+  const here = typeof window === "undefined" ? "/app/practice" : window.location.pathname + window.location.search;
+  return <Page>{forSale ? <Paywall from="practice" returnTo={here} onClose={() => router.replace("/app")} /> : <Loading />}</Page>;
+}
+
+/** `freeOnly`: review the cards of the free sets alone (without Plus; spec 49). */
+function PracticePageSession({ freeOnly = false }: { freeOnly?: boolean }) {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
@@ -45,15 +54,14 @@ function PracticePageSession({ only }: { only?: Set<string> }) {
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
     // Cards studied since proof of recall began are asked from memory in a review (spec 26).
     const recall = new Set(Object.keys(lib.webStudy?.exposures ?? {}));
-    const cards = only ? lib.cards.filter((c) => only.has(c.projectId)) : lib.cards;
-    // Without Plus, "Practice both" needs both sets free, as on the iPhone; otherwise the paywall (spec 49).
-    const free = (id: string) => !only || only.has(lib.lessons.find((l) => l.id === id)?.projectId ?? "");
-    const ex = a && b && !(free(a) && free(b)) ? [] : a && b ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
+    // Without Plus, the free sets' cards; "Practice both" needs both sets free, as on the iPhone (spec 49).
+    const cards = freeOnly ? freeCards(lib, a && b ? [a, b] : undefined) : lib.cards;
+    const ex = a && b ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
     setExercises(ex);
     const ids = ex.flatMap((e) => e.cardIds);
     drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
     drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
-  }, [ready, lib, drill, only]);
+  }, [ready, lib, drill, freeOnly]);
 
   const sourceFor = useCallback(
     (ex: Exercise): Source | null => {
@@ -98,12 +106,7 @@ function PracticePageSession({ only }: { only?: Set<string> }) {
     );
   }
   // Without Plus, nothing due in the free sets: the paywall, as before (spec 49).
-  if (!exercises.length && only)
-    return (
-      <Page>
-        <Paywall from="practice" returnTo="/app/practice" onClose={() => router.replace("/app")} />
-      </Page>
-    );
+  if (!exercises.length && freeOnly) return <NothingFreeDue />;
   if (!exercises.length) {
     const next = nextDueDate(lib.cards);
     return (
@@ -134,9 +137,8 @@ function PracticePageSession({ only }: { only?: Set<string> }) {
 export default function PracticePage() {
   const { lib, ready } = useLibrary();
   if (!ready) return <Loading />;
-  const free = new Set(lib.projects.filter(freeToStudy).map((p) => p.id));
   return (
-    <PlusGate locked={lib.projects.some((p) => !freeToStudy(p))} from="practice" free={<PracticePageSession key="free" only={free} />}>
+    <PlusGate locked={lib.projects.some((p) => !freeToStudy(p))} from="practice" free={<PracticePageSession key="free" freeOnly />}>
       <PracticePageSession key="all" />
     </PlusGate>
   );

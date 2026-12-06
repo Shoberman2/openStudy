@@ -20,7 +20,8 @@ export function PlusGate({ locked, from, children, free }: { locked: boolean; fr
   if (!couldNeedPlus(account)) return <>{children}</>;
   // Locked only on a current answer that Plus is for sale, never on the account's own flag. While it is
   // asked, a screen that was free stays open and one that was for sale waits.
-  if (forSale === null) return account.plus ? <Loading /> : <>{children}</>;
+  // The free version is safe on any answer, so it stays open while Plus is asked again (no lost place).
+  if (forSale === null) return account.plus ? (free ? <>{free}</> : <Loading />) : <>{children}</>;
   if (free) return <>{free}</>;
   const here = typeof window === "undefined" ? "/app" : window.location.pathname + window.location.search;
   return (
