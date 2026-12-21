@@ -56,7 +56,13 @@ const mcp = createMcpHandler(
       },
     );
   },
-  { serverInfo: { name: "openstudy-remember", version: "1.0.0" }, instructions: ASSISTANT_INSTRUCTIONS },
+  {
+    serverInfo: { name: "openstudy-remember", version: "1.0.0" },
+    instructions: ASSISTANT_INSTRUCTIONS,
+    // The tools never change while an assistant is connected. Offering to announce changes made each one
+    // hold a stream open until the function timed out, 300 billed seconds at a time.
+    capabilities: { tools: { listChanged: false } },
+  },
 );
 
 // Every request needs a live assistant key; a missing or removed one gets a 401.
