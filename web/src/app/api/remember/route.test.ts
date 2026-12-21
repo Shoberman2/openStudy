@@ -141,4 +141,46 @@ describe("the remember MCP (spec 43)", () => {
     expect(forgotten).toHaveLength(2);
     expect(saved).toHaveLength(0);
   });
+
+  // An assistant may ask to be told when the tools change. They never do, and a stream held open for
+  // that runs, and bills, until the function times out after 300 seconds.
+  it("never holds a stream open for tool changes, and does not offer to", async () => {
+    const modern = (method: string, params: Record<string, unknown> = {}) =>
+      POST(
+        new Request("https://openstudy.test/api/remember", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer osr_key-1",
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2026-07-28",
+            "mcp-method": method,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 7,
+            method,
+            params: {
+              ...params,
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" },
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+        }),
+      );
+    const listen = await modern("subscriptions/listen", { notifications: { toolsListChanged: true } });
+    expect(listen.status).toBe(200);
+    const open = Symbol("still open");
+    const body = await Promise.race([listen.text(), new Promise<typeof open>((r) => setTimeout(() => r(open), 1000))]);
+    expect(body).not.toBe(open);
+    expect(body).toContain('"resultType":"complete"');
+
+    const tools = await modern("tools/list");
+    expect(await tools.text()).toContain('"name":"remember"');
+    const discover = await (await modern("server/discover")).text();
+    expect(discover).toContain('"tools":{"listChanged":false}');
+  });
 });
