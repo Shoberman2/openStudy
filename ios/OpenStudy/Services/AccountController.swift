@@ -129,10 +129,13 @@ final class AccountController: ObservableObject {
         return fresh.billing
     }
 
+    /// A token with less than this left is renewed before it is used.
+    private static let renewAhead: TimeInterval = 120
+
     private func validSession(_ asOf: Int? = nil) async -> AuthSession? {
         let era = asOf ?? epoch
         guard era == epoch, var s = Keychain.session else { return nil }
-        if s.expiresAt.timeIntervalSinceNow < 120, let auth {
+        if s.expiresAt.timeIntervalSinceNow < Self.renewAhead, let auth {
             do {
                 s = try await auth.refresh(s)
                 // Signed out, or in as someone else, meanwhile: this session is gone, so it is not saved back.
@@ -176,9 +179,9 @@ final class AccountController: ObservableObject {
         let current = era == epoch && asked > meUsed
         if current { meUsed = asked }
         if http.statusCode == 401 {
-            // A token that had run out, because it couldn't be renewed just now: that says nothing about the
-            // session, which the next renewal settles.
-            guard s.expiresAt > Date() else { return offline }
+            // A token that was due and couldn't be renewed just now: that says nothing about the session, which the
+            // next renewal settles. Supabase's clock can be a little ahead, so it needn't have run out here yet.
+            guard s.expiresAt.timeIntervalSinceNow >= Self.renewAhead else { return offline }
             if current, asked == meAsked {
                 Keychain.session = nil
                 cached = nil

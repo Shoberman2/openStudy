@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { offlineEntitlement, type CachedEntitlement } from "@/engine/billing";
 import type { Entitlement } from "@/engine/profile";
+import { isRejected } from "./rejected";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -151,8 +152,11 @@ export async function forSaleAnswer(): Promise<boolean> {
 
 export const accountsUp = (): Promise<boolean> => serverConfig().then((c) => c.accounts);
 
-/** The signed-in account and its entitlement, using the cached state when the server is unreachable. */
-export async function fetchMe(): Promise<MeResult> {
+/**
+ * The signed-in account and its entitlement, using the cached state when the server is unreachable.
+ * `renewed`: the session was just renewed because of a 401, so the next one counts.
+ */
+export async function fetchMe(renewed = false): Promise<MeResult> {
   if (!authConfigured()) return { kind: "off" };
   // The server says whether accounts are actually up (a paused database means they are off).
   if (!(await accountsUp())) return { kind: "off" };
@@ -164,10 +168,14 @@ export async function fetchMe(): Promise<MeResult> {
     const r = await fetch("/api/me", { headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
     if (r.status === 503) return { kind: "off" };
     if (r.status === 401) {
+      // The token may only have run out: a clock that is behind keeps it in use here. Supabase has the last
+      // word on the session, when it renews it.
+      const { error } = renewed ? { error: null } : await sb.auth.refreshSession();
       // Only if that session is still the one signed in: a late answer must not sign out someone who
       // signed in since (their own check follows).
       const { data: now } = await sb.auth.getSession();
-      if (now.session && now.session.access_token !== session.access_token) return fetchMe();
+      if (now.session && now.session.access_token !== session.access_token) return fetchMe(true);
+      if (error && !isRejected(error)) throw error;
       await sb.auth.signOut();
       writeCache(null);
       return { kind: "signed-out" };

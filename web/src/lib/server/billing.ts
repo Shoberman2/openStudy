@@ -4,7 +4,7 @@ import "server-only";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { compList, entitlementFor, shouldWrite, type EntitlementRow } from "@/engine/billing";
 import type { Entitlement } from "@/engine/profile";
-import { isRejected } from "./token";
+import { isRejected } from "../rejected";
 
 const supabaseUrl = () => process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
 const serviceKey = () => process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;

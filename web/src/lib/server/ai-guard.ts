@@ -5,7 +5,7 @@ import "server-only";
 import { ACCOUNT_CENTS_PER_DAY, AI_ACTIONS_PER_DAY, centsUp, dailyCapCents, meter, type Meter } from "./ai-cost";
 import { adminClient, billingEnabled } from "./billing";
 import { aiEnabled, noAi, onVercel } from "./claude";
-import { isRejected } from "./token";
+import { isRejected } from "../rejected";
 
 export type AiAction = { meter: Meter; end: () => Promise<void> };
 

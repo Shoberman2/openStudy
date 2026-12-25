@@ -39,15 +39,21 @@ final class StayingSignedInTests: XCTestCase {
     }
 
     func testARenewalSupabaseCouldntDoSignsNobodyOut() async {
-        // No answer, too many requests, down: the token has run out, so the server turns it away.
-        let failures: [(Int, String)?] = [nil, (429, #"{"error_code":"over_request_rate_limit"}"#), (503, "")]
+        // No answer, too many requests, down, or something in front of Supabase Auth.
+        let failures: [(Int, String)?] = [
+            nil, (429, #"{"error_code":"over_request_rate_limit"}"#), (503, ""), (409, #"{"error_code":"conflict"}"#),
+            (401, #"{"message":"Invalid API key"}"#), (404, #"{"message":"no Route matched with those values"}"#),
+        ]
         for renewal in failures {
-            let s = signedIn(for: -60)
-            answer(renewal: renewal) { _ in 401 }
-            let account = AccountController()
-            await account.reload()
-            XCTAssertTrue(account.state.signedIn, "renewal: \(String(describing: renewal))")
-            XCTAssertEqual(Keychain.session?.refreshToken, s.refreshToken)
+            // The token has run out, or is about to: by Supabase's clock it can be over a little earlier.
+            for seconds in [-60, 60] as [TimeInterval] {
+                let s = signedIn(for: seconds)
+                answer(renewal: renewal) { _ in 401 }
+                let account = AccountController()
+                await account.reload()
+                XCTAssertTrue(account.state.signedIn, "renewal: \(String(describing: renewal)), \(seconds)")
+                XCTAssertEqual(Keychain.session?.refreshToken, s.refreshToken)
+            }
         }
         // Supabase is back: the same session goes on.
         answer(renewal: (200, #"{"access_token":"new","refresh_token":"r2","expires_in":3600,"user":{"id":"u1","email":"me@x.com"}}"#)) { $0 == "new" ? 200 : 401 }
@@ -58,17 +64,23 @@ final class StayingSignedInTests: XCTestCase {
     }
 
     func testASessionThatIsOverSignsOut() async {
-        // Supabase turns the renewal down.
-        _ = signedIn(for: -60)
-        answer(renewal: (400, #"{"error_code":"refresh_token_not_found"}"#)) { _ in 401 }
-        var account = AccountController()
-        await account.reload()
-        XCTAssertFalse(account.state.signedIn)
-        XCTAssertNil(Keychain.session)
+        // Supabase turns the renewal down, in today's words or its older ones.
+        let refusals = [
+            #"{"code":400,"error_code":"refresh_token_not_found"}"#, #"{"code":"session_expired"}"#, #"{"error_code":"user_banned"}"#,
+            #"{"error":"invalid_grant","error_description":"Invalid Refresh Token"}"#,
+        ]
+        for refusal in refusals {
+            _ = signedIn(for: -60)
+            answer(renewal: (400, refusal)) { _ in 401 }
+            let account = AccountController()
+            await account.reload()
+            XCTAssertFalse(account.state.signedIn, refusal)
+            XCTAssertNil(Keychain.session, refusal)
+        }
         // The server turns a token away that hadn't run out: signed out on every device, or the account is gone.
         _ = signedIn(for: 3600)
         answer(renewal: nil) { _ in 401 }
-        account = AccountController()
+        let account = AccountController()
         await account.reload()
         XCTAssertFalse(account.state.signedIn)
         XCTAssertNil(Keychain.session)
