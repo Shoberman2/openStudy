@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EntitlementRow } from "@/engine/billing";
+
+// A made-up Stripe and a made-up entitlements table. No account, no key, no network.
+type Sub = { id: string; status: string; customer: string; created: number; cancel_at_period_end: boolean; metadata: { user_id?: string }; items: { data: { current_period_end: number }[] } };
+type Message = { type: string; data: { object: unknown } };
+const inJanuary = 1_800_000_000;
+const sub = (over: Partial<Sub> = {}): Sub => ({
+  id: "sub_1", status: "active", customer: "cus_1", created: 1, cancel_at_period_end: false, metadata: { user_id: "user-1" }, items: { data: [{ current_period_end: inJanuary }] }, ...over,
+});
+let atStripe: Sub[] = [];
+let stripeDown = false;
+let onWrite: (() => void) | null = null;
+let table = new Map<string, EntitlementRow>();
+
+vi.mock("@/lib/server/stripe", () => ({
+  stripeEnabled: () => true,
+  stripe: () => ({
+    webhooks: {
+      constructEventAsync: async (body: string, sig: string) => {
+        if (sig !== "good") throw new Error("bad signature");
+        return JSON.parse(body) as Message;
+      },
+    },
+    subscriptions: {
+      list: async ({ customer }: { customer: string }) => {
+        if (stripeDown) throw new Error("stripe is down");
+        return { data: structuredClone(atStripe.filter((s) => s.customer === customer)) };
+      },
+      retrieve: async (id: string) => {
+        if (stripeDown) throw new Error("stripe is down");
+        return structuredClone(atStripe.find((s) => s.id === id));
+      },
+    },
+  }),
+}));
+vi.mock("@/lib/server/billing", () => ({
+  billingEnabled: () => true,
+  billingOff: () => Response.json({ error: "billing_off" }, { status: 503 }),
+  userIdBy: async (_column: string, customer: string) => [...table.values()].find((r) => r.stripe_customer_id === customer)?.user_id ?? null,
+  writeRow: async (row: EntitlementRow) => {
+    table.set(row.user_id, row);
+    const then = onWrite;
+    onWrite = null;
+    then?.();
+    return true;
+  },
+}));
+
+process.env.STRIPE_WEBHOOK_SECRET = "made-up";
+const { POST } = await import("./route");
+const send = (type: string, object: unknown, sig = "good") =>
+  POST(new Request("https://openstudy.test/api/stripe/webhook", { method: "POST", headers: { "stripe-signature": sig }, body: JSON.stringify({ type, data: { object } }) }));
+
+describe("the Stripe webhook (spec 11.5)", () => {
+  beforeEach(() => {
+    atStripe = [];
+    stripeDown = false;
+    onWrite = null;
+    table = new Map();
+  });
+
+  it("keeps a canceled plan canceled when an older message arrives later", async () => {
+    const before = sub();
+    atStripe = [sub({ cancel_at_period_end: true })];
+    await send("customer.subscription.updated", atStripe[0]);
+    expect(table.get("user-1")?.status).toBe("canceled");
+    expect((await send("customer.subscription.updated", before)).status).toBe(200);
+    expect(table.get("user-1")?.status).toBe("canceled");
+  });
+
+  it("keeps an ended plan ended when an older message arrives later", async () => {
+    const before = sub();
+    atStripe = [sub({ status: "canceled" })];
+    await send("customer.subscription.deleted", atStripe[0]);
+    expect(table.get("user-1")?.status).toBe("expired");
+    await send("customer.subscription.updated", before);
+    expect(table.get("user-1")?.status).toBe("expired");
+  });
+
+  it("does not switch off a new plan when the old, unpaid one ends", async () => {
+    const old = sub({ id: "sub_old", status: "canceled", created: 1 });
+    atStripe = [old, sub({ id: "sub_new", created: 2 })];
+    await send("customer.subscription.deleted", old);
+    expect(table.get("user-1")?.status).toBe("active");
+  });
+
+  it("saves the newest state when a cancellation lands while a message is being saved", async () => {
+    atStripe = [sub()];
+    onWrite = () => (atStripe = [sub({ cancel_at_period_end: true })]);
+    await send("customer.subscription.updated", sub());
+    expect(table.get("user-1")?.status).toBe("canceled");
+  });
+
+  it("ends a plan that Stripe no longer lists, from the message itself", async () => {
+    await send("customer.subscription.deleted", sub({ status: "canceled" }));
+    expect(table.get("user-1")?.status).toBe("expired");
+  });
+
+  it("asks Stripe to send the message again when Stripe can't be read, and saves nothing", async () => {
+    stripeDown = true;
+    expect((await send("customer.subscription.updated", sub())).status).toBe(500);
+    expect((await send("checkout.session.completed", { mode: "subscription", subscription: "sub_1", client_reference_id: "user-1" })).status).toBe(500);
+    expect(table.size).toBe(0);
+  });
+
+  it("starts a plan from a finished checkout", async () => {
+    atStripe = [sub({ metadata: {} })];
+    expect((await send("checkout.session.completed", { mode: "subscription", subscription: "sub_1", client_reference_id: "user-1" })).status).toBe(200);
+    expect(table.get("user-1")).toMatchObject({ status: "active", stripe_customer_id: "cus_1" });
+  });
+
+  it("refuses a message without a good signature", async () => {
+    atStripe = [sub()];
+    expect((await send("customer.subscription.updated", sub(), "forged")).status).toBe(400);
+    expect(table.size).toBe(0);
+  });
+});

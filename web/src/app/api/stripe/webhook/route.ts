@@ -1,7 +1,7 @@
 // Stripe webhook (spec 11.5): signature verified with STRIPE_WEBHOOK_SECRET, then the
-// subscription's state is written to the account's entitlement.
+// customer's subscription, as Stripe has it now, is written to the account's entitlement.
 import type Stripe from "stripe";
-import { stripeRow } from "@/engine/billing";
+import { currentSubscription, stripeRow } from "@/engine/billing";
 import { billingEnabled, billingOff, userIdBy, writeRow } from "@/lib/server/billing";
 import { stripe, stripeEnabled } from "@/lib/server/stripe";
 
@@ -12,6 +12,31 @@ async function userFor(sub: Stripe.Subscription): Promise<string | null> {
   if (fromMeta) return fromMeta;
   const customer = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   return userIdBy("stripe_customer_id", customer);
+}
+
+const rowFor = (userId: string, sub: Stripe.Subscription) => stripeRow(userId, sub as unknown as Parameters<typeof stripeRow>[1]);
+
+/** The customer's deciding subscription, read from Stripe. `seen` stands in when Stripe lists none. */
+async function readCurrent(seen: Stripe.Subscription): Promise<Stripe.Subscription> {
+  const customer = typeof seen.customer === "string" ? seen.customer : seen.customer.id;
+  const { data } = await stripe().subscriptions.list({ customer, status: "all", limit: 100 });
+  return currentSubscription(data) ?? seen;
+}
+
+/**
+ * Stripe does not promise the order of its messages, so a message only says that something changed:
+ * the state inside it can be older than the one already saved. Two messages can also be handled at
+ * the same moment, so the state is read again after saving, until what is saved is what Stripe has.
+ */
+async function saveCurrent(userId: string, seen: Stripe.Subscription): Promise<void> {
+  let saved = "";
+  for (let tries = 0; tries < 4; tries++) {
+    const row = rowFor(userId, await readCurrent(seen));
+    if (JSON.stringify(row) === saved) return;
+    await writeRow(row);
+    saved = JSON.stringify(row);
+  }
+  throw new Error("subscription kept changing");
 }
 
 export async function POST(req: Request) {
@@ -27,22 +52,23 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ error: "bad_signature" }, { status: 400 });
   }
-  let sub: Stripe.Subscription | null = null;
-  if (event.type === "checkout.session.completed") {
-    const s = event.data.object;
-    if (s.mode === "subscription" && s.subscription) {
-      sub = await stripe().subscriptions.retrieve(typeof s.subscription === "string" ? s.subscription : s.subscription.id);
-      if (!sub.metadata?.user_id && s.client_reference_id) sub.metadata = { ...sub.metadata, user_id: s.client_reference_id };
-    }
-  } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
-    sub = event.data.object;
-  }
-  if (!sub) return Response.json({ ok: true });
-  const userId = await userFor(sub);
-  if (!userId) return Response.json({ ok: true });
   try {
-    await writeRow(stripeRow(userId, sub as unknown as Parameters<typeof stripeRow>[1]));
+    let sub: Stripe.Subscription | null = null;
+    if (event.type === "checkout.session.completed") {
+      const s = event.data.object;
+      if (s.mode === "subscription" && s.subscription) {
+        sub = await stripe().subscriptions.retrieve(typeof s.subscription === "string" ? s.subscription : s.subscription.id);
+        if (!sub.metadata?.user_id && s.client_reference_id) sub.metadata = { ...sub.metadata, user_id: s.client_reference_id };
+      }
+    } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
+      sub = event.data.object;
+    }
+    if (!sub) return Response.json({ ok: true });
+    const userId = await userFor(sub);
+    if (!userId) return Response.json({ ok: true });
+    await saveCurrent(userId, sub);
   } catch (e) {
+    // 23503: the account is gone. Anything else answers with an error, so Stripe sends the message again.
     if ((e as { code?: string }).code !== "23503") return Response.json({ error: "server" }, { status: 500 });
   }
   return Response.json({ ok: true });
