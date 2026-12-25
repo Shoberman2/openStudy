@@ -32,19 +32,22 @@ export async function plusPrice(): Promise<string> {
 export const CHECKOUT_LIFE_S = 31 * 60;
 
 /**
- * The account's one Stripe customer, made before its first Checkout. Two Checkouts opened side by side
- * then belong to the same customer, so every plan of the account is in the one list the webhook reads
- * (spec 11.5). Stripe keeps the key for at least a day, far longer than a Checkout page takes payment.
+ * The account's one Stripe customer, made before its first Checkout. Two Checkouts then belong to the
+ * same customer, so every plan of the account is in the one list the webhook reads (spec 11.5).
+ * An earlier customer is found by the account id it carries. Search runs a minute behind, and up to
+ * an hour in an outage. The key covers that: for at least a day it gives the same customer back.
  */
-async function newCustomer(userId: string, email?: string): Promise<string> {
+async function customerOf(userId: string, email?: string): Promise<string> {
+  const { data } = await stripe().customers.search({ query: `metadata["user_id"]:"${userId}"`, limit: 100 });
+  const first = data.filter((c) => !c.deleted).reduce<Stripe.Customer | null>((a, b) => (a && a.created <= b.created ? a : b), null);
   // Stripe refuses a key that comes back with other details, so the email, which can change, is set after.
-  const { id } = await stripe().customers.create({ metadata: { user_id: userId } }, { idempotencyKey: `customer-${userId}` });
-  if (email) await stripe().customers.update(id, { email });
+  const { id } = first ?? (await stripe().customers.create({ metadata: { user_id: userId } }, { idempotencyKey: `customer-${userId}` }));
+  if (email && email !== first?.email) await stripe().customers.update(id, { email });
   return id;
 }
 
 export async function checkoutUrl(opts: { userId: string; email?: string; customer?: string | null; origin: string; trial: boolean }): Promise<string> {
-  const customer = opts.customer ?? (await newCustomer(opts.userId, opts.email));
+  const customer = opts.customer ?? (await customerOf(opts.userId, opts.email));
   const session = await stripe().checkout.sessions.create({
     mode: "subscription",
     line_items: [{ price: await plusPrice(), quantity: 1 }],

@@ -192,7 +192,7 @@ describe("accounts without payments (spec 24)", () => {
     vi.doMock("stripe", () => ({
       default: class {
         prices = { list: async () => ({ data: [{ id: "price_1" }] }) };
-        customers = { create: async () => ({ id: "cus_1" }) };
+        customers = { search: async () => ({ data: [] }), create: async () => ({ id: "cus_1" }) };
         checkout = { sessions: { create } };
       },
     }));
@@ -212,13 +212,16 @@ describe("accounts without payments (spec 24)", () => {
   it("an account has one Stripe customer, however many Checkouts it opens", async () => {
     vi.resetModules();
     // Like Stripe: the same key gives the first customer back, and is refused when the details differ.
+    // A key is forgotten after a day. Search finds a customer by its account id, but not in the first minute.
     const byKey = new Map<string, { id: string; asked: string }>();
+    const findable: { id: string; created: number; email: string | null; metadata: { user_id: string } }[] = [];
     const update = vi.fn(async () => ({}));
     const create = vi.fn(async (params: { customer?: string; customer_email?: string }) => ({ url: `https://checkout.example/${params.customer}` }));
     vi.doMock("stripe", () => ({
       default: class {
         prices = { list: async () => ({ data: [{ id: "price_1" }] }) };
         customers = {
+          search: async ({ query }: { query: string }) => ({ data: findable.filter((c) => query === `metadata["user_id"]:"${c.metadata.user_id}"`) }),
           create: async (params: object, { idempotencyKey }: { idempotencyKey: string }) => {
             const asked = JSON.stringify(params);
             const made = byKey.get(idempotencyKey) ?? { id: `cus_${byKey.size + 1}`, asked };
@@ -240,6 +243,13 @@ describe("accounts without payments (spec 24)", () => {
     expect(await open("u2", "two@example.com")).toBe("https://checkout.example/cus_2");
     expect(await open("u3", "three@example.com", "cus_saved")).toBe("https://checkout.example/cus_saved");
     expect(byKey.size).toBe(2);
+    // The next day the key is gone. The customer made first is found again, also when there are two.
+    byKey.clear();
+    findable.push({ id: "cus_later", created: 20, email: null, metadata: { user_id: "u1" } }, { id: "cus_1", created: 10, email: "new@example.com", metadata: { user_id: "u1" } });
+    update.mockClear();
+    expect(await open("u1", "new@example.com")).toBe("https://checkout.example/cus_1");
+    expect(byKey.size).toBe(0);
+    expect(update).not.toHaveBeenCalled();
     expect(create.mock.calls.every(([params]) => !("customer_email" in params))).toBe(true);
     vi.doUnmock("stripe");
     vi.unstubAllEnvs();
