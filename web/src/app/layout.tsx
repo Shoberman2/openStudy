@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Caveat, Newsreader, Nunito } from "next/font/google";
+import { Visits } from "@/components/Visits";
 import "./globals.css";
 
 const nunito = Nunito({ variable: "--font-nunito", subsets: ["latin"], weight: ["400", "600", "700", "800", "900"] });
@@ -9,6 +10,8 @@ const caveat = Caveat({ variable: "--font-hand", subsets: ["latin"], weight: ["6
 
 export const metadata: Metadata = {
   title: "OpenStudy: anything you want to learn, turned into lessons",
+  // Requests name this site, never the page: an address can carry a sign-in code (spec 53).
+  referrer: "strict-origin",
   description:
     "Drop in book screenshots, class slides, PDFs, or a photo of the whiteboard. OpenStudy sorts it, builds the lessons, and plans your study days until it sticks.",
 };
@@ -29,7 +32,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh">
+        {children}
+        <Visits />
+      </body>
     </html>
   );
 }

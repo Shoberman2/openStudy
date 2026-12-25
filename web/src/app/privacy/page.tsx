@@ -6,7 +6,7 @@ export const dynamic = "force-static";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 4, 2026">
+    <LegalPage title="Privacy Policy" updated="December 25, 2026">
       <p>OpenStudy is built so your study material stays with you. This page says exactly what leaves your device and why.</p>
 
       <h2>Stays on your device</h2>
@@ -29,6 +29,11 @@ export default function PrivacyPage() {
           <strong>Usage data, unless you turn it off in Settings:</strong> what kinds of things you do in the app, as categories and counts. For example: you imported 5 pages from 2 PDFs and 3
           photos, sorted them into a Biology class and a book under Reading, and finished a 4 minute lesson. It is tied to a random ID made by the app, and to your account when you are signed
           in. It never includes the text of your notes, titles, file names, images or answers. We use it to see what people study and what to improve.
+        </li>
+        <li>
+          <strong>Visits to this website, unless you turn usage data off in Settings:</strong> which page was opened, the site or campaign that led here, whether someone moved, tapped,
+          scrolled or typed (this helps tell people apart from automated visits), your country, and your kind of device and browser. Vercel, which runs this website, counts them for us and
+          sets no cookies for it. A count never says who you are or what you are studying.
         </li>
         <li>
           <strong>Your library, when you sign in:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
