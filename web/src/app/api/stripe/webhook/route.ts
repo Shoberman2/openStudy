@@ -16,11 +16,22 @@ async function userFor(sub: Stripe.Subscription): Promise<string | null> {
 
 const rowFor = (userId: string, sub: Stripe.Subscription) => stripeRow(userId, sub as unknown as Parameters<typeof stripeRow>[1]);
 
-/** The customer's deciding subscription, read from Stripe. `seen` stands in when Stripe lists none. */
+/** What Stripe answers, or null when it has no such thing. Any other failure is passed on. */
+const orMissing = <T>(ask: Promise<T>): Promise<T | null> =>
+  ask.catch((e: { code?: string }) => {
+    if (e.code === "resource_missing") return null;
+    throw e;
+  });
+
+/**
+ * The customer's deciding subscription, as Stripe has it now. The message never stands in for it:
+ * when Stripe lists none, the one it is about is asked for by id, and one Stripe no longer has is over.
+ */
 async function readCurrent(seen: Stripe.Subscription): Promise<Stripe.Subscription> {
   const customer = typeof seen.customer === "string" ? seen.customer : seen.customer.id;
-  const { data } = await stripe().subscriptions.list({ customer, status: "all", limit: 100 });
-  return currentSubscription(data) ?? seen;
+  const listed = await orMissing(stripe().subscriptions.list({ customer, status: "all", limit: 100 }));
+  const now = currentSubscription(listed?.data ?? []) ?? (await orMissing(stripe().subscriptions.retrieve(seen.id)));
+  return now ?? { ...seen, status: "canceled" };
 }
 
 /**

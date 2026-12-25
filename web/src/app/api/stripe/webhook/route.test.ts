@@ -9,9 +9,13 @@ const sub = (over: Partial<Sub> = {}): Sub => ({
   id: "sub_1", status: "active", customer: "cus_1", created: 1, cancel_at_period_end: false, metadata: { user_id: "user-1" }, items: { data: [{ current_period_end: inJanuary }] }, ...over,
 });
 let atStripe: Sub[] = [];
+let unlisted: Sub[] = [];
 let stripeDown = false;
+let customerGone = false;
 let onWrite: (() => void) | null = null;
 let table = new Map<string, EntitlementRow>();
+
+const missing = () => Object.assign(new Error("No such object"), { code: "resource_missing" });
 
 vi.mock("@/lib/server/stripe", () => ({
   stripeEnabled: () => true,
@@ -25,11 +29,14 @@ vi.mock("@/lib/server/stripe", () => ({
     subscriptions: {
       list: async ({ customer }: { customer: string }) => {
         if (stripeDown) throw new Error("stripe is down");
+        if (customerGone) throw missing();
         return { data: structuredClone(atStripe.filter((s) => s.customer === customer)) };
       },
       retrieve: async (id: string) => {
         if (stripeDown) throw new Error("stripe is down");
-        return structuredClone(atStripe.find((s) => s.id === id));
+        const found = [...atStripe, ...unlisted].find((s) => s.id === id);
+        if (!found) throw missing();
+        return structuredClone(found);
       },
     },
   }),
@@ -55,7 +62,9 @@ const send = (type: string, object: unknown, sig = "good") =>
 describe("the Stripe webhook (spec 11.5)", () => {
   beforeEach(() => {
     atStripe = [];
+    unlisted = [];
     stripeDown = false;
+    customerGone = false;
     onWrite = null;
     table = new Map();
   });
@@ -92,9 +101,22 @@ describe("the Stripe webhook (spec 11.5)", () => {
     expect(table.get("user-1")?.status).toBe("canceled");
   });
 
-  it("ends a plan that Stripe no longer lists, from the message itself", async () => {
-    await send("customer.subscription.deleted", sub({ status: "canceled" }));
+  it("ends a plan Stripe no longer has, whatever the message says", async () => {
+    for (const status of ["active", "trialing", "canceled"]) {
+      table = new Map();
+      expect((await send("customer.subscription.updated", sub({ status }))).status).toBe(200);
+      expect(table.get("user-1")?.status).toBe("expired");
+    }
+    customerGone = true;
+    table = new Map();
+    await send("customer.subscription.deleted", sub());
     expect(table.get("user-1")?.status).toBe("expired");
+  });
+
+  it("asks for the subscription by its id when Stripe lists none", async () => {
+    unlisted = [sub({ cancel_at_period_end: true })];
+    await send("customer.subscription.updated", sub());
+    expect(table.get("user-1")?.status).toBe("canceled");
   });
 
   it("asks Stripe to send the message again when Stripe can't be read, and saves nothing", async () => {

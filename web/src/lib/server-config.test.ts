@@ -192,6 +192,7 @@ describe("accounts without payments (spec 24)", () => {
     vi.doMock("stripe", () => ({
       default: class {
         prices = { list: async () => ({ data: [{ id: "price_1" }] }) };
+        customers = { create: async () => ({ id: "cus_1" }) };
         checkout = { sessions: { create } };
       },
     }));
@@ -204,6 +205,42 @@ describe("accounts without payments (spec 24)", () => {
     // Stripe creates the session up to a second or two later; it must still be at least 30 minutes away.
     expect(at - (before + 2)).toBeGreaterThanOrEqual(30 * 60);
     expect(at - before).toBeLessThanOrEqual(CHECKOUT_LIFE_S + 2);
+    vi.doUnmock("stripe");
+    vi.unstubAllEnvs();
+  });
+
+  it("an account has one Stripe customer, however many Checkouts it opens", async () => {
+    vi.resetModules();
+    // Like Stripe: the same key gives the first customer back, and is refused when the details differ.
+    const byKey = new Map<string, { id: string; asked: string }>();
+    const update = vi.fn(async () => ({}));
+    const create = vi.fn(async (params: { customer?: string; customer_email?: string }) => ({ url: `https://checkout.example/${params.customer}` }));
+    vi.doMock("stripe", () => ({
+      default: class {
+        prices = { list: async () => ({ data: [{ id: "price_1" }] }) };
+        customers = {
+          create: async (params: object, { idempotencyKey }: { idempotencyKey: string }) => {
+            const asked = JSON.stringify(params);
+            const made = byKey.get(idempotencyKey) ?? { id: `cus_${byKey.size + 1}`, asked };
+            if (made.asked !== asked) throw new Error("idempotency_error");
+            byKey.set(idempotencyKey, made);
+            return { id: made.id };
+          },
+          update,
+        };
+        checkout = { sessions: { create } };
+      },
+    }));
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_probe");
+    const { checkoutUrl } = await import("./server/stripe");
+    const open = (userId: string, email: string, customer?: string) => checkoutUrl({ userId, email, customer, origin: "https://openstudy.example", trial: true });
+    const side = await Promise.all([open("u1", "old@example.com"), open("u1", "new@example.com")]);
+    expect(side).toEqual(["https://checkout.example/cus_1", "https://checkout.example/cus_1"]);
+    expect(update).toHaveBeenLastCalledWith("cus_1", { email: "new@example.com" });
+    expect(await open("u2", "two@example.com")).toBe("https://checkout.example/cus_2");
+    expect(await open("u3", "three@example.com", "cus_saved")).toBe("https://checkout.example/cus_saved");
+    expect(byKey.size).toBe(2);
+    expect(create.mock.calls.every(([params]) => !("customer_email" in params))).toBe(true);
     vi.doUnmock("stripe");
     vi.unstubAllEnvs();
   });
