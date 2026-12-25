@@ -115,7 +115,25 @@ export type StripeSubLike = {
   current_period_end?: number | null;
   items?: { data?: { current_period_end?: number | null }[] };
   customer: string | { id: string };
+  created?: number;
 };
+
+/**
+ * The subscription that decides what a customer has, out of all they ever had. Someone whose card
+ * failed can start a new one while the old one is still past due, and the old one ending later
+ * must not switch off the plan they pay for. Among equals, the newest wins.
+ */
+export function currentSubscription<T extends StripeSubLike>(subs: T[]): T | null {
+  const rank = (s: T) => {
+    if (s.status === "active" || s.status === "trialing") return s.cancel_at_period_end ? 2 : 3;
+    return s.status === "past_due" || s.status === "unpaid" ? 1 : 0;
+  };
+  return subs.reduce<T | null>((best, s) => {
+    if (!best) return s;
+    const by = rank(s) - rank(best) || (s.created ?? 0) - (best.created ?? 0);
+    return by > 0 ? s : best;
+  }, null);
+}
 
 /** Entitlement row from a Stripe subscription (period end lives on the items in newer API versions). */
 export function stripeRow(userId: string, sub: StripeSubLike): EntitlementRow {
