@@ -1,0 +1,26 @@
+{"sets": [
+  {
+    "id": "ask",
+    "name": "Answers from a student's own notes",
+    "about": "The AI answers a student's question from their own notes, and a wrong or made-up answer gets learned for the test.",
+    "run": ["npm", "--prefix", "web", "run", "-s", "eval:ask"],
+    "cases": 24,
+    "bar": 0.9,
+    "asks_ai": true,
+    "keys": ["ANTHROPIC_API_KEY"],
+    "usd": 0.35,
+    "watch": ["web/src/app/api/ask/route.ts", "web/src/lib/server/claude.ts", "web/src/engine/ask.ts", "web/evals/ask.ts", "web/evals/ask.eval.ts", "web/evals/harness.ts"]
+  },
+  {
+    "id": "lessons",
+    "name": "Quiz questions made from a student's pages",
+    "about": "The AI turns a student's pages into quiz questions, and a wrong answer key drills a mistake until it sticks.",
+    "run": ["npm", "--prefix", "web", "run", "-s", "eval:lessons"],
+    "cases": 20,
+    "bar": 0.85,
+    "asks_ai": true,
+    "keys": ["ANTHROPIC_API_KEY"],
+    "usd": 0.35,
+    "watch": ["web/src/app/api/build/route.ts", "web/src/lib/server/claude.ts", "web/evals/lessons.ts", "web/evals/lessons.eval.ts", "web/evals/harness.ts"]
+  }
+]}
