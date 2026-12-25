@@ -50,17 +50,18 @@ export function pageAt(path: string): string {
   return PAGES.includes(page) ? page : "/[not-found]";
 }
 
-// The labels a link uses to name its source: a site, a newsletter, a creator. A label is one word
-// that starts with a letter. A sentence, an email address and anything with a long number in it is
-// dropped.
-const LABELS = ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
+// The labels a link uses to name the site or campaign it stands in, such as "news" or
+// "back-to-school-2026". Not utm_term and utm_content: those are the words somebody searched and
+// the ad they saw. A sentence, an address, a phone number or an id is no label and is dropped.
+const LABELS = ["ref", "utm_source", "utm_medium", "utm_campaign"];
+const LABEL = /^(?=.{1,40}$)(?!(\D*\d){9})[a-z]+\d{0,4}([._-]([a-z]+\d{0,4}|\d{1,4}))*$/i;
 
 function sourceLabels(address: string): string {
   const given = new URL(address).searchParams;
   const kept = new URLSearchParams();
   for (const name of LABELS) {
     const value = given.get(name);
-    if (value && /^(?!.*\d{5})[a-z][\w.-]{0,39}$/i.test(value)) kept.set(name, value);
+    if (value && LABEL.test(value)) kept.set(name, value);
   }
   return kept.toString();
 }
