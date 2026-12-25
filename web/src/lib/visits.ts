@@ -3,7 +3,18 @@
 // Anonymous counts of visits to the website (spec 53), in Vercel Web Analytics: which page, and
 // whether a person was there. Never a set, a lesson, or anything typed or added.
 import { inject, pageview, track, type BeforeSendEvent } from "@vercel/analytics";
-import { sharingUsage } from "./events";
+
+/**
+ * "Share usage data" is on, and this browser would remember it being switched off. One that stores
+ * nothing would forget it with the next page, so nothing is counted there.
+ */
+function sharing(): boolean {
+  try {
+    return localStorage.getItem("openstudy.shareUsage") !== "off";
+  } catch {
+    return false;
+  }
+}
 
 // Every page of the website, a set's or a lesson's own id as [id]. visits.test.ts compares this
 // with src/app.
@@ -58,10 +69,10 @@ function sourceLabels(address: string): string {
 let arrivedWith = "";
 let cameFrom = "";
 if (typeof window !== "undefined") {
-  const sharing = sharingUsage();
-  if (sharing) arrivedWith = sourceLabels(window.location.href);
+  const shared = sharing();
+  if (shared) arrivedWith = sourceLabels(window.location.href);
   try {
-    const link = sharing && document.referrer && new URL(document.referrer);
+    const link = shared && document.referrer && new URL(document.referrer);
     if (link) cameFrom = `${link.protocol}//${link.host}/`;
     Object.defineProperty(document, "referrer", { configurable: true, get: () => cameFrom });
   } catch {
@@ -75,7 +86,7 @@ if (typeof window !== "undefined") {
  */
 export function trimmed(event: BeforeSendEvent): BeforeSendEvent | null {
   // Nothing at all while "Share usage data" is off, and nothing rather than another site's search.
-  if (!sharingUsage() || document.referrer !== cameFrom) return null;
+  if (!sharing() || document.referrer !== cameFrom) return null;
   const url = new URL(event.url);
   url.pathname = pageAt(url.pathname);
   url.search = sourceLabels(event.url);
@@ -89,7 +100,7 @@ export function trimmed(event: BeforeSendEvent): BeforeSendEvent | null {
 
 /** Counts a page. Vercel's script loads with the first one, so never while "Share usage data" is off. */
 export function countPage(path: string) {
-  if (!sharingUsage()) return;
+  if (!sharing()) return;
   // Vercel gives every build its own addresses for the script and the counts.
   inject(
     { framework: "next", disableAutoTrack: true, beforeSend: trimmed, basePath: process.env.NEXT_PUBLIC_VERCEL_OBSERVABILITY_BASEPATH },
@@ -107,7 +118,8 @@ const LISTEN = { capture: true, passive: true } as const;
  */
 export function countRealVisit(): () => void {
   const seen = (event: Event) => {
-    if (!event.isTrusted || !sharingUsage()) return; // made by a script, or not to be counted
+    // Made by a script, not to be counted, or before the first page was counted.
+    if (!event.isTrusted || !sharing() || !window.va) return;
     stop();
     track("real_visit");
   };

@@ -1,5 +1,5 @@
 // Value: protects=what a visit count may give away, and the counts of real people and of campaigns;
-//   fails_when=a set's id, a typed address, a sign-in code or an opted-out visit leaves the browser, a script counts as a person, or a campaign loses its name; why_new=visits were not counted;
+//   fails_when=a set's id, a typed address, a sign-in code or a visit that may not be counted leaves the browser, a script counts as a person, or a campaign loses its name; why_new=visits were not counted;
 //   seam=what @vercel/analytics is given, its beforeSend and window events; no_claim=Vercel receiving the counts
 import { readdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,13 +15,19 @@ let listeners: Map<string, (event: object) => void>;
 async function visit(address = "/", page: { referrer: string } = { referrer: "" }, sharing: string | null = null) {
   shared = sharing;
   listeners = new Map();
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "openstudy.shareUsage" ? shared : null) });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => {
+      if (shared === "blocked") throw new Error("this browser stores nothing");
+      return key === "openstudy.shareUsage" ? shared : null;
+    },
+  });
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", {
     location: { href: site + address },
     addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
     removeEventListener: (type: string) => listeners.delete(type),
   });
+  vercel.inject.mockImplementation(() => void Object.assign(window, { va: () => {} }));
   vi.resetModules();
   const visits = await import("./visits");
   const sent = (path: string, type: "pageview" | "event" = "event") => visits.trimmed({ type, url: site + path })?.url.slice(site.length);
@@ -71,8 +77,8 @@ describe("what a visit count carries (spec 53)", () => {
     expect(vercel.pageview.mock.calls).toEqual([[{ route: "/app/p/[id]", path: "/app/p/7c1d" }]]);
   });
 
-  it("is nothing while usage data is off, and nothing is kept for later", async () => {
-    const { countPage, countRealVisit, sent } = await visit("/app?utm_source=mail", { referrer: "https://example.com/a" }, "off");
+  it.each(["off", "blocked"])("is nothing, and nothing is kept for later, while usage data is %s", async (sharing) => {
+    const { countPage, countRealVisit, sent } = await visit("/app?utm_source=mail", { referrer: "https://example.com/a" }, sharing);
     countRealVisit();
     countPage("/app");
     listeners.get("keydown")!({ isTrusted: true });
@@ -86,8 +92,9 @@ describe("what a visit count carries (spec 53)", () => {
 
 describe("real visits (spec 53)", () => {
   it("counts the first real input once, and never one made by a script or while usage data is off", async () => {
-    const { countRealVisit } = await visit();
+    const { countPage, countRealVisit } = await visit();
     countRealVisit();
+    countPage("/");
     expect([...listeners.keys()]).toEqual(["pointermove", "pointerdown", "wheel", "keydown"]);
     const seen = listeners.get("keydown")!;
     seen({ isTrusted: false });
@@ -98,5 +105,17 @@ describe("real visits (spec 53)", () => {
     seen({ isTrusted: true });
     expect(vercel.track.mock.calls).toEqual([["real_visit"]]);
     expect(listeners.size).toBe(0);
+  });
+
+  it("waits for the first counted page when usage data is switched on during a visit", async () => {
+    const { countPage, countRealVisit } = await visit("/app/settings", { referrer: "" }, "off");
+    countRealVisit();
+    countPage("/app/settings");
+    shared = "on";
+    listeners.get("pointermove")!({ isTrusted: true });
+    expect(vercel.track).not.toHaveBeenCalled();
+    countPage("/app");
+    listeners.get("pointermove")!({ isTrusted: true });
+    expect(vercel.track.mock.calls).toEqual([["real_visit"]]);
   });
 });
