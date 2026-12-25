@@ -15,11 +15,13 @@ let listeners: Map<string, (event: object) => void>;
 async function visit(address = "/", page: { referrer: string } = { referrer: "" }, sharing: string | null = null) {
   shared = sharing;
   listeners = new Map();
+  const storage = (stores: boolean) => {
+    if (!stores) throw new Error("this browser stores nothing");
+  };
   vi.stubGlobal("localStorage", {
-    getItem: (key: string) => {
-      if (shared === "blocked") throw new Error("this browser stores nothing");
-      return key === "openstudy.shareUsage" ? shared : null;
-    },
+    getItem: (key: string) => (storage(shared !== "blocked"), key === "openstudy.shareUsage" ? shared : null),
+    setItem: () => storage(shared !== "blocked" && shared !== "full"),
+    removeItem: () => {},
   });
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", {
@@ -77,7 +79,7 @@ describe("what a visit count carries (spec 53)", () => {
     expect(vercel.pageview.mock.calls).toEqual([[{ route: "/app/p/[id]", path: "/app/p/7c1d" }]]);
   });
 
-  it.each(["off", "blocked"])("is nothing, and nothing is kept for later, while usage data is %s", async (sharing) => {
+  it.each(["off", "blocked", "full"])("is nothing, and nothing is kept for later, while usage data or the storage for that choice is %s", async (sharing) => {
     const { countPage, countRealVisit, sent } = await visit("/app?utm_source=mail", { referrer: "https://example.com/a" }, sharing);
     countRealVisit();
     countPage("/app");

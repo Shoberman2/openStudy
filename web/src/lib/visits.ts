@@ -5,11 +5,13 @@
 import { inject, pageview, track, type BeforeSendEvent } from "@vercel/analytics";
 
 /**
- * "Share usage data" is on, and this browser would remember it being switched off. One that stores
- * nothing would forget it with the next page, so nothing is counted there.
+ * "Share usage data" is on, and this browser would remember it being switched off. Where nothing
+ * can be stored the switch forgets, so nothing is counted there.
  */
 function sharing(): boolean {
   try {
+    localStorage.setItem("openstudy.canStore", "yes, it can");
+    localStorage.removeItem("openstudy.canStore");
     return localStorage.getItem("openstudy.shareUsage") !== "off";
   } catch {
     return false;
