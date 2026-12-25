@@ -10,9 +10,13 @@ const CURSOR_KEY = "openstudy.eventsCursor";
 const SHARE_KEY = "openstudy.shareUsage";
 const ANON_KEY = "openstudy.eventsAnonThrough";
 
+// What this browser would not store holds until the site is closed: a choice above all. Events are
+// sent again next time then, and the server keeps them anyway.
+const unstored = new Map<string, string>();
+
 function read(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return unstored.get(key) ?? localStorage.getItem(key);
   } catch {
     return null;
   }
@@ -21,8 +25,9 @@ function read(key: string): string | null {
 function write(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
+    unstored.delete(key);
   } catch {
-    /* storage unavailable: events are sent again next time, the server keeps them anyway */
+    unstored.set(key, value);
   }
 }
 

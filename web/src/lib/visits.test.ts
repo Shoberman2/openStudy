@@ -1,65 +1,99 @@
-// Value: protects=what a visit count may give away, and the count of real people;
-//   fails_when=a set's id, a sign-in code or an opted-out visit leaves the browser, or a script counts as a person; why_new=visits were not counted;
-//   seam=Vercel's beforeSend and window events; no_claim=Vercel receiving the counts
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Value: protects=what a visit count may give away, and the counts of real people and of campaigns;
+//   fails_when=a set's id, a typed address, a sign-in code or an opted-out visit leaves the browser, a script counts as a person, or a campaign loses its name; why_new=visits were not counted;
+//   seam=what @vercel/analytics is given, its beforeSend and window events; no_claim=Vercel receiving the counts
+import { readdirSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { track } = vi.hoisted(() => ({ track: vi.fn() }));
-vi.mock("@vercel/analytics", () => ({ track }));
-import { countRealVisit, pageOnly, siteOnly } from "./visits";
+const vercel = vi.hoisted(() => ({ inject: vi.fn(), pageview: vi.fn(), track: vi.fn() }));
+vi.mock("@vercel/analytics", () => vercel);
 
 const site = "https://openstudy-psi.vercel.app";
-const sent = (path: string) => pageOnly({ type: "pageview", url: site + path })?.url.slice(site.length);
-
 let shared: string | null;
-beforeEach(() => {
-  shared = null;
-  track.mockReset();
+let listeners: Map<string, (event: object) => void>;
+
+/** The website as it loads at an address, for somebody who came from another page. */
+async function visit(address = "/", page: { referrer: string } = { referrer: "" }, sharing: string | null = null) {
+  shared = sharing;
+  listeners = new Map();
   vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "openstudy.shareUsage" ? shared : null) });
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", {
+    location: { href: site + address },
+    addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
+    removeEventListener: (type: string) => listeners.delete(type),
+  });
+  vi.resetModules();
+  const visits = await import("./visits");
+  const sent = (path: string, type: "pageview" | "event" = "event") => visits.trimmed({ type, url: site + path })?.url.slice(site.length);
+  return { ...visits, sent };
+}
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
 
 describe("what a visit count carries (spec 53)", () => {
+  it("knows every page of the website", async () => {
+    const { pageAt } = await visit();
+    const files = readdirSync(new URL("../app", import.meta.url), { recursive: true }).map(String);
+    const pages = files.filter((file) => /(^|\/)page\.tsx$/.test(file)).map((file) => `/${file.replace(/\/?page\.tsx$/, "")}`.replace(/\[\w+\]/g, "[id]"));
+    expect(pages.length).toBeGreaterThan(20);
+    expect(pages.map(pageAt)).toEqual(pages);
+  });
+
   it.each([
     ["/", "/"],
     ["/app/p/7c1d-biology/slides", "/app/p/[id]/slides"],
     ["/app/learn/abc", "/app/learn/[id]"],
     ["/app/test/abc?from=home", "/app/test/[id]"],
-    ["/app/plan", "/app/plan"],
     ["/auth/reset?token_hash=SECRET&type=recovery#access_token=x", "/auth/reset"],
     ["/app/import?pilot=join&utm_source=tiktok&ref=news", "/app/import?ref=news&utm_source=tiktok"],
-    ["/?utm_source=me%40example.org&utm_foo=x", "/"],
-  ])("%s", (from, to) => expect(sent(from)).toBe(to));
+    ["/?utm_source=me%40example.org&utm_medium=4155550100&utm_campaign=my%20notes&utm_foo=x", "/"],
+    ["/me%40example.org", "/[not-found]"],
+    ["/app/p/abc/me%40example.org", "/[not-found]"],
+  ])("%s", async (from, to) => expect((await visit()).sent(from)).toBe(to));
 
-  it.each([
-    ["https://search.example.com/find?q=osmosis", "https://search.example.com/"],
-    ["", ""],
-  ])("names only the site a visit came from: %s", (referrer, kept) => {
-    const page = { referrer };
-    vi.stubGlobal("document", page);
-    siteOnly();
-    expect(page.referrer).toBe(kept);
+  it("names only the site a visit came from, or nothing where the browser keeps the search", async () => {
+    const page = { referrer: "https://search.example.com/find?q=osmosis" };
+    expect((await visit("/", page)).sent("/")).toBe("/");
+    expect(page.referrer).toBe("https://search.example.com/");
+    expect((await visit("/", Object.freeze({ referrer: "https://search.example.com/find?q=osmosis" }))).sent("/")).toBeUndefined();
   });
 
-  it("is nothing when usage data is off", () => {
-    shared = "off";
+  it("gives the first page the labels of the link, also when the app sent the person on", async () => {
+    const { sent } = await visit("/app?ref=news&utm_source=mail&next=x");
+    expect(sent("/app/welcome", "pageview")).toBe("/app/welcome?ref=news&utm_source=mail");
+    expect(sent("/app/import", "pageview")).toBe("/app/import");
+  });
+
+  it("gives Vercel the kind of page, and the page to tell two sets apart", async () => {
+    (await visit()).countPage("/app/p/7c1d");
+    expect(vercel.pageview.mock.calls).toEqual([[{ route: "/app/p/[id]", path: "/app/p/7c1d" }]]);
+  });
+
+  it("is nothing while usage data is off, and nothing is kept for later", async () => {
+    const { countPage, countRealVisit, sent } = await visit("/app?utm_source=mail", { referrer: "https://example.com/a" }, "off");
+    countRealVisit();
+    countPage("/app");
+    listeners.get("keydown")!({ isTrusted: true });
+    expect([vercel.inject, vercel.pageview, vercel.track].flatMap((call) => call.mock.calls)).toEqual([]);
     expect(sent("/")).toBeUndefined();
   });
 });
 
 describe("real visits (spec 53)", () => {
-  it("counts the first real input once, and never one made by a script", () => {
-    const listeners = new Map<string, (event: object) => void>();
-    vi.stubGlobal("window", {
-      addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
-      removeEventListener: (type: string) => listeners.delete(type),
-    });
+  it("counts the first real input once, and never one made by a script or while usage data is off", async () => {
+    const { countRealVisit } = await visit();
     countRealVisit();
     expect([...listeners.keys()]).toEqual(["pointermove", "pointerdown", "wheel", "keydown"]);
     const seen = listeners.get("keydown")!;
     seen({ isTrusted: false });
-    expect(track).not.toHaveBeenCalled();
+    shared = "off";
     seen({ isTrusted: true });
-    expect(track.mock.calls).toEqual([["real_visit"]]);
+    expect(vercel.track).not.toHaveBeenCalled();
+    shared = "on";
+    seen({ isTrusted: true });
+    expect(vercel.track.mock.calls).toEqual([["real_visit"]]);
     expect(listeners.size).toBe(0);
   });
 });

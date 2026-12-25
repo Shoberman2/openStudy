@@ -46,6 +46,18 @@ describe("sendEvents (spec 12.3, 29)", () => {
     tokenWait = null;
   });
 
+  it("keeps sharing off in a browser that stores nothing", async () => {
+    const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    setSharingUsage(false);
+    await sendEvents(events(0, 2));
+    expect(sent).toHaveLength(0);
+    setItem.mockRestore();
+    setSharingUsage(true);
+    expect([...storage.keys()].sort()).toEqual(["openstudy.eventsCursor", "openstudy.shareUsage"]);
+  });
+
   it("sends batch after batch until none is left", async () => {
     await sendEvents(events(0, 201));
     expect(sent.map((s) => s.names.length)).toEqual([200, 1]);

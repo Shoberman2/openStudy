@@ -2,36 +2,98 @@
 
 // Anonymous counts of visits to the website (spec 53), in Vercel Web Analytics: which page, and
 // whether a person was there. Never a set, a lesson, or anything typed or added.
-import { track, type BeforeSendEvent } from "@vercel/analytics";
+import { inject, pageview, track, type BeforeSendEvent } from "@vercel/analytics";
 import { sharingUsage } from "./events";
 
-// The labels a link uses to name its source. A label is a short plain word, so an email address or
-// a sentence in its place is dropped.
+// Every page of the website, a set's or a lesson's own id as [id]. visits.test.ts compares this
+// with src/app.
+const PAGES = [
+  "/",
+  "/app",
+  "/app/excerpt",
+  "/app/import",
+  "/app/learn/[id]",
+  "/app/p/[id]",
+  "/app/p/[id]/book",
+  "/app/p/[id]/slides",
+  "/app/plan",
+  "/app/plus",
+  "/app/practice",
+  "/app/profile",
+  "/app/remember",
+  "/app/settings",
+  "/app/signin",
+  "/app/sort",
+  "/app/test/[id]",
+  "/app/welcome",
+  "/auth/reset",
+  "/privacy",
+  "/terms",
+];
+
+/** The page an address shows. An address without a page is whatever somebody typed, so all of those are one. */
+export function pageAt(path: string): string {
+  const page = path.replace(/^(\/app\/(?:p|learn|test))\/[^/]+/, "$1/[id]");
+  return PAGES.includes(page) ? page : "/[not-found]";
+}
+
+// The labels a link uses to name its source. A label is one word that starts with a letter, so a
+// number, an email address or a sentence in its place is dropped.
 const LABELS = ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 
-/**
- * What leaves the browser with every count. Nothing when "Share usage data" is off. A set's or a
- * lesson's own id becomes [id], and what follows the question mark goes, except those labels.
- */
-export function pageOnly(event: BeforeSendEvent): BeforeSendEvent | null {
-  if (!sharingUsage()) return null;
-  const url = new URL(event.url);
-  const labels = new URLSearchParams();
+function sourceLabels(address: string): string {
+  const given = new URL(address).searchParams;
+  const kept = new URLSearchParams();
   for (const name of LABELS) {
-    const value = url.searchParams.get(name);
-    if (value && /^[\w.~+ -]{1,60}$/.test(value)) labels.set(name, value);
+    const value = given.get(name);
+    if (value && /^[a-z][\w.-]{0,39}$/i.test(value)) kept.set(name, value);
   }
-  url.pathname = url.pathname.replace(/^(\/app\/(?:p|learn|test))\/[^/]+/, "$1/[id]");
-  url.search = labels.toString();
+  return kept.toString();
+}
+
+// Read when the site loads, before the app can send somebody on: the labels this visit arrived
+// with, and the site it came from, which Vercel's script takes from document.referrer, without
+// the page or the search on that site.
+let arrivedWith = "";
+let cameFrom = "";
+if (typeof window !== "undefined" && sharingUsage()) {
+  arrivedWith = sourceLabels(window.location.href);
+  try {
+    const link = document.referrer && new URL(document.referrer);
+    cameFrom = link && `${link.protocol}//${link.host}/`;
+    Object.defineProperty(document, "referrer", { configurable: true, get: () => cameFrom });
+  } catch {
+    // This browser does not let a page change it. trimmed() sees to the rest.
+  }
+}
+
+/**
+ * What leaves the browser with every count: the page and the labels, never the rest of the address.
+ * The first page gets the labels the visit arrived with, also when the app sent the person on.
+ */
+export function trimmed(event: BeforeSendEvent): BeforeSendEvent | null {
+  // Nothing at all while "Share usage data" is off, and nothing rather than another site's search.
+  if (!sharingUsage() || document.referrer !== cameFrom) return null;
+  const url = new URL(event.url);
+  url.pathname = pageAt(url.pathname);
+  url.search = sourceLabels(event.url);
   url.hash = "";
+  if (event.type === "pageview") {
+    if (!url.search) url.search = arrivedWith;
+    arrivedWith = "";
+  }
   return { ...event, url: url.href };
 }
 
-/** Vercel's script also sends the page a visit came from. Keep the site, not the page or the search. */
-export function siteOnly() {
-  const link = document.referrer && new URL(document.referrer);
-  const from = link && `${link.protocol}//${link.host}/`;
-  Object.defineProperty(document, "referrer", { configurable: true, get: () => from });
+/** Counts a page. Vercel's script loads with the first one, so never while "Share usage data" is off. */
+export function countPage(path: string) {
+  if (!sharingUsage()) return;
+  // Vercel gives every build its own addresses for the script and the counts.
+  inject(
+    { framework: "next", disableAutoTrack: true, beforeSend: trimmed, basePath: process.env.NEXT_PUBLIC_VERCEL_OBSERVABILITY_BASEPATH },
+    process.env.NEXT_PUBLIC_VERCEL_OBSERVABILITY_CLIENT_CONFIG,
+  );
+  pageview({ route: pageAt(path), path });
 }
 
 const SIGNS_OF_A_PERSON = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
@@ -43,13 +105,9 @@ const LISTEN = { capture: true, passive: true } as const;
  */
 export function countRealVisit(): () => void {
   const seen = (event: Event) => {
-    if (!event.isTrusted) return; // made by a script
+    if (!event.isTrusted || !sharingUsage()) return; // made by a script, or not to be counted
     stop();
-    try {
-      track("real_visit");
-    } catch {
-      /* counting never breaks a page */
-    }
+    track("real_visit");
   };
   const stop = () => SIGNS_OF_A_PERSON.forEach((type) => window.removeEventListener(type, seen, LISTEN));
   SIGNS_OF_A_PERSON.forEach((type) => window.addEventListener(type, seen, LISTEN));

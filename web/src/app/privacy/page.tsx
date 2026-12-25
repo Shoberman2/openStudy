@@ -31,9 +31,9 @@ export default function PrivacyPage() {
           in. It never includes the text of your notes, titles, file names, images or answers. We use it to see what people study and what to improve.
         </li>
         <li>
-          <strong>Visits to this website, unless you turn usage data off in Settings:</strong> which page was opened, the link that led here, whether someone moved, tapped, scrolled or typed (this
-          tells people apart from automated visits), your country, and your kind of device and browser. Vercel counts them for us without cookies. A count never says who you are or what you
-          are studying.
+          <strong>Visits to this website, unless you turn usage data off in Settings:</strong> which page was opened, the site or campaign that led here, whether someone moved, tapped,
+          scrolled or typed (this helps tell people apart from automated visits), your country, and your kind of device and browser. Vercel, which runs this website, counts them for us and
+          sets no cookies for it. A count never says who you are or what you are studying.
         </li>
         <li>
           <strong>Your library, when you sign in:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
