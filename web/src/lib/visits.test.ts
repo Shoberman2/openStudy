@@ -48,7 +48,7 @@ describe("what a visit count carries (spec 53)", () => {
     ["/app/test/abc?from=home", "/app/test/[id]"],
     ["/auth/reset?token_hash=SECRET&type=recovery#access_token=x", "/auth/reset"],
     ["/app/import?pilot=join&utm_source=tiktok&ref=news", "/app/import?ref=news&utm_source=tiktok"],
-    ["/?utm_source=me%40example.org&utm_medium=4155550100&utm_campaign=my%20notes&utm_foo=x", "/"],
+    ["/?utm_source=me%40example.org&utm_medium=4155550100&utm_campaign=my%20notes&utm_term=tel-4155550100&utm_foo=x", "/"],
     ["/me%40example.org", "/[not-found]"],
     ["/app/p/abc/me%40example.org", "/[not-found]"],
   ])("%s", async (from, to) => expect((await visit()).sent(from)).toBe(to));

@@ -37,8 +37,9 @@ export function pageAt(path: string): string {
   return PAGES.includes(page) ? page : "/[not-found]";
 }
 
-// The labels a link uses to name its source. A label is one word that starts with a letter, so a
-// number, an email address or a sentence in its place is dropped.
+// The labels a link uses to name its source: a site, a newsletter, a creator. A label is one word
+// that starts with a letter. A sentence, an email address and anything with a long number in it is
+// dropped.
 const LABELS = ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 
 function sourceLabels(address: string): string {
@@ -46,7 +47,7 @@ function sourceLabels(address: string): string {
   const kept = new URLSearchParams();
   for (const name of LABELS) {
     const value = given.get(name);
-    if (value && /^[a-z][\w.-]{0,39}$/i.test(value)) kept.set(name, value);
+    if (value && /^(?!.*\d{5})[a-z][\w.-]{0,39}$/i.test(value)) kept.set(name, value);
   }
   return kept.toString();
 }
