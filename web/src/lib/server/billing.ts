@@ -4,6 +4,7 @@ import "server-only";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { compList, entitlementFor, shouldWrite, type EntitlementRow } from "@/engine/billing";
 import type { Entitlement } from "@/engine/profile";
+import { isRejected } from "./token";
 
 const supabaseUrl = () => process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
 const serviceKey = () => process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -64,12 +65,17 @@ export function adminClient(): SupabaseClient {
   return admin;
 }
 
-/** The user behind `Authorization: Bearer <Supabase access token>`, or null. */
+/**
+ * The user behind `Authorization: Bearer <Supabase access token>`, or null without a token that is still good.
+ * Throws when Supabase cannot say: the website and the app sign out on a 401, so a hiccup must not read as one.
+ */
 export async function userFromRequest(req: Request): Promise<User | null> {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
   if (!m) return null;
   const { data, error } = await adminClient().auth.getUser(m[1]);
-  return error ? null : data.user;
+  if (!error) return data.user;
+  if (isRejected(error)) return null;
+  throw error;
 }
 
 export const compEmails = () => compList(process.env.OPENSTUDY_COMP_EMAILS);

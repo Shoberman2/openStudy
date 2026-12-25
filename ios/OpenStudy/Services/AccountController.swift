@@ -176,6 +176,9 @@ final class AccountController: ObservableObject {
         let current = era == epoch && asked > meUsed
         if current { meUsed = asked }
         if http.statusCode == 401 {
+            // A token that had run out, because it couldn't be renewed just now: that says nothing about the
+            // session, which the next renewal settles.
+            guard s.expiresAt > Date() else { return offline }
             if current, asked == meAsked {
                 Keychain.session = nil
                 cached = nil

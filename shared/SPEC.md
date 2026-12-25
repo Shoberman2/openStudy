@@ -598,6 +598,7 @@ Goal: notes from programming classes (R/RStudio, Python, algorithms) teach the c
 ### 16.2 Accounts down
 - `accountsReachable()` (server): `GET <supabase>/auth/v1/health` with a 2.5 s timeout, cached for 60 s per instance; any answer below 500 counts as up.
 - Configured but unreachable (for example a paused Supabase project): `GET /api/config` answers `{billing: false, reason: "unreachable"}`, `GET /api/me` answers 503 `billing_off`, and `POST /api/events` answers 503 without storing.
+- When Supabase Auth can't say who a token belongs to (throttled, an error, no answer), a route that needs the account answers 500, never 401, because the website and the iPhone app sign out on a 401. A 401 means no token, or one Supabase Auth turned down (30, `sign_in`). On iOS, a 401 for a token that had run out, because it couldn't be renewed just now, keeps the account signed in with the 11.5 offline grace; the next renewal settles it.
 - The web client asks `/api/config` once per page load before using Supabase. Only a definite `billing: false` turns accounts off (everything unlocked, as with billing off in 11.5); if the request itself fails the client keeps the 11.5 offline grace. While accounts are off, usage events stay on the device (the cursor does not move) and go out once accounts are back. Sign in and Plus pages say accounts or subscriptions "are not available right now. Everything is unlocked." instead of showing a form that can only fail.
 - The Supabase browser client and the zip reader (.pptx/.docx) load on first use, not with every page.
 
