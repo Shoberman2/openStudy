@@ -77,7 +77,10 @@ describe("what a visit count carries (spec 53)", () => {
     countPage("/app");
     listeners.get("keydown")!({ isTrusted: true });
     expect([vercel.inject, vercel.pageview, vercel.track].flatMap((call) => call.mock.calls)).toEqual([]);
-    expect(sent("/")).toBeUndefined();
+    expect(sent("/", "pageview")).toBeUndefined();
+    shared = "on";
+    expect(document.referrer).toBe("");
+    expect(sent("/app/import", "pageview")).toBe("/app/import");
   });
 });
 

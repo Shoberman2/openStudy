@@ -53,14 +53,15 @@ function sourceLabels(address: string): string {
 
 // Read when the site loads, before the app can send somebody on: the labels this visit arrived
 // with, and the site it came from, which Vercel's script takes from document.referrer, without
-// the page or the search on that site.
+// the page or the search on that site. Neither is kept while "Share usage data" is off.
 let arrivedWith = "";
 let cameFrom = "";
-if (typeof window !== "undefined" && sharingUsage()) {
-  arrivedWith = sourceLabels(window.location.href);
+if (typeof window !== "undefined") {
+  const sharing = sharingUsage();
+  if (sharing) arrivedWith = sourceLabels(window.location.href);
   try {
-    const link = document.referrer && new URL(document.referrer);
-    cameFrom = link && `${link.protocol}//${link.host}/`;
+    const link = sharing && document.referrer && new URL(document.referrer);
+    if (link) cameFrom = `${link.protocol}//${link.host}/`;
     Object.defineProperty(document, "referrer", { configurable: true, get: () => cameFrom });
   } catch {
     // This browser does not let a page change it. trimmed() sees to the rest.
