@@ -13,9 +13,13 @@ vi.mock("./auth", () => ({
 }));
 
 const storage = new Map<string, string>();
+let blocked = "";
+const need = (what: string) => {
+  if (blocked.includes(what)) throw new DOMException("The operation is insecure.", "SecurityError");
+};
 vi.stubGlobal("localStorage", {
-  getItem: (k: string) => storage.get(k) ?? null,
-  setItem: (k: string, v: string) => void storage.set(k, v),
+  getItem: (k: string) => (need("read"), storage.get(k) ?? null),
+  setItem: (k: string, v: string) => (need("write"), void storage.set(k, v)),
   removeItem: (k: string) => void storage.delete(k),
 });
 const sent: { auth: string | null; names: string[] }[] = [];
@@ -30,7 +34,7 @@ vi.stubGlobal(
   }),
 );
 
-const { sendEvents, setSharingUsage, signedOutNow } = await import("./events");
+const { sendEvents, setSharingUsage, sharingUsage, signedOutNow } = await import("./events");
 const { pendingEvents } = await import("@/engine/events");
 
 const start = Date.now() - 10 * 60_000;
@@ -39,6 +43,10 @@ const events = (from: number, n: number): LibEvent[] => Array.from({ length: n }
 
 describe("sendEvents (spec 12.3, 29)", () => {
   beforeEach(() => {
+    blocked = "";
+    // Whatever could not be saved in the test before is saved now, and goes with the rest.
+    setSharingUsage(true);
+    signedOutNow();
     storage.clear();
     sent.length = 0;
     token = "account-a";
@@ -90,6 +98,27 @@ describe("sendEvents (spec 12.3, 29)", () => {
     release();
     await run;
     expect(sent.map((s) => s.names.length)).toEqual([200]);
+  });
+
+  it.each(["read and write", "write"])("minds the switch in a browser that cannot %s, and sends each event once", async (cannot) => {
+    blocked = cannot;
+    await sendEvents(events(0, 2));
+    await sendEvents(events(0, 3));
+    expect(sent.map((s) => s.names)).toEqual([["e0", "e1"], ["e2"]]);
+    setSharingUsage(false);
+    expect(sharingUsage()).toBe(false);
+    const whileOff = { t: new Date(Date.now() - 1).toISOString(), name: "while_off" };
+    await sendEvents([whileOff]);
+    setSharingUsage(true);
+    const after = { t: new Date(Date.now() + 1000).toISOString(), name: "after" };
+    await sendEvents([whileOff, after]);
+    expect(sent.map((s) => s.names).slice(2)).toEqual([["after"]]);
+  });
+
+  it("goes by what another tab saved last", () => {
+    setSharingUsage(false);
+    storage.set("openstudy.shareUsage", "on");
+    expect(sharingUsage()).toBe(true);
   });
 
   it("checks sharing again after waiting for the token", async () => {
