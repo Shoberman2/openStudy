@@ -33,6 +33,8 @@ import {
 import { MAX_PICTURES_PER_SESSION, isPicture } from "./pictures";
 import { isDue } from "./srs";
 import { isLookup, LOOKED_UP_LESSON_ID, lookupExercise } from "./lookup";
+import { ADDED_MAX, addedExercise, askable, askedAgain, questionsIn, reviewExercise, ruleBuilt, testable, writtenExercise, writtenSession } from "./drill-written";
+import { isWritten, isWrittenLesson } from "./study";
 import type { Card, Grade, Lesson, Profile, ProjectType } from "./types";
 
 export type SessionProjectOptions = {
@@ -84,7 +86,7 @@ class CardPicker {
   }
 }
 
-const MC_FORMS: McForm[] = ["concept", "gist", "odd"];
+const MC_FORMS: Exclude<McForm, "written">[] = ["concept", "gist", "odd"];
 const PAGE_FORMS: PageForm[] = ["gist", "odd"];
 
 /**
@@ -278,6 +280,29 @@ export function buildSession(
   pool: Card[] = cards,
   opts: SessionProjectOptions = {},
 ): Exercise[] {
+  // A written theme teaches, then asks its own questions (spec 54.6). Nothing below touches them.
+  if (isWrittenLesson(lesson)) return withPictures(writtenSession(lesson, cards, now, rand), lesson, cards, now);
+  // Questions an assistant added to a topic the app's rules built come last, as they were written.
+  const added = pickOrder(cards.filter((c) => c.lessonId === lesson.id && isWritten(c)), now).slice(0, ADDED_MAX);
+  const old = ruleSession(lesson, cards.filter(ruleBuilt), profile, now, rand, pool.filter(ruleBuilt), opts);
+  return added.length ? [...old.slice(0, Math.max(0, LESSON_LENGTH - added.length)), ...added.map((c) => addedExercise(c, rand))] : old;
+}
+
+const LESSON_LENGTH = 10;
+
+/** The picture cards that moved to a written theme with their page (spec 54.2): before its last open question the first time, last after that. */
+function withPictures(drill: Exercise[], lesson: Lesson, cards: Card[], now: Date): Exercise[] {
+  const pictures = pickOrder(cards.filter((c) => c.lessonId === lesson.id && isPicture(c)), now)
+    .slice(0, MAX_PICTURES_PER_SESSION)
+    .flatMap((c) => genPicture(c) ?? []);
+  if (!pictures.length) return drill;
+  let at = drill.length;
+  if (drill[0]?.type === "teach") while (at > 1 && drill[at - 1].type === "ask") at--;
+  return [...drill.slice(0, at), ...pictures, ...drill.slice(at)];
+}
+
+/** A topic the app's own rules built. */
+function ruleSession(lesson: Lesson, cards: Card[], profile: Profile, now: Date, rand: () => number, pool: Card[], opts: SessionProjectOptions): Exercise[] {
   const all = cards.filter((c) => c.lessonId === lesson.id);
   if (!all.length) return [];
   // Looked Up facts (spec 19) play as their own questions: no distractors borrowed from unrelated facts.
@@ -285,7 +310,7 @@ export function buildSession(
   // Picture cards (spec 11.2) play only as picture exercises, at most 3, never first.
   const pictures = pickOrder(all.filter(isPicture), now);
   const mine = all.filter((c) => !isPicture(c));
-  const sessionLength = lesson.kind === "quotes" ? 8 : 10;
+  const sessionLength = lesson.kind === "quotes" ? 8 : LESSON_LENGTH;
   if (!mine.length) return pictures.slice(0, sessionLength).map((c) => genPicture(c)!);
   const nPictures = Math.min(MAX_PICTURES_PER_SESSION, pictures.length);
   const ctx: GenCtx = { pool: pool.length ? pool : mine, rand, lessonTitle: lesson.title };
@@ -515,21 +540,30 @@ function reviewedFact(card: Card, ctx: GenCtx, blankOf: BlankFinder, drill: bool
 
 /** Interleaved review across all projects (spec 5.2 Practice). */
 export function buildPractice(cards: Card[], now: Date, rand: () => number = Math.random, size = 12, opts: SessionProjectOptions = {}): Exercise[] {
-  const dueAll = cards.filter((c) => isDue(c.srs, now)).sort((a, b) => a.srs.due.localeCompare(b.srs.due));
+  // A question the learner turned down is never due (spec 54).
+  const dueAll = cards.filter((c) => askable(c) && isDue(c.srs, now)).sort((a, b) => a.srs.due.localeCompare(b.srs.due));
   if (!dueAll.length) return [];
   const duePictures = dueAll.filter(isPicture);
   const due = dueAll.filter((c) => !isPicture(c));
   if (!due.length) return duePictures.slice(0, size).map((c) => genPicture(c)!);
   const nPictures = Math.min(MAX_PICTURES_PER_SESSION, duePictures.length);
   size -= nPictures;
-  const ctx: GenCtx = { pool: cards, rand };
-  const blankOf = keyBlanks(cards);
+  const pool = cards.filter(ruleBuilt);
+  const ctx: GenCtx = { pool, rand };
+  const blankOf = keyBlanks(pool);
   const picker = new CardPicker(due);
   const out: Exercise[] = [];
+  // A written question is asked once in a review; a short one may ask the others a second time.
+  const asked = new Set<string>();
   while (out.length < size) {
-    const card = picker.next();
+    const card = picker.next((c) => !asked.has(c.id));
     if (!card) break;
     picker.take(card);
+    if (isWritten(card)) {
+      asked.add(card.id);
+      out.push(reviewExercise(card, rand));
+      continue;
+    }
     const drill = usesDrillRules(opts, card.projectId);
     let ex: Exercise | null;
     if (isLookup(card)) {
@@ -560,10 +594,11 @@ export function buildPractice(cards: Card[], now: Date, rand: () => number = Mat
  */
 export function buildPracticeTest(lessons: Lesson[], cards: Card[], rand: () => number = Math.random, size = 20, opts: SessionProjectOptions = {}): Exercise[] {
   const ordered = lessons.slice().sort((a, b) => a.order - b.order);
-  // Practice tests skip picture cards (spec 11.2).
-  const queues = ordered.map((l) => shuffle(cards.filter((c) => c.lessonId === l.id && !isPicture(c)), rand));
-  const ctx: GenCtx = { pool: cards, rand };
-  const blankOf = keyBlanks(cards);
+  // Practice tests skip picture cards (spec 11.2), and written questions without choices (spec 54).
+  const queues = ordered.map((l) => shuffle(cards.filter((c) => c.lessonId === l.id && testable(c)), rand));
+  const pool = cards.filter(ruleBuilt);
+  const ctx: GenCtx = { pool, rand };
+  const blankOf = keyBlanks(pool);
   const out: Exercise[] = [];
   while (out.length < size && queues.some((q) => q.length)) {
     for (const q of queues) {
@@ -572,7 +607,8 @@ export function buildPracticeTest(lessons: Lesson[], cards: Card[], rand: () => 
       const i = out.length;
       const drill = usesDrillRules(opts, card.projectId);
       let ex: Exercise | null;
-      if (card.kind === "quote") ex = (i % 2 ? genQuoteLetters(card) : genQuoteBank(card, ctx, 3)) ?? genQuoteLetters(card);
+      if (isWritten(card)) ex = writtenExercise(card, "choice", rand);
+      else if (card.kind === "quote") ex = (i % 2 ? genQuoteLetters(card) : genQuoteBank(card, ctx, 3)) ?? genQuoteLetters(card);
       else if (isDefinition(card)) ex = (i % 3 === 2 ? genDefMC(card, ctx) : genTermType(card)) ?? (drill ? genTermType(card) : genMC(card, ctx));
       else ex = reviewedFact(card, ctx, blankOf, drill, i, i % 4 === 1 ? "type" : i % 4 === 3 ? "tf" : "M");
       if (ex) out.push(ex);
@@ -621,10 +657,12 @@ export function scoreTest(answers: { ex: Exercise; verdict: Verdict }[], cards: 
 
 /** A normal practice session from specific cards (e.g. "Review your misses"). */
 export function buildFromCards(cards: Card[], pool: Card[], rand: () => number = Math.random, opts: SessionProjectOptions = {}): Exercise[] {
-  const ctx: GenCtx = { pool, rand };
-  const blankOf = keyBlanks(pool);
-  return cards.map((card, i) => {
+  const own = pool.filter(ruleBuilt);
+  const ctx: GenCtx = { pool: own, rand };
+  const blankOf = keyBlanks(own);
+  return cards.filter(askable).map((card, i) => {
     const drill = usesDrillRules(opts, card.projectId);
+    if (isWritten(card)) return reviewExercise(card, rand);
     if (card.kind === "picture") return genPicture(card) ?? genMC(card, ctx);
     if (card.kind === "quote") return genQuoteBank(card, ctx, 3) ?? genQuoteLetters(card);
     if (isDefinition(card)) return (i % 2 ? genTermType(card) : genDefMC(card, ctx)) ?? (drill ? genTermType(card) : genMC(card, ctx));
@@ -634,19 +672,25 @@ export function buildFromCards(cards: Card[], pool: Card[], rand: () => number =
 
 /** "Practice both" (spec 10.8): cards of two lessons from different projects, alternating, theme mix level 1. */
 export function buildConnection(lessonA: string, lessonB: string, cards: Card[], now: Date, rand: () => number = Math.random, size = 10, opts: SessionProjectOptions = {}): Exercise[] {
-  const a = pickOrder(cards.filter((c) => c.lessonId === lessonA && c.kind === "fact"), now);
-  const b = pickOrder(cards.filter((c) => c.lessonId === lessonB && c.kind === "fact"), now);
+  const a = pickOrder(cards.filter((c) => c.lessonId === lessonA && c.kind === "fact" && askable(c)), now);
+  const b = pickOrder(cards.filter((c) => c.lessonId === lessonB && c.kind === "fact" && askable(c)), now);
   const order: Card[] = [];
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     if (a[i]) order.push(a[i]);
     if (b[i]) order.push(b[i]);
   }
   if (!order.length) return [];
-  const ctx: GenCtx = { pool: cards, rand };
-  const blankOf = keyBlanks(cards);
+  const pool = cards.filter(ruleBuilt);
+  const ctx: GenCtx = { pool, rand };
+  const blankOf = keyBlanks(pool);
   const out: Exercise[] = [];
   for (let i = 0; out.length < size && i < order.length * 2; i++) {
     const card = order[i % order.length];
+    if (isWritten(card)) {
+      // Once each: the second round is for cards that can be asked another way.
+      if (i < order.length) out.push(reviewExercise(card, rand));
+      continue;
+    }
     const drill = usesDrillRules(opts, card.projectId);
     const ex = reviewedFact(card, ctx, blankOf, drill, i, i % 3 === 2 ? "tf" : "M");
     if (ex) out.push(ex);
@@ -655,7 +699,7 @@ export function buildConnection(lessonA: string, lessonB: string, cards: Card[],
 }
 
 export function nextDueDate(cards: Card[]): Date | null {
-  const seen = cards.filter((c) => c.srs.state !== "new");
+  const seen = cards.filter((c) => c.srs.state !== "new" && askable(c));
   if (!seen.length) return null;
   return new Date(seen.map((c) => c.srs.due).sort()[0]);
 }
@@ -664,7 +708,16 @@ export function nextDueDate(cards: Card[]): Date | null {
 
 export type SessionState = {
   queue: Exercise[];
+  /** The questions: a written theme's teaching step is not one, so it never counts toward accuracy. */
   total: number;
+  /** Everything the progress bar has to get past, the teaching step included. */
+  steps: number;
+  /** Steps passed without a right answer: the teaching step, and a question turned down before it was got right. */
+  passed: number;
+  /** Written questions asked alone, each counted the first time it is asked (spec 54.6). */
+  asked: number;
+  /** Those answered with no help and at least half right. */
+  fromMemory: number;
   correct: number;
   attempts: Record<string, number>;
   mistakes: number;
@@ -677,7 +730,23 @@ export type SessionState = {
 };
 
 export function startSession(exercises: Exercise[], now = Date.now()): SessionState {
-  return { queue: exercises.slice(), total: exercises.length, correct: 0, attempts: {}, mistakes: 0, correctFirst: 0, applyCorrect: 0, combo: 0, maxCombo: 0, graded: {}, startedAt: now };
+  return {
+    queue: exercises.slice(),
+    total: questionsIn(exercises).length,
+    steps: exercises.length,
+    passed: 0,
+    asked: 0,
+    fromMemory: 0,
+    correct: 0,
+    attempts: {},
+    mistakes: 0,
+    correctFirst: 0,
+    applyCorrect: 0,
+    combo: 0,
+    maxCombo: 0,
+    graded: {},
+    startedAt: now,
+  };
 }
 
 export function current(s: SessionState): Exercise | undefined {
@@ -689,28 +758,48 @@ export function isFinished(s: SessionState): boolean {
 }
 
 export function progress(s: SessionState): number {
-  return s.total ? s.correct / s.total : 0;
+  return s.steps ? (s.correct + s.passed) / s.steps : 0;
 }
 
 export function accuracy(s: SessionState): number {
   return s.total ? (s.correctFirst + s.applyCorrect) / s.total : 0;
 }
 
+/** Whether anything was answered yet. A drill whose every question was turned down instead has no result to show. */
+export const answeredAny = (s: SessionState): boolean => Object.keys(s.attempts).length > 0;
+
+/** Past a written theme's teaching step: nothing is graded, and only the progress bar moves. */
+export function passTeach(s: SessionState): SessionState {
+  return s.queue[0]?.type === "teach" ? { ...s, queue: s.queue.slice(1), passed: s.passed + 1 } : s;
+}
+
+/** Takes a card's questions out of the rest of the session ("Not a good question"). One already answered still counts as asked. */
+export function dropCard(s: SessionState, cardId: string): SessionState {
+  const out = s.queue.filter((e) => e.cardIds.includes(cardId));
+  if (!out.length) return s;
+  const unasked = out.filter((e) => !s.attempts[e.id]).length;
+  return { ...s, queue: s.queue.filter((e) => !out.includes(e)), total: s.total - unasked, passed: s.passed + out.length };
+}
+
 /**
  * Record an answer for the current exercise. Wrong answers are re-queued at the end;
- * cards are graded only on their first attempt in the session.
+ * cards are graded only on their first attempt in the session. `helped`: a hint or the choices were
+ * shown before an open question was answered.
  */
-export function answerCurrent(s: SessionState, verdict: Verdict, grade: Grade): { state: SessionState; newlyGraded: Record<string, Grade> } {
+export function answerCurrent(s: SessionState, verdict: Verdict, grade: Grade, helped = false): { state: SessionState; newlyGraded: Record<string, Grade> } {
   const ex = s.queue[0];
   if (!ex) return { state: s, newlyGraded: {} };
   const attempt = (s.attempts[ex.id] ?? 0) + 1;
   const ok = verdict !== "wrong";
+  const askedNow = attempt === 1 && ex.type === "ask";
   const newlyGraded: Record<string, Grade> = {};
   if (ex.type !== "apply") for (const id of ex.cardIds) if (!(id in s.graded)) newlyGraded[id] = grade;
   const combo = ok ? s.combo + 1 : 0;
   const state: SessionState = {
     ...s,
-    queue: ok ? s.queue.slice(1) : [...s.queue.slice(1), ex],
+    queue: ok ? s.queue.slice(1) : [...s.queue.slice(1), askedAgain(ex)],
+    asked: s.asked + (askedNow ? 1 : 0),
+    fromMemory: s.fromMemory + (askedNow && ok && !helped ? 1 : 0),
     attempts: { ...s.attempts, [ex.id]: attempt },
     correct: s.correct + (ok ? 1 : 0),
     mistakes: s.mistakes + (ok ? 0 : 1),

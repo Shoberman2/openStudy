@@ -2,6 +2,9 @@
 import type { Grade, Srs } from "./types";
 import { addDays, clamp, startOfLocalDay } from "./util";
 
+/** Ten years: a longer wait says nothing more, and one that keeps growing runs past what a date can hold. */
+export const INTERVAL_MAX = 3650;
+
 export function newSrs(now: Date = new Date()): Srs {
   return { state: "new", ease: 2.5, interval: 0, due: now.toISOString(), reps: 0, lapses: 0 };
 }
@@ -20,8 +23,9 @@ export function review(srs: Srs, grade: Grade, now: Date = new Date()): Srs {
   }
   const reps = srs.reps + 1;
   const mult = grade === "hard" ? 0.8 : grade === "easy" ? 1.3 : 1;
-  const interval = reps === 1 ? 1 : reps === 2 ? 3 : Math.round(srs.interval * srs.ease * mult);
-  const ease = clamp(srs.ease + (grade === "hard" ? -0.15 : grade === "easy" ? 0.15 : 0), 1.3, 3.0);
+  const interval = reps === 1 ? 1 : reps === 2 ? 3 : clamp(Math.round(clamp(srs.interval, 1, INTERVAL_MAX) * srs.ease * mult), 1, INTERVAL_MAX);
+  // Two decimals, as on the iPhone: what adding up leaves behind them makes the two wait a different number of days.
+  const ease = Math.round(clamp(srs.ease + (grade === "hard" ? -0.15 : grade === "easy" ? 0.15 : 0), 1.3, 3.0) * 100) / 100;
   return {
     ...srs,
     reps,

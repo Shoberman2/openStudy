@@ -1,6 +1,8 @@
 // The library's copy in the account (spec 29). Pure.
 import { exportLibrary, logEvent, mergeLibrary } from "./library";
-import type { Card, Library } from "./types";
+import { mergeNotes, mergeTheme } from "./study";
+import type { Card, Lesson, Library } from "./types";
+import { stamp } from "./util";
 
 export type BroughtIn = { projects: number; pages: number; lessons: number; cards: number };
 
@@ -180,22 +182,51 @@ export function takeCopy(local: Library, copy: Library): Library {
 const reviews = (c: Card) => c.srs.reps + c.srs.lapses;
 
 /**
+ * The same card on both devices: the one answered last keeps its whole schedule, with the time of that answer
+ * (`answered`, spec 54). A miss sets the count of reviews back, so counting alone would undo it. Cards with no
+ * such time (what the app's rules built) and cards last answered at the same time go by more reviews. A question
+ * turned down on either device stays turned down.
+ */
+function mergeCard(c: Card, t: Card): Card {
+  const mine = stamp(c.answered);
+  const other = stamp(t.answered);
+  const theirs = mine === other ? reviews(t) > reviews(c) : other > mine;
+  if (!theirs && (c.bad || !t.bad)) return c;
+  const { answered, ...card } = c;
+  const counted = theirs ? t.answered : answered;
+  return { ...card, srs: theirs ? t.srs : c.srs, ...(counted ? { answered: counted } : {}), ...(t.bad ? { bad: true as const } : {}) };
+}
+
+/** What either device has of the same theme (spec 54): its pages, looked-up items, connections and newest text. */
+function mergeKept(l: Lesson, t: Lesson): Lesson {
+  const text = t.textAt ? { summary: t.summary, ...(t.idea ? { idea: t.idea } : {}), ...(t.teach ? { teach: t.teach } : {}), textAt: t.textAt } : undefined;
+  const next = mergeTheme(l, { pageIds: t.pageIds, more: t.more, text });
+  const ids = new Set((l.links ?? []).map((k) => k.id));
+  const links = (t.links ?? []).filter((k) => !ids.has(k.id));
+  return links.length ? { ...next, links: [...(l.links ?? []), ...links] } : next;
+}
+
+/**
  * Both this device and another changed the library since this one was last in step (spec 52, step 3):
  * what either has is kept (`bringIn`, which also merges the profile, XP and the days studied); the same
- * card keeps the schedule with more reviews, and the same topic the higher level and session count.
+ * card keeps the newest answer's schedule, the same topic the higher level and session count, and the same
+ * set what assistants read and said about it.
  */
 export function mergeCopy(local: Library, copy: Library): { lib: Library; added: BroughtIn } {
   const { lib, added } = bringIn(local, copy);
   const theirCards = new Map(copy.cards.map((c) => [c.id, c]));
   const theirLessons = new Map(copy.lessons.map((l) => [l.id, l]));
+  const theirProjects = new Map(copy.projects.map((p) => [p.id, p]));
   const merged: Library = {
     ...lib,
+    projects: lib.projects.map((p) => mergeNotes(p, theirProjects.get(p.id) ?? {})),
     cards: lib.cards.map((c) => {
       const t = theirCards.get(c.id);
-      return t && reviews(t) > reviews(c) ? { ...c, srs: t.srs } : c;
+      return t ? mergeCard(c, t) : c;
     }),
-    lessons: lib.lessons.map((l) => {
-      const t = theirLessons.get(l.id);
+    lessons: lib.lessons.map((mine) => {
+      const t = theirLessons.get(mine.id);
+      const l = t ? mergeKept(mine, t) : mine;
       if (!t || (t.level <= l.level && t.sessions <= l.sessions && (!t.conceptsWritten || l.conceptsWritten))) return l;
       return { ...l, level: Math.max(l.level, t.level), sessions: Math.max(l.sessions, t.sessions), ...(t.conceptsWritten || l.conceptsWritten ? { conceptsWritten: true } : {}) };
     }),
@@ -208,7 +239,9 @@ export type SyncResult =
   | { kind: "took"; step: LastSave }
   | { kind: "saved"; step: LastSave; copy: Library; merged: boolean; first: boolean }
   | { kind: "too_large" }
-  | { kind: "busy" };
+  | { kind: "busy" }
+  /** Another device's copy waits until `hold` lets go. */
+  | { kind: "held" };
 
 export type SyncIO = {
   /** The library as this device stores it, with every tab's changes. */
@@ -223,6 +256,8 @@ export type SyncIO = {
   resetPending?: () => boolean;
   /** This device brought the account's copy in before (spec 29), so a first merge is not its first bring-in. */
   broughtIn?: () => boolean;
+  /** A drill is on: it keeps the questions it began with, so another device's copy comes in when it is over. */
+  hold?: () => boolean;
 };
 
 /**
@@ -239,15 +274,21 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
     const reset = io.resetPending?.() ?? false;
     if (!reset && at !== null && step && at === step.version && syncPrint(await io.read()) === step.mine) return { kind: "same" };
     if (!reset && at !== null && at !== step?.version) {
+      if (io.hold?.()) return { kind: "held" };
       const stored = await store.read();
       if (stored) {
         at = stored.version;
         // Set inside `apply` (the cast keeps TypeScript from narrowing them to their first values).
-        let outcome = "none" as "none" | "stale" | "took" | "merged";
+        let outcome = "none" as "none" | "stale" | "took" | "merged" | "held";
         // What the take stored. The library `apply` resolves with can also hold this tab's edits made
         // meanwhile, which are not in the copy: they must still look like a change.
         let taken = null as Library | null;
         const after = await io.apply((lib) => {
+          // One that began while the copy was read.
+          if (io.hold?.()) {
+            outcome = "held";
+            return lib;
+          }
           const now = io.last();
           // Another tab took or wrote a newer copy since this one was read: start again from it.
           if (now && now.version > stored.version) {
@@ -272,6 +313,7 @@ export async function syncLibrary(store: AccountStore, io: SyncIO, tries = 3): P
           if (first) next = logEvent(next, "library_brought_in", { kind: "first", pages: m.added.pages, projects: m.added.projects, lessons: m.added.lessons, count: m.added.cards });
           return next;
         });
+        if (outcome === "held") return { kind: "held" };
         if (outcome === "stale") continue;
         if (outcome === "none") return { kind: "same" };
         if (outcome === "took") {

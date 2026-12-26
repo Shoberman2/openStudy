@@ -13,38 +13,54 @@ const TOUCH_MS = 10 * 60_000;
 /** Only this is stored: the key is shown once, when it is made. */
 export const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
-export type KeyInfo = { createdAt: string; lastUsedAt: string | null };
+export type KeyInfo = {
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Its owner lets it read their pages and write lessons (spec 54.4); a key only adds facts until then. */
+  canStudy: boolean;
+};
 
-/** The account an assistant key belongs to, or null. Notes when it was last used. */
-export async function userForKey(key: string, now: Date = new Date()): Promise<string | null> {
+/** Whether "last used" is old enough to write again. */
+export const isStale = (lastUsedAt: string | null, now: Date) => !lastUsedAt || now.getTime() - new Date(lastUsedAt).getTime() > TOUCH_MS;
+
+/** The account an assistant key belongs to and whether it may study, or null. Notes when it was last used. */
+export async function accessForKey(key: string, now: Date = new Date()): Promise<{ userId: string; canStudy: boolean } | null> {
   if (!KEY_SHAPE.test(key)) return null;
   const db = adminClient();
-  const { data, error } = await db.from("remember_keys").select("user_id,last_used_at").eq("key_hash", hashKey(key)).maybeSingle();
+  const { data, error } = await db.from("remember_keys").select("user_id,last_used_at,can_study").eq("key_hash", hashKey(key)).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as { user_id: string; last_used_at: string | null };
-  if (!row.last_used_at || now.getTime() - new Date(row.last_used_at).getTime() > TOUCH_MS) {
-    await db.from("remember_keys").update({ last_used_at: now.toISOString() }).eq("user_id", row.user_id);
-  }
-  return row.user_id;
+  const row = data as { user_id: string; last_used_at: string | null; can_study: boolean };
+  if (isStale(row.last_used_at, now)) await db.from("remember_keys").update({ last_used_at: now.toISOString() }).eq("user_id", row.user_id);
+  return { userId: row.user_id, canStudy: row.can_study === true };
 }
 
-/** When the account's key was made and last used; null when it has none. */
+/** When the account's key was made and last used, and whether it may study; null when it has none. */
 export async function keyInfo(userId: string): Promise<KeyInfo | null> {
-  const { data, error } = await adminClient().from("remember_keys").select("created_at,last_used_at").eq("user_id", userId).maybeSingle();
+  const { data, error } = await adminClient().from("remember_keys").select("created_at,last_used_at,can_study").eq("user_id", userId).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as { created_at: string; last_used_at: string | null };
-  return { createdAt: row.created_at, lastUsedAt: row.last_used_at };
+  const row = data as { created_at: string; last_used_at: string | null; can_study: boolean };
+  return { createdAt: row.created_at, lastUsedAt: row.last_used_at, canStudy: row.can_study === true };
 }
 
-/** Makes the account's key, replacing any old one (which stops working). Returns the key, the only time it is seen. */
+/** Lets the account's key read its pages and write lessons, or stops it (spec 54.4). False when it has no key. */
+export async function letKeyStudy(userId: string, on: boolean): Promise<boolean> {
+  const { data, error } = await adminClient().from("remember_keys").update({ can_study: on }).eq("user_id", userId).select("user_id");
+  if (error) throw error;
+  return !!data?.length;
+}
+
+/**
+ * Makes the account's key, replacing any old one (which stops working). A new key only adds facts, whatever
+ * the old one could do. Returns the key, the only time it is seen.
+ */
 export async function makeKey(userId: string, now: Date = new Date()): Promise<{ key: string; createdAt: string }> {
   const key = KEY_PREFIX + randomBytes(32).toString("base64url");
   const createdAt = now.toISOString();
   const { error } = await adminClient()
     .from("remember_keys")
-    .upsert({ user_id: userId, key_hash: hashKey(key), created_at: createdAt, last_used_at: null }, { onConflict: "user_id" });
+    .upsert({ user_id: userId, key_hash: hashKey(key), created_at: createdAt, last_used_at: null, can_study: false }, { onConflict: "user_id" });
   if (error) throw error;
   return { key, createdAt };
 }

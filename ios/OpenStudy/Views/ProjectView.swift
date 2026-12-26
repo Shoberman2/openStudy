@@ -9,33 +9,16 @@ struct ProjectView: View {
     @State private var confirmDelete = false
     @State private var renaming = false
     @State private var newTitle = ""
-    @State private var choosingFocus = false
     @State private var evidenceOpen = false
+    @State private var blankPage = false
+    @ObservedObject private var writer = PageWriter.shared
 
     var body: some View {
         if let project = store.library.project(projectId) {
             VStack(spacing: 0) {
                 header(project)
                 if tab == 0 {
-                    ScrollView {
-                        if themeLessons(project).count >= 2 {
-                            FocusRow(project: project, lessons: themeLessons(project)) { choosingFocus = true }
-                                .padding(.horizontal, 20).padding(.top, 16)
-                        }
-                        ProjectGoalBar(project: project)
-                            .padding(.horizontal, 20).padding(.top, 16)
-                        WordsToDefine(projectId: project.id)
-                            .padding(.horizontal, 20).padding(.top, 12)
-                        AskBox(projectId: project.id, placeholder: "Ask about \(project.title)")
-                            .padding(.horizontal, 20).padding(.top, 12)
-                        LessonPath(library: store.library, project: project) { sheetLesson = $0.id }
-                        if !PracticeEvidenceSheet.studied(store.library, store.proofLog, projectId: project.id).isEmpty {
-                            Button("View practice evidence") { evidenceOpen = true }
-                                .buttonStyle(.chunky(.secondary))
-                                .padding(.horizontal, 20).padding(.top, 8)
-                        }
-                        Color.clear.frame(height: 40)
-                    }
+                    lessons(project)
                 } else {
                     PagesList(project: project)
                 }
@@ -46,12 +29,7 @@ struct ProjectView: View {
                 LessonSheet(lessonId: s.id)
             }
             .sheet(isPresented: $evidenceOpen) { PracticeEvidenceSheet(projectId: project.id) }
-            .sheet(isPresented: $choosingFocus, onDismiss: {
-                // Closing the first ask counts as Everything (spec 13.5).
-                if store.library.project(projectId)?.focusAsked != true { store.setFocus(projectId, lessonIds: []) }
-            }) {
-                FocusSheet(project: project, lessons: themeLessons(project))
-            }
+            .fullScreenCover(isPresented: $blankPage) { BlankPageView(projectId: project.id) }
             .confirmationDialog("Delete \(project.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete book and its lessons", role: .destructive) {
                     store.library.deleteProject(project.id)
@@ -66,16 +44,70 @@ struct ProjectView: View {
             .onAppear {
                 #if DEBUG
                 if UserDefaults.standard.integer(forKey: "debug.projectTab") == 1 { tab = 1; UserDefaults.standard.removeObject(forKey: "debug.projectTab") }
+                if DebugLaunch.screen == "blank" { blankPage = true }
+                if let id = DebugLaunch.value("-themeId") { sheetLesson = id }
                 if UserDefaults.standard.bool(forKey: "debug.evidence") { evidenceOpen = true; UserDefaults.standard.removeObject(forKey: "debug.evidence") }
                 #endif
-                if project.focusAsked != true, project.sample != true, themeLessons(project).count >= 2 { choosingFocus = true }
+                // The lesson is given, never asked about first (spec 54.6): this iPhone's model writes one from the
+                // pages when nothing has been written from them yet.
+                PageWriter.shared.write(project.id)
             }
         } else {
             Color.clear.onAppear { dismiss() }
         }
     }
 
-    func themeLessons(_ project: Project) -> [Lesson] { store.library.lessons(of: project.id).filter { !$0.isQuotes } }
+    /// What the book is about, the blank page, the themes, and one button that starts the next one. The date, the
+    /// words to define, asking and the practice evidence come after them.
+    func lessons(_ project: Project) -> some View {
+        let themes = store.library.lessons(of: project.id).filter(\.isWritten)
+        let writing = writer.progress?.setId == project.id ? writer.progress : nil
+        // The first lesson is seconds away: what the app's own rules built is not shown for that moment.
+        let waitsForFirst = themes.isEmpty && writing != nil
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let about = project.about { AboutSet(about: about).padding(.horizontal, 20).padding(.top, 18) }
+                    if themes.count >= 2 { BlankPageRow(title: project.title) { blankPage = true }.padding(.horizontal, 20).padding(.top, 18) }
+                    if let writing {
+                        WritingLine(progress: writing, first: themes.isEmpty).padding(.horizontal, 20).padding(.top, 20)
+                    } else if let line = waitingLine(project, themes) {
+                        Text(line).font(Typo.rounded(16)).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.top, 18)
+                    }
+                    if writing == nil, store.library.lessons(of: project.id).isEmpty {
+                        Text("There is not enough on these pages for a lesson yet. Add more pages from the menu above.")
+                            .font(Typo.rounded(17)).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.top, 20)
+                    }
+                    if !waitsForFirst { LessonPath(library: store.library, project: project, writing: writing != nil) { sheetLesson = $0.id } }
+                    VStack(alignment: .leading, spacing: 12) {
+                        ProjectGoalBar(project: project)
+                        WordsToDefine(projectId: project.id)
+                        AskBox(projectId: project.id, placeholder: "Ask about \(project.title)")
+                        if !PracticeEvidenceSheet.studied(store.library, store.proofLog, projectId: project.id).isEmpty {
+                            Button("View practice evidence") { evidenceOpen = true }.buttonStyle(.chunky(.secondary))
+                        }
+                    }
+                    .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 28)
+                }
+                .animation(Motion.slide, value: themes.count)
+            }
+            if !waitsForFirst, let next = store.library.currentLesson(of: project.id) {
+                Button(next.sessions == 0 ? "Start" : "Continue") { store.start(lesson: next) }
+                    .buttonStyle(.chunky)
+                    .accessibilityLabel("\(next.sessions == 0 ? "Start" : "Continue") \(next.title)")
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+            }
+        }
+    }
+
+    /// New pages an assistant that writes for this set has not read yet.
+    func waitingLine(_ project: Project, _ themes: [Lesson]) -> String? {
+        guard store.library.lessons.contains(where: { $0.by == Writer.assistant }) else { return nil }
+        let n = StudyEngine.waitingPages(store.library, projectId: project.id).count
+        return n == 0 ? nil : n == 1 ? "1 new page is waiting to be read." : "\(n) new pages are waiting to be read."
+    }
 
     func header(_ project: Project) -> some View {
         let pages = store.library.pages(of: project.id).count
@@ -116,7 +148,7 @@ struct ProjectView: View {
                 }
             }
             .padding(.horizontal, 20)
-            SegmentedTabs(selection: $tab, titles: ["Path", "Pages"])
+            SegmentedTabs(selection: $tab, titles: [store.library.lessons(of: project.id).contains(where: \.isWritten) ? "Themes" : "Path", "Pages"])
                 .padding(.horizontal, 20)
                 .padding(.bottom, 4)
             Rectangle().fill(Palette.line).frame(height: 2)
@@ -126,88 +158,47 @@ struct ProjectView: View {
 
 struct IdentifiedString: Identifiable { let id: String }
 
-// MARK: - Focus (spec 13.5)
-
-/// "Focus: <titles>" with a Change button that reopens the focus sheet.
-struct FocusRow: View {
-    let project: Project
-    let lessons: [Lesson]
-    var onChange: () -> Void
+/// What the book or course is about, in the writer's words, with where that came from folded under it.
+struct AboutSet: View {
+    let about: SetAbout
+    @State private var open = false
 
     var body: some View {
-        let chosen = project.focusLessons ?? []
-        let titles = lessons.filter { chosen.contains($0.id) }.map(\.title)
-        HStack(spacing: 12) {
-            Image(systemName: "scope").font(.system(size: 18, weight: .bold)).foregroundStyle(Palette.blue)
-                .frame(width: 36, height: 36).background(Circle().fill(Palette.blueSoft))
-            Text("Focus: " + (titles.isEmpty ? "everything" : titles.joined(separator: ", ")))
-                .font(Typo.bodyBold).foregroundStyle(Palette.ink).lineLimit(2).minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Change", action: onChange)
-                .buttonStyle(.chunky(.secondary, height: 40, fullWidth: false))
+        VStack(alignment: .leading, spacing: 2) {
+            Text(about.text).font(Typo.rounded(17)).foregroundStyle(Palette.ink).lineSpacing(4)
+                .lineLimit(open ? nil : 3).fixedSize(horizontal: false, vertical: true)
+            if open {
+                ForEach(about.sources ?? [], id: \.url) { SourceLink(title: $0.title, url: $0.url) }
+            }
+            if about.text.count > 110 || !(about.sources ?? []).isEmpty {
+                Button(open ? "Less" : "More") { withAnimation(Motion.slide) { open.toggle() } }.buttonStyle(QuietButton())
+                    .accessibilityLabel(open ? "Show less about this book" : "Show more about this book")
+            }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.shelf))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// "What do you want to focus on?": one toggle row per theme lesson. Closing it counts as Everything.
-struct FocusSheet: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) var dismiss
-    let project: Project
-    let lessons: [Lesson]
-    @State private var picked = Set<String>()
+/// This iPhone's model is writing the lesson: how far it is.
+struct WritingLine: View {
+    let progress: PageWriter.Progress
+    /// Nothing is written yet, so this is the page's whole message.
+    let first: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("\(lessons.count) concepts found").font(Typo.small).foregroundStyle(Palette.blue)
-                Text("What do you want to focus on?").font(Typo.title).foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Pick what matters most. We'll start there.").font(Typo.body).foregroundStyle(Palette.muted)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text(first ? "Writing Your First Lesson" : "Writing more from your pages")
+                    .font(first ? Typo.rounded(22, .heavy) : Typo.rounded(16)).foregroundStyle(first ? Palette.ink : Palette.muted)
             }
-            ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(lessons) { l in
-                        let on = picked.contains(l.id)
-                        Button {
-                            if on { picked.remove(l.id) } else { picked.insert(l.id) }
-                            Haptics.tap()
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(l.title).font(Typo.bodyBold).lineLimit(2)
-                                    if !l.summary.isEmpty {
-                                        Text(l.summary).font(Typo.rounded(14, .semibold)).foregroundStyle(Palette.muted).lineLimit(1)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 22))
-                            }
-                        }
-                        .buttonStyle(TileStyle(state: on ? .selected : .normal))
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
+            if first {
+                Text("Reading \(progress.total) \(progress.total == 1 ? "page" : "pages") on this iPhone. The first idea is ready in a few seconds.")
+                    .font(Typo.rounded(17)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
-            Button("Start with these") {
-                store.setFocus(project.id, lessonIds: lessons.map(\.id).filter(picked.contains))
-                dismiss()
-            }
-            .buttonStyle(.chunky)
-            .disabled(picked.isEmpty)
-            Button("Everything") {
-                store.setFocus(project.id, lessonIds: [])
-                dismiss()
-            }
-            .buttonStyle(.chunky(.secondary))
         }
-        .padding(24)
-        .onAppear { picked = Set(project.focusLessons ?? []) }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Palette.paper)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -249,7 +240,7 @@ struct PagesList: View {
                             Menu {
                                 Button { quotePage = page } label: { Label("Mark as quote", systemImage: "quote.opening") }
                                 Menu {
-                                    ForEach(store.library.projects.filter { $0.id != project.id }) { p in
+                                    ForEach(store.library.pageSets.filter { $0.id != project.id }) { p in
                                         Button(p.title) { store.addPages([page.id], toProject: p.id) }
                                     }
                                     Button("Back to the inbox") { store.movePage(page.id, to: nil) }

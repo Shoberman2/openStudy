@@ -91,6 +91,9 @@ public enum AnswerChecker {
 public enum Grade: String, CaseIterable { case again, hard, good, easy }
 
 public enum SRSEngine {
+    /// Ten years: a longer wait says nothing more, and one that keeps growing runs past what a date, or a number, can hold.
+    public static let intervalMax = 3650
+
     public static func review(_ s: Srs, grade: Grade, now: Date = Date(), calendar: Calendar = .current) -> Srs {
         var n = s
         if grade == .again {
@@ -107,7 +110,8 @@ public enum SRSEngine {
         else if n.reps == 2 { n.interval = 3 }
         else {
             let mult = grade == .hard ? 0.8 : grade == .easy ? 1.3 : 1.0
-            n.interval = max(1, Int((Double(n.interval) * n.ease * mult).rounded()))
+            let grown = (Double(min(max(n.interval, 1), intervalMax)) * n.ease * mult).rounded()
+            n.interval = Int(min(max(grown, 1), Double(intervalMax)))
         }
         n.ease += grade == .hard ? -0.15 : grade == .easy ? 0.15 : 0
         n.ease = min(3.0, max(1.3, n.ease))

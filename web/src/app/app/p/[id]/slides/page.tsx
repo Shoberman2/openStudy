@@ -5,11 +5,12 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { currentLesson, logEvent, projectLessons } from "@/engine/library";
+import { currentLesson, openTopics, logEvent, projectLessons } from "@/engine/library";
 import { bookSlides, studyBook, type Slide } from "@/engine/studybook";
 import { useLibrary } from "@/lib/store";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { useImageUrl } from "@/components/app/SourceImage";
+import { Paragraphs } from "@/components/exercise/Written";
 
 export default function SlidesPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,7 +31,7 @@ export default function SlidesPage() {
   // The deck is rebuilt when the set changes (a page deleted in another tab): stay on a slide it has.
   const at = Math.max(0, Math.min(chosen, total - 1));
   const last = total > 0 && at === total - 1;
-  const next = currentLesson(projectLessons(lib, id));
+  const next = currentLesson(openTopics(lib, projectLessons(lib, id)));
 
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
@@ -179,6 +180,20 @@ function SlideView({ slide }: { slide: Slide }) {
       );
     case "idea":
       return <p className={`max-w-[900px] text-center ${statement}`}>{slide.text}</p>;
+    // A theme written from the pages (spec 54.6): its explanation, then each question's answer as a point.
+    case "teach":
+      return <Paragraphs text={slide.text} className="max-w-[820px] text-[clamp(20px,2.6vw,32px)] font-semibold leading-relaxed" />;
+    case "points":
+      return (
+        <dl className="w-full max-w-[820px] space-y-6">
+          {slide.points.map((p, i) => (
+            <div key={i}>
+              <dt className="text-[clamp(22px,3vw,36px)] font-black leading-tight">{p.about}</dt>
+              <dd className="mt-1 text-[clamp(18px,2.2vw,26px)] font-semibold leading-snug text-muted">{p.text}</dd>
+            </div>
+          ))}
+        </dl>
+      );
     case "terms":
       return (
         <dl className="w-full max-w-[820px] space-y-6">

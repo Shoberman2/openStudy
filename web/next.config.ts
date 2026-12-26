@@ -7,6 +7,16 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/apple/*": ["./certs/apple/**/*"],
   },
+  // The page where an assistant is allowed in (spec 54.5) never shows inside another site's page.
+  headers: () => [
+    {
+      source: "/app/connect",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        { key: "X-Frame-Options", value: "DENY" },
+      ],
+    },
+  ],
   turbopack: {
     root: process.cwd(),
     rules: {

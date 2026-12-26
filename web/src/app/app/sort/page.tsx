@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, LoaderCircle, MoreHorizontal } from "lucide-react";
+import { LoaderCircle, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,7 +24,6 @@ import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { PageThumb } from "@/components/app/PageThumb";
 import { Paywall } from "@/components/app/Paywall";
 import { ProgressBar, Sheet } from "@/components/ui/basics";
-import { OptionTile } from "@/components/ui/OptionTile";
 import { StudyShortlist, type IdeaDecision } from "@/components/app/StudyShortlist";
 import { SourceThumb } from "@/components/app/SourceImage";
 import { pickShortlist, rankGroups, type RankedGroup, type Shortlist, type StudyIdea } from "@/engine/salience";
@@ -928,13 +927,14 @@ export default function SortPage() {
           onUpdate={saveStored(creating.since)}
           onCreate={async (c) => {
             const { g, since } = creating;
+            const projectId = newId();
             setSaveError(false);
-            const r = await fileInto(g, c.starter, c.result, { projectId: c.projectId }, since, { quotes: c.quotes, focus: c.focus, quotesAsked: c.quotesAsked, after: c.after });
+            const r = await fileInto(g, c.starter, c.result, { projectId }, since, { quotes: c.quotes, quotesAsked: false });
             setCreating(null);
             if (!r || r === "stopped" || r === "failed") return;
             // Straight into the first drill (spec 17.2); the set's screen comes after.
-            const first = currentLesson(projectLessons(r.lib, c.projectId));
-            router.push(first ? `/app/learn/${first.id}` : `/app/p/${c.projectId}`);
+            const first = currentLesson(projectLessons(r.lib, projectId));
+            router.push(first ? `/app/learn/${first.id}` : `/app/p/${projectId}`);
           }}
         />
       )}
@@ -942,6 +942,10 @@ export default function SortPage() {
   );
 }
 
+/**
+ * Builds a set's first lessons with nothing asked first (spec 54.6): a book with three or more lines that
+ * read like quotes gets a Quotes lesson too.
+ */
 function CreateFlow({
   group,
   starred,
@@ -957,126 +961,30 @@ function CreateFlow({
   lib: Library;
   onClose: () => void;
   /** The built set (from its starter bite): the page files it against what is stored. */
-  onCreate: (c: { projectId: string; starter: string[]; result: BuildResult; quotes: QuoteDraft[]; focus: Project["focus"]; quotesAsked: boolean; after?: (l: Library) => Library }) => void;
+  onCreate: (c: { starter: string[]; result: BuildResult; quotes: QuoteDraft[] }) => void;
   /** A change made against what every tab has stored (spec 23). */
   onUpdate: (fn: (l: Library) => Library) => Promise<Library | null>;
 }) {
-  const [step, setStep] = useState<"focus" | "building" | "quotes">(group.type === "book" ? "focus" : "building");
-  const [focus, setFocus] = useState<Project["focus"] | null>(null);
-  const [build, setBuild] = useState<(BuildResult & { starter: string[] }) | null>(null);
-  const [wantQuotes, setWantQuotes] = useState<boolean | null>(null);
-  const [ticked, setTicked] = useState<Set<number>>(new Set());
   const title = group.title.trim();
-
-  const finish = (b: BuildResult & { starter: string[] }, quotes: QuoteDraft[], asked: boolean, yes: boolean, f: Project["focus"]) => {
-    const { starter, ...result } = b;
-    onCreate({
-      projectId: newId(),
-      starter,
-      result,
-      quotes: yes ? quotes : [],
-      // "No, just the ideas" overrides "Ideas and exact quotes", so later bites add no Quotes lesson either.
-      focus: asked && !yes ? "ideas" : f,
-      quotesAsked: asked,
-      after: asked ? (l) => logEvent(l, "quotes_answer", { yes, count: yes ? quotes.length : 0 }) : undefined,
-    });
-  };
-
-  const choose = async (f: Project["focus"]) => {
-    setFocus(f);
-    setStep("building");
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const ready = pagesReady(byId, onUpdate);
-    const { ids: starter, result } = await buildStarter(
+    void buildStarter(
       group.pageIds,
       starred,
       async (ids) => buildLessons({ title, author: group.author || undefined, type: group.type }, toBuildPages(await ready(ids)), lib.profile),
       STARTER_PAGES,
       asideIn(group.pageIds, byId, group.type),
-    );
-    const built = { ...result, starter };
-    setBuild(built);
-    // The quotes question is only for books, or when there are verbatim excerpts (spec 8.4).
-    const askQuotes = group.type === "book" || starter.some((id) => byId.get(id)?.verbatim);
-    if (askQuotes && result.quotes.length > 0) {
-      setWantQuotes(f === "ideas+quotes" ? true : null);
-      setTicked(new Set(result.quotes.map((_, i) => i)));
-      setStep("quotes");
-    } else {
-      finish(built, [], false, false, f);
-    }
-  };
-
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (group.type === "book" || autoStarted.current) return;
-    autoStarted.current = true;
-    void choose("ideas");
+    ).then(({ ids: starter, result }) => onCreate({ starter, result, quotes: group.type === "book" && result.quotes.length >= 3 ? result.quotes : [] }));
   });
 
   return (
     <Sheet open onClose={onClose} label="Create project">
-      {step === "focus" && (
-        <div className="anim-fade">
-          <h3 className="pr-8 text-[24px] font-black leading-tight">How do you want to study {title}?</h3>
-          <div className="mt-5 grid grid-cols-1 gap-3">
-            <OptionTile label="Big ideas" sub="Themes and key facts" selected={focus === "ideas"} onClick={() => void choose("ideas")} />
-            <OptionTile label="Ideas and exact quotes" sub="Also learn the best lines word for word" selected={focus === "ideas+quotes"} onClick={() => void choose("ideas+quotes")} />
-          </div>
-        </div>
-      )}
-      {step === "building" && (
-        <div className="flex items-center gap-3 py-10 font-bold text-muted">
-          <LoaderCircle className="animate-spin" size={22} /> Building lessons for {title}
-        </div>
-      )}
-      {step === "quotes" && build && (
-        <div className="anim-fade">
-          <h3 className="pr-8 text-[22px] font-black leading-tight">
-            We found {build.quotes.length} line{build.quotes.length === 1 ? "" : "s"} that read like quotes. Want a Quotes lesson so you learn the exact wording?
-          </h3>
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <button className="tile justify-center" aria-pressed={wantQuotes === true} onClick={() => setWantQuotes(true)}>
-              Yes, make it
-            </button>
-            <button className="tile justify-center" aria-pressed={wantQuotes === false} onClick={() => setWantQuotes(false)}>
-              No, just the ideas
-            </button>
-          </div>
-          {wantQuotes && (
-            <ul className="mt-5 grid max-h-[40dvh] gap-2 overflow-y-auto pr-1">
-              {build.quotes.map((q, i) => {
-                const on = ticked.has(i);
-                return (
-                  <li key={i}>
-                    <button
-                      onClick={() => {
-                        const n = new Set(ticked);
-                        if (on) n.delete(i);
-                        else n.add(i);
-                        setTicked(n);
-                      }}
-                      className={`flex w-full items-start gap-3 rounded-[12px] border-2 p-3 text-left ${on ? "border-blue bg-blue-soft" : "border-line"}`}
-                      aria-pressed={on}
-                    >
-                      <span className={`mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-[7px] border-2 ${on ? "border-blue bg-blue text-white" : "border-[var(--line-strong)]"}`}>
-                        {on && <Check size={16} strokeWidth={3.5} />}
-                      </span>
-                      <span className="serif text-[16px] leading-snug">{q.text}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <button
-            className="btn btn-block mt-6"
-            disabled={wantQuotes === null || (wantQuotes && ticked.size === 0)}
-            onClick={() => finish(build, build.quotes.filter((_, i) => ticked.has(i)), true, !!wantQuotes, focus ?? "ideas")}
-          >
-            Build my lessons
-          </button>
-        </div>
-      )}
+      <div className="flex items-center gap-3 py-10 font-bold text-muted">
+        <LoaderCircle className="animate-spin" size={22} /> Building lessons for {title}
+      </div>
     </Sheet>
   );
 }
