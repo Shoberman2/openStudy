@@ -23,6 +23,8 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
     setItem: () => storage(shared !== "blocked" && shared !== "full"),
     removeItem: () => {},
   });
+  // What another tab says is tested in events.test.ts.
+  vi.stubGlobal("BroadcastChannel", undefined);
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", {
     location: { href: site + address },
@@ -32,6 +34,7 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
   vercel.inject.mockImplementation(() => void Object.assign(window, { va: () => {} }));
   vi.resetModules();
   const visits = await import("./visits");
+  listeners.delete("storage"); // As above.
   const sent = (path: string, type: "pageview" | "event" = "event") => visits.trimmed({ type, url: site + path })?.url.slice(site.length);
   return { ...visits, sent };
 }
@@ -92,6 +95,20 @@ describe("what a visit count carries (spec 53)", () => {
     shared = "on";
     expect(document.referrer).toBe("");
     expect(sent("/app/import", "pageview")).toBe("/app/import");
+  });
+
+  it("is nothing after an off that could not be saved or was forgotten, also once the browser stores again", async () => {
+    const { countPage, sent } = await visit("/app/settings");
+    const { setSharingUsage } = await import("./events");
+    const { setItem } = localStorage;
+    for (const saves of [false, true]) {
+      if (!saves) localStorage.setItem = () => { throw new Error("no space left"); };
+      setSharingUsage(false);
+      localStorage.setItem = setItem;
+      countPage("/app");
+      expect(sent("/app", "pageview")).toBeUndefined();
+    }
+    expect(vercel.pageview).not.toHaveBeenCalled();
   });
 });
 

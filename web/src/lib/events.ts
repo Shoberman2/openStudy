@@ -4,10 +4,12 @@
 // debounced, and never when the person turned "Share usage data" off.
 import { pendingEvents } from "@/engine/events";
 import type { LibEvent } from "@/engine/types";
+import { chooseSharing, sharingUsage } from "./usage-choice";
+
+export { sharingUsage };
 
 const INSTALL_KEY = "openstudy.installId";
 const CURSOR_KEY = "openstudy.eventsCursor";
-const SHARE_KEY = "openstudy.shareUsage";
 const ANON_KEY = "openstudy.eventsAnonThrough";
 
 function read(key: string): string | null {
@@ -35,11 +37,9 @@ export function installId(): string {
   return id;
 }
 
-export const sharingUsage = (): boolean => read(SHARE_KEY) !== "off";
-
 /** Turning sharing back on starts from now, so events from while it was off stay on this device. */
 export function setSharingUsage(on: boolean) {
-  write(SHARE_KEY, on ? "on" : "off");
+  chooseSharing(on);
   if (on) write(CURSOR_KEY, new Date().toISOString());
 }
 
