@@ -36,6 +36,20 @@ describe("Delete this set (spec 51)", () => {
     expect(after.events.at(-1)).toEqual({ t: NOW.toISOString(), name: "set_deleted", props: { type: "class", pages: 2, cards: 3 } });
   });
 
+  it("takes a connection to the deleted set along, with the question it asks on the other one (spec 54)", () => {
+    const before = twoSets();
+    const link = (id: string, lessonId: string) => ({ id, lessonId, how: "They meet." });
+    const linked: Library = {
+      ...before,
+      projects: [...before.projects, project("c")],
+      lessons: [before.lessons[0], { ...lesson("lb", "b"), links: [link("k1", "la"), link("k2", "lc")] }, lesson("lc", "c")],
+      cards: [...before.cards, { ...card("ask1", "b", "lb"), linkId: "k1" }, { ...card("ask2", "b", "lb"), linkId: "k2" }],
+    };
+    const after = deleteSet(linked, "a", NOW);
+    expect(after.lessons.find((l) => l.id === "lb")!.links).toEqual([link("k2", "lc")]);
+    expect(after.cards.map((c) => c.id)).toEqual(["cb1", "ask2"]);
+  });
+
   it("lists only the images no page uses any more", () => {
     const before = twoSets();
     expect(orphanImages(before, deleteSet(before, "a", NOW))).toEqual(["img-a1"]);

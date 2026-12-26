@@ -32,6 +32,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.openstudy.shelf
         PRODUCT_NAME: OpenStudy
         INFOPLIST_FILE: OpenStudy/Info.plist
+        # Sign in with Apple (spec 54.8).
+        CODE_SIGN_ENTITLEMENTS: OpenStudy/OpenStudy.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
@@ -42,6 +44,9 @@ targets:
     platform: iOS
     sources:
       - path: OpenStudyTests
+      # The rows, and what the web makes of them (spec 54): one file for both platforms.
+      - path: ../shared/fixtures/study-cases.json
+        buildPhase: resources
       - path: OpenStudy/Engine
       - path: OpenStudy/Resources/sample-library.json
         buildPhase: resources

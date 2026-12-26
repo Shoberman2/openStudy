@@ -12,11 +12,13 @@ public enum AccountSave {
         "library": Set(Library.CodingKeys.allCases.map(\.rawValue)),
         "profile": Set(Profile.CodingKeys.allCases.map(\.rawValue)),
         "stats": Set(Stats.CodingKeys.allCases.map(\.rawValue)),
-        "projects": Set(Project.CodingKeys.allCases.map(\.rawValue)),
+        // Written lessons (spec 54) synced to an older build lost their extra fields here, so the copy's stay
+        // unless this library has them too.
+        "projects": Set(Project.CodingKeys.allCases.map(\.rawValue)).subtracting(["about", "written"]),
         // A page brought in before the iPhone read `sourceTitle` or `setFrom` doesn't have it here, so the copy's stays.
         "pages": Set(Page.CodingKeys.allCases.map(\.rawValue)).subtracting(["sourceTitle", "setFrom"]),
-        "lessons": Set(Lesson.CodingKeys.allCases.map(\.rawValue)),
-        "cards": Set(Card.CodingKeys.allCases.map(\.rawValue)),
+        "lessons": Set(Lesson.CodingKeys.allCases.map(\.rawValue)).subtracting(["by", "idea", "teach", "textAt", "quote", "pageIds", "more", "links"]),
+        "cards": Set(Card.CodingKeys.allCases.map(\.rawValue)).subtracting(["by", "form", "why", "hint", "points", "linkId", "bad", "answered"]),
         "srs": Set(Srs.CodingKeys.allCases.map(\.rawValue)),
         "words": Set(WordEntry.CodingKeys.allCases.map(\.rawValue)),
     ]

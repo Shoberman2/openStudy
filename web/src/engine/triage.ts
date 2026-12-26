@@ -182,7 +182,9 @@ export function savedPages(lib: Library) {
 /** Filed pages a set has not been built from yet (spec 23): its next bites. */
 export function unbuiltPageIds(lib: Library, projectId: string): string[] {
   const waiting = web(lib).unbuilt ?? {};
-  return lib.pages.filter((p) => p.projectId === projectId && get(waiting, p.id)?.projectId === projectId).map((p) => p.id);
+  // A page an assistant has read gave its themes already (spec 54): the app's rules never build from it after.
+  const read = new Set(lib.projects.find((p) => p.id === projectId)?.written ?? []);
+  return lib.pages.filter((p) => p.projectId === projectId && get(waiting, p.id)?.projectId === projectId && !read.has(p.id)).map((p) => p.id);
 }
 
 /** Records the pages a set was filed with but not built from. */

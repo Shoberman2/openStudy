@@ -13,7 +13,8 @@ export const WRITER_PAGE_CHARS = 1200;
 
 export type WrittenConcept = { id: string; concept: string; question: string; answer: string; distractors: string[]; falseStatement: string };
 
-const factCards = (lib: Library, lessonId: string) => lib.cards.filter((c) => c.lessonId === lessonId && c.kind === "fact" && !c.term);
+/** A lesson's facts for the question writer. A question an assistant or the device wrote (spec 54) is never rewritten. */
+const factCards = (lib: Library, lessonId: string) => lib.cards.filter((c) => c.lessonId === lessonId && c.kind === "fact" && !c.term && !c.by);
 
 /** A theme lesson that a writer has not tried yet and that is mostly not concept cards. */
 export function needsWrittenConcepts(lib: Library, lessonId: string): boolean {

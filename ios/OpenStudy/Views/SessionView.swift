@@ -34,6 +34,11 @@ struct SessionView: View {
     @State private var pop = false
     @State private var sourcePage: Page?
     @State private var drillBegun = false
+    // A covered idea or an open question (spec 54): what was written, how far help went, and what is ticked.
+    @State private var revealed = false
+    @State private var help: StudyHelp = .none
+    @State private var typed = ""
+    @State private var marks: [Bool] = []
     @FocusState private var typing: Bool
 
     init(launch: SessionLaunch) {
@@ -74,9 +79,7 @@ struct SessionView: View {
                                 Label("Try this one again", systemImage: "arrow.uturn.backward")
                                     .font(Typo.small).foregroundStyle(Palette.redText)
                             }
-                            ExerciseView(exercise: ex, locked: feedback != nil, feedback: feedback, answer: $answer, typing: $typing,
-                                         onAutoSubmit: { a in answer = a; check() })
-                                .id(ex.id)
+                            exercise(ex).id(ex.id)
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 14)
@@ -97,6 +100,7 @@ struct SessionView: View {
         } message: { Text("You will lose the XP from this session.") }
         .sheet(item: $sourcePage) { PageDetail(page: $0) }
         .environment(\.sourceOpened) { sourceOpened(cardId: $0) }
+        .environment(\.questionDropped) { state.drop(cardId: $0) }
         .onAppear {
             started = Date(); exerciseStarted = Date()
             // Proof of recall (spec 36): first exposures now, each first answer as it is checked.
@@ -105,6 +109,21 @@ struct SessionView: View {
             if let mode = DebugLaunch.autoAnswer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { debugAnswer(mode) } }
             if DebugLaunch.screen == "complete" || DebugLaunch.screen == "testresult" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { debugComplete() } }
             #endif
+        }
+    }
+
+    @ViewBuilder
+    func exercise(_ ex: Exercise) -> some View {
+        switch ex.kind {
+        case .teach:
+            if let lesson = store.library.lessons.first(where: { $0.id == ex.lessonId }) {
+                TeachView(lesson: lesson, revealed: revealed, typed: $typed, typing: $typing)
+            }
+        case .ask:
+            AskQuestionView(ex: ex, revealed: revealed, help: help, locked: feedback != nil, typed: $typed, marks: $marks, answer: $answer, typing: $typing)
+        default:
+            ExerciseView(exercise: ex, locked: feedback != nil, feedback: feedback, answer: $answer, typing: $typing,
+                         onAutoSubmit: { a in answer = a; check() })
         }
     }
 
@@ -127,20 +146,83 @@ struct SessionView: View {
     func bottomBar(_ ex: Exercise) -> some View {
         if let fb = feedback {
             FeedbackPanel(feedback: fb, bookTitle: project?.title ?? store.project(store.library.cards.first { $0.id == fb.exercise.cardId }?.projectId)?.title,
-                          onSource: { openSource(fb.exercise) }, onContinue: next)
+                          onSource: { openSource(fb.exercise) }, onContinue: { next() })
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+        } else if ex.kind == .teach || ex.kind == .ask {
+            studyBar(ex).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
         } else if ex.kind == .flash || ex.kind == .match || ex.kind == .explain || ex.kind == .picture {
             Color.clear.frame(height: 20)
         } else {
-            VStack(spacing: 0) {
-                Rectangle().fill(Palette.line).frame(height: 2)
-                Button(launch.isTest ? "Next" : "Check") { check() }
-                    .buttonStyle(.chunky(.green))
-                    .disabled(!isReady(ex))
-                    .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
+            Button(launch.isTest ? "Next" : "Check") { check() }
+                .buttonStyle(.chunky(.green))
+                .disabled(!isReady(ex))
+                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
+        }
+    }
+
+    /// The one next step of a covered idea or an open question, with the help above it (spec 54).
+    @ViewBuilder
+    func studyBar(_ ex: Exercise) -> some View {
+        if ex.kind == .teach {
+            Button(revealed ? "Start the questions" : "Show me") { if revealed { pass() } else { reveal(ex) } }
+                .buttonStyle(.chunky)
+        } else if revealed {
+            if store.library.cards.first(where: { $0.id == ex.cardId })?.bad == true {
+                Button("Continue") { state.skip(); next(moved: true) }.buttonStyle(.chunky)
+            } else if ex.points.isEmpty {
+                SelfGrade { mark(ex, StudyEngine.openGrade(ticked: [], mark: $0, helped: help != .none)) }
+            } else {
+                Button("Continue") { mark(ex, StudyEngine.openGrade(ticked: marks, mark: nil, helped: help != .none)) }
+                    .buttonStyle(.chunky)
+            }
+        } else if help == .choices {
+            Button("Check") { check() }.buttonStyle(.chunky(.green)).disabled(!isReady(ex))
+        } else {
+            VStack(spacing: 4) {
+                if let more = nextHelp(ex) {
+                    Button(more == .hint ? "I need a hint" : "Show me the choices") {
+                        Haptics.tap()
+                        typing = typing && more == .hint
+                        withAnimation(Motion.slide) { help = more }
+                    }
+                    .buttonStyle(QuietButton())
+                }
+                Button("Show the answer") { reveal(ex) }.buttonStyle(.chunky)
             }
         }
     }
+
+    func nextHelp(_ ex: Exercise) -> StudyHelp? {
+        if help < .hint, !(ex.hint ?? "").isEmpty { return .hint }
+        return help < .choices && ex.options.count >= 4 ? .choices : nil
+    }
+
+    /// Uncovers the idea, or the answer to compare with. What the learner wrote already covers is ticked at once,
+    /// so Continue counts it however soon it is pressed; they correct the ticks.
+    func reveal(_ ex: Exercise) {
+        typing = false
+        Haptics.tap()
+        let said = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ex.kind == .teach { store.library.log("teach_shown", ["tried": .bool(!said.isEmpty)]) }
+        marks = StudyEngine.coveredPoints(said, points: ex.points, question: ex.body)
+        withAnimation(Motion.slide) { revealed = true }
+    }
+
+    /// Past a step that teaches: nothing is graded.
+    func pass() { Haptics.tap(); next() }
+
+    /// An open question marked by the learner.
+    func mark(_ ex: Exercise, _ grade: Grade) {
+        let result: CheckResult = grade == .again ? .wrong : grade == .hard ? .close : .correct
+        store.recordAnswer(ex, result: result, seenBefore: state.seen)
+        let grades = state.submit(result, seconds: Date().timeIntervalSince(exerciseStarted), flashGrade: grade, help: help)
+        store.grade(grades)
+        logHelp()
+        if state.index + 1 < state.queue.count { if result.passes { Haptics.success() } else { Haptics.tap() } }
+        next()
+    }
+
+    func logHelp() { if help != .none { store.library.log("help_used", ["step": .string(help.name)]) } }
 
     func isReady(_ ex: Exercise) -> Bool {
         switch answer {
@@ -157,7 +239,7 @@ struct SessionView: View {
 
     static func evaluate(_ ex: Exercise, _ a: Answer) -> CheckResult {
         switch (ex.kind, a) {
-        case (.mc, .choice(let c)), (.tf, .choice(let c)):
+        case (.mc, .choice(let c)), (.tf, .choice(let c)), (.ask, .choice(let c)):
             return c == ex.answer ? .correct : .wrong
         case (_, .words(let ws)):
             let ok = zip(ws, ex.blanks).allSatisfy { given, blank in ex.blankMatches(given ?? "", blank) }
@@ -190,9 +272,11 @@ struct SessionView: View {
         let seconds = Date().timeIntervalSince(exerciseStarted)
         var flashGrade: Grade?
         if case .flash(let g) = a { flashGrade = g }
+        // Found among the choices, an open question was not known from memory (spec 54).
+        if ex.kind == .ask { flashGrade = result.passes ? .hard : .again; logHelp() }
         // Recorded before the grade moves the card's schedule, so "still due" reads the schedule it was asked on.
         store.recordAnswer(ex, result: result, seenBefore: state.seen)
-        let grades = state.submit(result, seconds: seconds, flashGrade: flashGrade)
+        let grades = state.submit(result, seconds: seconds, flashGrade: flashGrade, help: help)
         store.grade(grades)
         let autoAdvance = ex.kind == .flash || ex.kind == .explain || ex.kind == .picture || launch.isTest
         if autoAdvance && !launch.isTest && state.index + 1 >= state.queue.count {
@@ -217,12 +301,16 @@ struct SessionView: View {
         withAnimation(Motion.slide) { feedback = Feedback(result: result, exercise: ex, given: a) }
     }
 
-    func next() {
-        state.advance()
+    /// `moved`: the session already stands on the next question.
+    func next(moved: Bool = false) {
+        if !moved { state.advance() }
+        revealed = false; help = .none; typed = ""; marks = []
         answer = nil
         exerciseStarted = Date()
         withAnimation(Motion.slide) { feedback = nil }
         if state.isFinished {
+            // Every question was turned down and none answered: there is no result to show.
+            if state.log.isEmpty { dismiss(); return }
             let s = store.finish(launch, state: state, seconds: Int(Date().timeIntervalSince(started)))
             if let test = s.test { misses = store.missesExercises(test.missedCards) }
             withAnimation(Motion.slide) { summary = s }
@@ -254,6 +342,13 @@ struct SessionView: View {
             answer = .choice(right ? ex.answer : (ex.options.first { $0 != ex.answer } ?? ""))
         case .explain, .picture:
             return
+        case .teach:
+            reveal(ex)
+            return
+        case .ask:
+            typed = right ? ex.points.joined(separator: " ") : "Something about people"
+            reveal(ex)
+            return
         case .bank, .qBank1, .qBank3:
             answer = .words(right ? ex.blanks : ex.blanks.map { _ in ex.options.first { o in !ex.blanks.contains(o) } ?? "x" })
         case .qOrder:
@@ -272,7 +367,9 @@ struct SessionView: View {
 
     func debugComplete() {
         var i = 0
-        while let _ = state.current { state.submit(launch.isTest && i % 3 == 1 ? .wrong : .correct, seconds: 4); state.advance(); i += 1 }
+        while let ex = state.current {
+            if ex.kind == .teach { state.advance(); continue }
+            state.submit(launch.isTest && i % 3 == 1 ? .wrong : .correct, seconds: 4); state.advance(); i += 1 }
         let s = store.finish(launch, state: state, seconds: 154)
         if let test = s.test { misses = store.missesExercises(test.missedCards) }
         summary = s
@@ -300,8 +397,13 @@ struct FeedbackPanel: View {
             }
             .foregroundStyle(tint)
             detail(ex, ok: ok, tint: tint)
+            if let why = ex.why, !why.isEmpty {
+                Text(why).font(Typo.rounded(17, .regular)).foregroundStyle(Palette.ink)
+                    .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
             SourceThumb(cardId: ex.cardId)
-            if let bookTitle {
+            if ex.isWritten { FlagQuestion(cardId: ex.cardId).padding(.vertical, -6) }
+            if let bookTitle, !ex.isWritten {
                 Button(action: onSource) {
                     HStack(spacing: 6) {
                         Image(systemName: "book.closed").font(.system(size: 13, weight: .bold))

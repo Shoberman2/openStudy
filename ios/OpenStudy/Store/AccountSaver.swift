@@ -65,9 +65,10 @@ final class AccountSaver: ObservableObject {
         if signedInId == userId { status = s.status; savedAt = s.savedAt }
     }
 
+    /// The account to keep in step with: none while it is in question who else knows its password (spec 54.8).
     private var signedInId: String? {
-        let s = AccountController.shared.state
-        return s.signedIn ? s.userId : nil
+        let account = AccountController.shared
+        return account.state.signedIn && !account.offerPassword ? account.state.userId : nil
     }
 
     /// The account signed in or out: Profile shows that account's last save.
@@ -245,6 +246,8 @@ final class AccountSaver: ObservableObject {
             var library = store.library
             let step = baseline.step(version: version, fingerprint: AccountSave.fingerprint(library),
                                      generation: generation, ownUnanswered: ownUnanswered)
+            // A drill keeps the questions it began with: another device's copy comes in when it is over (spec 54.4).
+            if store.session != nil, step == .take || step == .merge { return }
             var firstBringIn: BroughtIn?
             if let remote, step == .take || step == .merge {
                 let first = UserDefaults.standard.bool(forKey: Store.broughtInKey(userId)) == false

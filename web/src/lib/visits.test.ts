@@ -23,6 +23,8 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
     setItem: () => storage(shared !== "blocked" && shared !== "full"),
     removeItem: () => {},
   });
+  // What another tab says is tested in events.test.ts.
+  vi.stubGlobal("BroadcastChannel", undefined);
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", {
     location: { href: site + address },
@@ -32,6 +34,7 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
   vercel.inject.mockImplementation(() => void Object.assign(window, { va: () => {} }));
   vi.resetModules();
   const visits = await import("./visits");
+  listeners.delete("storage"); // As above.
   const sent = (path: string, type: "pageview" | "event" = "event") => visits.trimmed({ type, url: site + path })?.url.slice(site.length);
   return { ...visits, sent };
 }
@@ -55,6 +58,7 @@ describe("what a visit count carries (spec 53)", () => {
     ["/app/learn/abc", "/app/learn/[id]"],
     ["/app/test/abc?from=home", "/app/test/[id]"],
     ["/auth/reset?token_hash=SECRET&type=recovery#access_token=x", "/auth/reset"],
+    ["/app/connect?client_id=https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json&redirect_uri=https%3A%2F%2Fchatgpt.com%2Fback&state=SECRET&code_challenge=x&scope=study", "/app/connect"],
     ["/app/import?pilot=join&utm_source=tiktok&ref=news", "/app/import?ref=news&utm_source=tiktok"],
     ["/?utm_source=me%40example.org&utm_medium=4155550100&utm_campaign=my%20notes&utm_term=tel-4155550100&utm_foo=x", "/"],
     ["/?ref=a1b2c3d4e5&utm_term=depression&utm_content=osmosis&utm_source=tel-415-555-0100", "/"],
@@ -91,6 +95,20 @@ describe("what a visit count carries (spec 53)", () => {
     shared = "on";
     expect(document.referrer).toBe("");
     expect(sent("/app/import", "pageview")).toBe("/app/import");
+  });
+
+  it("is nothing after an off that could not be saved or was forgotten, also once the browser stores again", async () => {
+    const { countPage, sent } = await visit("/app/settings");
+    const { setSharingUsage } = await import("./events");
+    const { setItem } = localStorage;
+    for (const saves of [false, true]) {
+      if (!saves) localStorage.setItem = () => { throw new Error("no space left"); };
+      setSharingUsage(false);
+      localStorage.setItem = setItem;
+      countPage("/app");
+      expect(sent("/app", "pageview")).toBeUndefined();
+    }
+    expect(vercel.pageview).not.toHaveBeenCalled();
   });
 });
 

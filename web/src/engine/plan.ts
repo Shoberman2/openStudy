@@ -1,5 +1,7 @@
 // Study plan (spec 8.6). Deterministic: recomputed from current state every time it is shown.
 // Only completions are stored (as events); today's completed items are read back from them.
+import { askable, testable } from "./drill-written";
+import { openTopics } from "./library";
 import { LOOKED_UP_ID } from "./lookup";
 import { isDue, review } from "./srs";
 import type { Card, Lesson, Library, Project } from "./types";
@@ -57,7 +59,9 @@ export function buildPlan(lib: Library, now: Date = new Date()): Plan {
   const projectById = new Map(lib.projects.map((p) => [p.id, p]));
 
   // Simulated state.
-  const sim = new Map<string, SimLesson>(lib.lessons.map((l) => [l.id, { l, level: l.level, weak: weak.has(l.id) }]));
+  // A theme with nothing left to ask is never planned (spec 54.6).
+  const topics = openTopics(lib, lib.lessons);
+  const sim = new Map<string, SimLesson>(topics.map((l) => [l.id, { l, level: l.level, weak: weak.has(l.id) }]));
   const srs = new Map<string, Card["srs"]>(lib.cards.map((c) => [c.id, c.srs]));
   const dueDay = (c: Card) => localDay(new Date(srs.get(c.id)!.due));
   const reviewCard = (c: Card, day: string) => srs.set(c.id, review(srs.get(c.id)!, "good", dayStart(day)));
@@ -98,6 +102,8 @@ export function buildPlan(lib: Library, now: Date = new Date()): Plan {
     // 1. Reviews first, capped at 40% of the day's minutes; overflow rolls to the next day.
     const reviewCap = Math.max(0, Math.floor((budget * REVIEW_SHARE - (isToday ? reviewMinutesDone : 0)) / COST.reviewCard));
     const due = lib.cards.filter((c) => {
+      // A question the learner turned down is never asked again (spec 54).
+      if (!askable(c)) return false;
       const current = srs.get(c.id)!;
       return isToday ? isDue(current, now) : current.state !== "new" && dueDay(c) <= d;
     }).sort((a, b) => srs.get(a.id)!.due.localeCompare(srs.get(b.id)!.due));
@@ -114,7 +120,7 @@ export function buildPlan(lib: Library, now: Date = new Date()): Plan {
       const toGoal = dayDiff(d, p.goalDate!);
       if (toGoal !== 1 && toGoal !== 3 && toGoal !== 7) continue;
       const lessons = [...sim.values()].filter(({ l }) => l.projectId === p.id);
-      if (readyLessonCount(lessons) >= PRACTICE_TEST_READY_LESSONS && !(isToday && testsDoneToday.has(p.id))) {
+      if (readyLessonCount(lessons) >= PRACTICE_TEST_READY_LESSONS && !onlyOpenQuestions(lib.cards, p.id) && !(isToday && testsDoneToday.has(p.id))) {
         items.push({ kind: "test", minutes: COST.test, projectId: p.id, projectTitle: p.title });
         used += COST.test;
       }
@@ -170,7 +176,7 @@ export function buildPlan(lib: Library, now: Date = new Date()): Plan {
   const feasibility: Feasibility[] = [];
   for (const p of goals) {
     if (readyBy.get(p.id) !== false) continue;
-    const lessons = lib.lessons.filter((l) => l.projectId === p.id);
+    const lessons = topics.filter((l) => l.projectId === p.id);
     const sessionMinutes = lessons.reduce((s, l) => s + Math.max(0, READY_LEVEL - l.level) * lessonCost(l), 0);
     const daysLeft = Math.max(1, dayDiff(today, p.goalDate!));
     // Lesson time per day, plus room for the review share.
@@ -179,6 +185,12 @@ export function buildPlan(lib: Library, now: Date = new Date()): Plan {
   }
   return { days, feasibility };
 }
+
+/** A set whose written questions are all asked openly (the device's model writes no choices): a practice test has nothing to score. */
+export const onlyOpenQuestions = (cards: Card[], projectId: string): boolean => {
+  const own = cards.filter((c) => c.projectId === projectId);
+  return own.some((c) => c.by) && !own.some(testable);
+};
 
 /** Human date label: "Today", "Tomorrow", "Thu, Oct 22". */
 export function dayLabel(day: string, now: Date = new Date()): string {

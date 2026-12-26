@@ -12,7 +12,8 @@ struct PlanRow: View {
                     .foregroundStyle(item.done ? .white : color)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(Typo.bodyBold).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(item.title).font(Typo.bodyBold).foregroundStyle(Palette.ink).lineLimit(2)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Text(item.subtitle).font(Typo.rounded(13, .semibold)).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer(minLength: 6)

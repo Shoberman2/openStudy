@@ -4,6 +4,7 @@
 // (spec 52): synced right after sign-in, when the tab comes into view, every 2 minutes while it is in
 // view, about 20 seconds after a change (at least once a minute while it keeps changing) and when the tab
 // is hidden. Profile can still bring the account's copy in by hand.
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { bringInto, broughtInLine, syncLibrary, type AccountStore, type BroughtIn, type LastSave } from "@/engine/backup";
 import { orphanImages } from "@/engine/remove";
@@ -223,10 +224,15 @@ export function useUserId(): string | null {
   return userId;
 }
 
+/** A drill keeps the questions it began with: what others wrote or changed meanwhile comes in when it is over (spec 54.4). */
+export const inDrill = (path: string) => /^\/app\/(learn|practice|test)(\/|$)/.test(path);
+
 /** Saves the library to the account while signed in (spec 29). Mounted once in the app layout. */
 export function AccountBackup() {
   const { lib, ready, update, commitChange, resetEpoch, readStored } = useLibrary();
   const userId = useUserId();
+  const drilling = inDrill(usePathname() ?? "");
+  const held = useRef(drilling);
   const kick = useRef<() => void>(() => {});
   const dirtySince = useRef<number | null>(null);
 
@@ -270,6 +276,7 @@ export function AccountBackup() {
         },
         resetPending: () => !!readState(userId).resetPending,
         broughtIn: () => !!readState(userId).linked,
+        hold: () => held.current,
       });
       if (r.kind === "saved") {
         if (resetMark && readState(userId).resetPending === resetMark) writeState(userId, { resetPending: undefined });
@@ -278,7 +285,7 @@ export function AccountBackup() {
           update((l) => logEvent(l, "library_saved", { kind: "first" }));
         }
       } else if (r.kind === "same" || r.kind === "took") writeState(userId, { status: "saved" });
-      else writeState(userId, { status: r.kind === "too_large" ? "too_large" : "failed" });
+      else if (r.kind !== "held") writeState(userId, { status: r.kind === "too_large" ? "too_large" : "failed" });
     };
 
     // One save at a time; a change during a save is saved right after it.
@@ -324,6 +331,10 @@ export function AccountBackup() {
     };
   }, [ready, userId, update, commitChange, resetEpoch, readStored]);
 
+  useEffect(() => {
+    held.current = drilling;
+    if (!drilling) kick.current();
+  }, [drilling]);
 
   // About 20 seconds after a change, and at least once a minute while changes keep coming.
   useEffect(() => {

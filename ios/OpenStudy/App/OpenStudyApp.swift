@@ -27,6 +27,8 @@ struct OpenStudyApp: App {
                 .onAppear {
                     Appearance.apply(theme)
                     importer.store = store
+                    PageWriter.shared.store = store
+                    InboxReader.shared.store = store
                     #if DEBUG
                     DebugLaunch.apply(store: store, importer: importer)
                     #endif
@@ -57,6 +59,7 @@ struct RootView: View {
                     HomeView()
                         .navigationDestination(for: Route.self) { route in
                             switch route {
+                            case .project(Billing.lookedUpId): LookedUpView()
                             case .project(let id): ProjectView(projectId: id)
                             case .sort: SortView()
                             case .settings: SettingsView()
@@ -73,7 +76,7 @@ struct RootView: View {
                 WelcomeView(onStart: { withAnimation(Motion.slide) { showOnboarding = true } },
                             onSignIn: {
                                 signingIn = true
-                                if AccountController.shared.state.signedIn { finishWelcomeSignIn() }
+                                if AccountController.shared.state.signedIn, !AccountController.shared.offerPassword { finishWelcomeSignIn() }
                             })
                     .transition(.opacity)
             }
@@ -125,7 +128,8 @@ struct RootView: View {
             if phase == .active {
                 Task {
                     await AccountController.shared.reload()
-                    store.accountSaver.requestSync()
+                    await store.accountSaver.requestSync().value
+                    InboxReader.shared.check()
                     await store.refreshSmartStatus()
                 }
             }
@@ -133,10 +137,12 @@ struct RootView: View {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            // Every minute while the app is open: what assistants saved, and every other minute the account's copy.
+            for minute in 1... {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 guard !Task.isCancelled else { return }
-                await store.accountSaver.requestSync(poll: true).value
+                if minute.isMultiple(of: 2) { await store.accountSaver.requestSync(poll: true).value }
+                InboxReader.shared.check()
             }
         }
         // AI on the account server needs the signed-in account (spec 30): check again on sign in or out.
@@ -149,7 +155,17 @@ struct RootView: View {
             if let id, !signingIn {
                 Task {
                     guard AccountController.shared.state.userId == id else { return }
-                    store.accountSaver.requestSync()
+                    await store.accountSaver.requestSync().value
+                    InboxReader.shared.check()
+                }
+            }
+        }
+        // Nothing went to the account while its password was in question (spec 54.8). It is settled now.
+        .onReceive(AccountController.shared.$offerPassword.removeDuplicates().dropFirst()) { asked in
+            if !asked, !signingIn {
+                Task {
+                    await store.accountSaver.requestSync().value
+                    InboxReader.shared.check()
                 }
             }
         }
@@ -171,6 +187,7 @@ struct RootView: View {
         bringingInLibrary = true
         Task {
             await store.accountSaver.requestSync().value
+            InboxReader.shared.check()
             bringingInLibrary = false
             signingIn = false
             guard !store.library.profile.onboarded else { return }

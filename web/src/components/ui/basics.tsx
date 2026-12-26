@@ -57,9 +57,10 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 /**
  * A sheet over the page. With `returnFocus` (Dewey's sheet, spec 46) it is a full modal for the keyboard:
  * focus moves into it, Tab and Shift+Tab stay inside, and closing gives focus back to `returnFocus`.
- * Other sheets behave as before.
+ * With `footer` (a theme's sheet, spec 54.6) the rest scrolls above it and its button is always in view;
+ * `null` is the same sheet while it has no button. Other sheets behave as before.
  */
-export function Sheet({ open, onClose, children, label, returnFocus }: { open: boolean; onClose: () => void; children: ReactNode; label: string; returnFocus?: RefObject<HTMLElement | null> }) {
+export function Sheet({ open, onClose, children, label, returnFocus, footer }: { open: boolean; onClose: () => void; children: ReactNode; label: string; returnFocus?: RefObject<HTMLElement | null>; footer?: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const trap = !!returnFocus;
   const wasOpen = useRef(false);
@@ -93,6 +94,20 @@ export function Sheet({ open, onClose, children, label, returnFocus }: { open: b
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, trap]);
   if (!open) return null;
+  if (footer !== undefined)
+    return (
+      <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
+        <button aria-label="Close" tabIndex={-1} className="absolute inset-0 bg-black/40 cursor-default" onClick={onClose} />
+        <div ref={panel} tabIndex={trap ? -1 : undefined} className="anim-sheet relative flex max-h-[88dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-t-[24px] border-2 border-line bg-paper focus:outline-none sm:rounded-[24px]">
+          <div className={`min-h-0 flex-1 overflow-y-auto p-5 sm:p-7 ${footer ? "" : "pb-8"}`}>{children}</div>
+          {footer && <div className="px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3 sm:px-7 sm:pb-7">{footer}</div>}
+          {/* It stays put while the text scrolls under it, so it has a ground of its own. */}
+          <button onClick={onClose} aria-label="Close" className="absolute right-[11px] top-[11px] rounded-full bg-paper p-[11px] text-muted hover:bg-shelf">
+            <X size={22} strokeWidth={2.5} />
+          </button>
+        </div>
+      </div>
+    );
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
       <button aria-label="Close" className="absolute inset-0 bg-black/40 cursor-default" onClick={onClose} />

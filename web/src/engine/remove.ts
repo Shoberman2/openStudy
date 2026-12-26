@@ -16,7 +16,10 @@ export function deleteSet(lib: Library, projectId: string, now: Date = new Date(
   if (!project) return lib;
   const lessonIds = new Set(lib.lessons.filter((l) => l.projectId === projectId).map((l) => l.id));
   const pageIds = new Set(lib.pages.filter((p) => p.projectId === projectId).map((p) => p.id));
-  const cards = lib.cards.filter((c) => c.projectId !== projectId && !lessonIds.has(c.lessonId));
+  // A connection goes with either of its two sets (spec 54), and so does its question on the other one.
+  const kept = lib.lessons.filter((l) => l.projectId !== projectId);
+  const cut = new Set(kept.flatMap((l) => (l.links ?? []).filter((k) => lessonIds.has(k.lessonId)).map((k) => k.id)));
+  const cards = lib.cards.filter((c) => c.projectId !== projectId && !lessonIds.has(c.lessonId) && !(c.linkId && cut.has(c.linkId)));
   let webStudy = lib.webStudy;
   if (webStudy?.unbuilt) {
     const unbuilt = Object.fromEntries(Object.entries(webStudy.unbuilt).filter(([pageId, u]) => u.projectId !== projectId && !pageIds.has(pageId)));
@@ -25,7 +28,7 @@ export function deleteSet(lib: Library, projectId: string, now: Date = new Date(
   const next: Library = {
     ...lib,
     projects: lib.projects.filter((p) => p.id !== projectId),
-    lessons: lib.lessons.filter((l) => l.projectId !== projectId),
+    lessons: cut.size ? kept.map((l) => (l.links?.some((k) => cut.has(k.id)) ? { ...l, links: l.links.filter((k) => !cut.has(k.id)) } : l)) : kept,
     cards,
     pages: lib.pages.filter((p) => p.projectId !== projectId),
     ...(webStudy ? { webStudy } : {}),

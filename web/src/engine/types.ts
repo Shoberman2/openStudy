@@ -54,6 +54,10 @@ export type Project = {
   /** Theme lessons picked on "What do you want to focus on?" (spec 13.5); empty means everything. */
   focusLessons?: string[];
   focusAsked?: boolean;
+  /** What the book or course is about, looked up by the assistant that wrote its lessons (spec 54). */
+  about?: { text: string; sources?: { title: string; url: string }[]; /** When it was written: the newest one stays. */ at?: string };
+  /** Pages an assistant has read for this set's lessons (spec 54); the others still wait for it. */
+  written?: string[];
 };
 
 export type ProjectType = "book" | "class" | "other";
@@ -107,7 +111,36 @@ export type Lesson = {
   sessions: number;
   /** A model already tried writing concept questions for this lesson (spec 13.6). */
   conceptsWritten?: boolean;
+  /** Who wrote this theme (spec 54). Absent: built by the app's own rules (spec 4, 8.4). */
+  by?: Writer;
+  /** The theme's claim in one plain sentence. */
+  idea?: string;
+  /** A few sentences that teach it, shown before the first question. */
+  teach?: string;
+  /** When a later row wrote its idea and explanation anew: the newest text stays, whichever device read it. */
+  textAt?: string;
+  /** One sentence copied word for word from a page. */
+  quote?: { text: string; pageId?: string };
+  /** The pages it draws on. */
+  pageIds?: string[];
+  /** Looked up outside the pages. */
+  more?: MoreItem[];
+  /** Ideas in other sets it connects to; shown on both sides. */
+  links?: IdeaLink[];
 };
+
+/** Who wrote a theme or a question (spec 54): an assistant the learner connected, or the device's own model. */
+export type Writer = "assistant" | "device";
+
+/** Something looked up outside the pages that helps with a theme (spec 54). `at`: when it was added; the newest stay. */
+export type MoreItem = { id: string; title: string; text: string; url: string; source: string; at?: string };
+
+/** A connection from the theme that holds it to a theme in another set (spec 54). */
+export type IdeaLink = { id: string; lessonId: string; how: string; kind?: LinkKind };
+export type LinkKind = "same" | "cause" | "contrast" | "example";
+
+/** What a written question asks for (spec 54). "recall" is open: no choices, a full answer with key points. */
+export type StudyForm = "meaning" | "why" | "effect" | "compare" | "example" | "apply" | "connect" | "recall";
 
 export type Srs = {
   state: "new" | "learning" | "review";
@@ -136,6 +169,21 @@ export type Card = {
   definition?: string;
   /** The idea a concept card tests (spec 13.1). */
   concept?: string;
+  /** Who wrote it (spec 54). Absent: built by the app's own rules. */
+  by?: Writer;
+  form?: StudyForm;
+  /** Why the answer is right, shown after answering. */
+  why?: string;
+  /** The first step of help before answering: a nudge that does not give the answer away. */
+  hint?: string;
+  /** What a full answer covers (recall questions). */
+  points?: string[];
+  /** The connection a "connect" question tests. */
+  linkId?: string;
+  /** The learner said it is not a good question: never asked again. */
+  bad?: true;
+  /** When it was last answered, in the app or to an assistant: no device counts an answer twice, and a merge keeps the newest. */
+  answered?: string;
   srs: Srs;
 };
 

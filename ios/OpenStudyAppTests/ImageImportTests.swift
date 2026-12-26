@@ -48,11 +48,14 @@ final class ImageImportTests: XCTestCase {
         let photo = try XCTUnwrap(pages.first { $0.kind == "photo" && $0.words == nil })
         XCTAssertTrue(photo.text.lowercased().contains("calvin cycle"), photo.text)
 
-        // Sort sees one book, one topic and one word list.
-        let groups = Grouper.group(store.library.inbox)
-        XCTAssertEqual(Grouper.detectionSummary(groups), "Looks like 1 book, 1 topic and 1 word list.")
-        let bookGroup = try XCTUnwrap(groups.first { $0.title == "Atomic Habits" })
-        XCTAssertEqual(bookGroup.pageIds.count, 3)
+        // The book named itself on three pages: its set is made and open, with nothing asked (spec 54.8).
+        let set = try XCTUnwrap(store.library.projects.first)
+        XCTAssertEqual(store.library.projects.map(\.title), ["Atomic Habits"])
+        XCTAssertEqual(store.library.pages(of: set.id).count, 3)
+        XCTAssertFalse(store.library.lessons(of: set.id).isEmpty)
+        XCTAssertEqual(store.path, [.project(set.id)])
+        // Sort sees what is left: one topic and one word list.
+        XCTAssertEqual(Grouper.detectionSummary(Grouper.group(store.library.inbox)), "Looks like 1 topic and 1 word list.")
 
         // Importing the same images again adds nothing.
         await importer.importImages(try ["book_p12.png", "vocab.png"].map { ImageInput(image: try image($0)) })

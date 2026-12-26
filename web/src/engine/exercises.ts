@@ -7,18 +7,20 @@ import { shuffle } from "./util";
 
 export type FactType = "mc" | "tf" | "bank" | "type" | "match" | "flash" | "apply" | "def-mc" | "term-type" | "explain";
 export type QuoteType = "q-bank1" | "q-bank3" | "q-order" | "q-letters" | "q-recall";
-export type ExType = FactType | QuoteType | "picture";
+/** The steps of a written theme (spec 54.6): it teaches (ungraded), then asks an open question. */
+export type WrittenType = "teach" | "ask";
+export type ExType = FactType | QuoteType | WrittenType | "picture";
 
 export type Segment = string | { blank: number };
-/** Forms of multiple choice (spec 13.7): a concept question or a question about the whole page. */
-export type McForm = "concept" | "gist" | "odd";
-export type PageForm = Exclude<McForm, "concept">;
+/** Forms of multiple choice (spec 13.7): a concept question or a question about the whole page; "written" is asked as its writer wrote it (spec 54). */
+export type McForm = "concept" | "gist" | "odd" | "written";
+export type PageForm = Exclude<McForm, "concept" | "written">;
 
 type Base = { id: string; cardIds: string[]; projectId: string };
 
 export type Exercise = Base &
   (
-    | { type: "mc"; prompt: string; options: string[]; answer: string; context?: string[]; form?: McForm }
+    | { type: "mc"; prompt: string; options: string[]; answer: string; context?: string[]; form?: McForm; /** Why the answer is right, shown after answering. */ why?: string }
     | { type: "tf"; statement: string; truth: boolean; trueStatement: string }
     | { type: "bank" | "q-bank1" | "q-bank3"; segments: Segment[]; answers: string[]; options: string[]; attribution?: string }
     | { type: "type"; prompt: string; accepted: string[]; answer: string }
@@ -32,6 +34,10 @@ export type Exercise = Base &
     | { type: "q-order"; chunks: string[]; shuffled: number[]; attribution?: string }
     | { type: "q-letters"; hint: string; target: string; attribution?: string }
     | { type: "q-recall"; target: string; attribution?: string; starts: string }
+    /** A theme's idea, covered until the learner has tried to remember it. Nothing about it is graded. */
+    | { type: "teach"; lessonId: string; title: string; idea: string; teach: string; quote?: { text: string; pageId?: string } }
+    /** A written question asked alone. `options`: its choices, shown only when asked for. `points`: what a full answer covers. */
+    | { type: "ask"; prompt: string; answer: string; points: string[]; hint?: string; options?: string[]; why?: string }
   );
 
 export type Answer =
@@ -42,7 +48,9 @@ export type Answer =
   | { kind: "order"; value: number[] }
   | { kind: "match"; mistakes: number }
   | { kind: "flash"; grade: Grade }
-  | { kind: "rate"; grade: Grade };
+  | { kind: "rate"; grade: Grade }
+  /** An open question the learner marked against its answer (spec 54). `helped`: a hint or the choices were shown first. */
+  | { kind: "recall"; grade: Grade; helped: boolean };
 
 export type CheckResult = {
   verdict: Verdict;
@@ -50,6 +58,8 @@ export type CheckResult = {
   solution: string;
   note?: string;
   diff?: DiffToken[];
+  /** Why the answer is right, from the question's writer (spec 54). */
+  why?: string;
   grade: Grade;
 };
 
@@ -486,7 +496,20 @@ export function checkAnswer(ex: Exercise, a: Answer): CheckResult {
   switch (ex.type) {
     case "mc": {
       const v: Verdict = a.kind === "choice" && a.value === ex.answer ? "correct" : "wrong";
-      return { verdict: v, solution: ex.answer, grade: v === "correct" ? "good" : "again" };
+      return { verdict: v, solution: ex.answer, ...(ex.why ? { why: ex.why } : {}), grade: v === "correct" ? "good" : "again" };
+    }
+    case "teach":
+      // Never graded: the player moves on without an answer.
+      return { verdict: "correct", solution: "", grade: "good" };
+    case "ask": {
+      const why = ex.why ? { why: ex.why } : {};
+      // Picked from its choices, so it was helped: right is hard, wrong comes back.
+      if (a.kind === "choice") {
+        const right = a.value === ex.answer;
+        return { verdict: right ? "correct" : "wrong", solution: ex.answer, ...why, grade: right ? "hard" : "again" };
+      }
+      const g = a.kind === "recall" ? a.grade : "again";
+      return { verdict: g === "again" ? "wrong" : g === "hard" ? "close" : "correct", solution: ex.answer, ...why, grade: g };
     }
     case "tf": {
       const v: Verdict = a.kind === "bool" && a.value === ex.truth ? "correct" : "wrong";

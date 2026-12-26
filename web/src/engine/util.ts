@@ -32,6 +32,15 @@ export function localDay(d: Date = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/**
+ * A time in a form that can be compared as text. A device writes milliseconds and Z, the database up to microseconds
+ * and +00:00, so compared as they are an earlier one can come out later.
+ */
+export function stamp(t: string | undefined): string {
+  const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|\+00(?::?00)?)$/.exec(t ?? "");
+  return m ? `${m[1]}.${(m[2] ?? "").slice(0, 6).padEnd(6, "0")}` : (t ?? "");
+}
+
 export function startOfLocalDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }

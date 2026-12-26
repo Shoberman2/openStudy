@@ -199,20 +199,24 @@ public extension SessionBuilder {
     /// is skipped when it has nothing of its own to ask.
     /// `pool`: the library's cards, for wrong answers and key words, as on the web (the two lessons when empty).
     static func connection<R: RandomNumberGenerator>(_ a: [Card], _ b: [Card], pool: [Card] = [], profile: Profile, drillProjects: Set<String> = [], rng: inout R) -> [Exercise] {
-        let a = a.filter { !$0.isPicture }, b = b.filter { !$0.isPicture }
+        let a = a.filter { !$0.isPicture && $0.bad != true }, b = b.filter { !$0.isPicture && $0.bad != true }
         var mixed: [Card] = []
         for i in 0..<max(a.count, b.count) {
             if i < a.count { mixed.append(a[i]) }
             if i < b.count { mixed.append(b[i]) }
         }
         guard !mixed.isEmpty else { return [] }
-        let all = pool.isEmpty ? a + b : pool.filter { !$0.isPicture }
+        let all = ruleCards(pool.isEmpty ? a + b : pool.filter { !$0.isPicture })
         let extra = all.flatMap { longWords($0.statement) }
         let defs = all.filter(\.isDefinition)
         let blanks = KeyBlanks(pool: all)
         var out: [Exercise] = []
         for i in 0..<(mixed.count * 2) where out.count < 10 {
             let c = mixed[i % mixed.count]
+            if c.by != nil {
+                if i < mixed.count, let e = written(c, rng: &rng) { out.append(e) }
+                continue
+            }
             if let e = reviewedFact(c, pool: all, blanks: blanks, drill: drillProjects.contains(c.projectId), index: i, slot: i % 3 == 2 ? .tf : .m,
                                     extraWords: extra, defs: defs, rng: &rng) {
                 out.append(e)

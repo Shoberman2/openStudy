@@ -96,7 +96,8 @@ struct PaywallView: View {
         // Nothing locked any more while it is open (Plus went off sale on a foreground check, or the account
         // has Plus): carry on with what was asked for.
         .onChange(of: account.state.needsPlus) { _, needs in
-            if !needs, checked { unlock() }
+            // Not while the sign-in sheet still has something to say; `afterSignIn` carries on then.
+            if !needs, checked, !AccountController.shared.offerPassword { unlock() }
         }
         .sheet(isPresented: $signingIn) {
             SignInView(onDone: {

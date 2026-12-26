@@ -45,13 +45,15 @@ struct CompletionView: View {
                 }
             }
             // Plain figures, as on the web (spec 17.2, 42): a label over its value, no boxes or colored icons.
+            // A drill that asked without choices leads with what came from memory (spec 54.6).
+            if summary.asked > 0 { stat("From memory", "\(summary.fromMemory) of \(summary.asked)", size: 44).padding(.top, 8) }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 24) {
-                stat("Accuracy", "\(Int((summary.accuracy * 100).rounded()))%")
+                if summary.asked == 0 { stat("Accuracy", "\(Int((summary.accuracy * 100).rounded()))%") }
                 stat("Time", timeText)
-                stat("From memory", "\(summary.xp) XP")
+                if summary.asked == 0 { stat("From memory", "\(summary.xp) XP") }
                 stat("Streak", days(summary.streak.current), flame: true)
             }
-            .padding(.top, 8)
+            .padding(.top, summary.asked > 0 ? 0 : 8)
             if summary.streak.current > 0 {
                 Text(summary.streak.note)
                     .font(Typo.body).foregroundStyle(Palette.muted)
@@ -68,12 +70,12 @@ struct CompletionView: View {
 
     func days(_ n: Int) -> String { "\(n) \(n == 1 ? "day" : "days")" }
 
-    func stat(_ label: String, _ value: String, flame: Bool = false) -> some View {
+    func stat(_ label: String, _ value: String, flame: Bool = false, size: CGFloat = 28) -> some View {
         VStack(spacing: 4) {
             Text(label).font(Typo.rounded(16, .bold)).foregroundStyle(Palette.muted)
             HStack(spacing: 5) {
                 if flame { Image(systemName: "flame.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.yellowLip) }
-                Text(value).font(Typo.rounded(28, .heavy)).monospacedDigit().foregroundStyle(Palette.ink)
+                Text(value).font(Typo.rounded(size, .heavy)).monospacedDigit().foregroundStyle(Palette.ink)
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
         }

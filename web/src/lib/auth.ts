@@ -272,10 +272,14 @@ export async function signOut(): Promise<void> {
   await (await supabase())?.auth.signOut();
 }
 
-async function authedPost(path: string, method = "POST"): Promise<Response | null> {
+async function authedPost(path: string, method = "POST", body?: unknown): Promise<Response | null> {
   const token = await accessToken();
   if (!token) return null;
-  return fetch(path, { method, headers: { Authorization: `Bearer ${token}` } });
+  return fetch(path, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 
 export type StartResult = { url: string } | { error: "signed-out" | "apple_subscriber" | "already_subscribed" | "comp" | "off" | "failed" };
@@ -305,7 +309,12 @@ export async function deleteAccount(): Promise<boolean> {
 }
 
 /** The account's assistant key (spec 43): when it was made and last used, never the key itself. */
-export type AssistantKey = { createdAt: string; lastUsedAt: string | null };
+export type AssistantKey = {
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Its owner lets it read their pages and write lessons (spec 54.4). */
+  canStudy: boolean;
+};
 
 /** Whether the account has an assistant key; "failed" when the server could not say. */
 export async function assistantKeyInfo(): Promise<AssistantKey | null | "failed"> {
@@ -325,3 +334,60 @@ export async function makeAssistantKey(): Promise<string | null> {
 export async function removeAssistantKey(): Promise<boolean> {
   return !!(await authedPost("/api/remember/key", "DELETE"))?.ok;
 }
+
+/** Lets the assistant key read the account's pages and write lessons, or stops it (spec 54.4). */
+export async function letKeyStudy(on: boolean): Promise<boolean> {
+  const r = await authedPost("/api/remember/key", "PATCH", { canStudy: on }).catch(() => null);
+  return !!r?.ok;
+}
+
+/** An assistant this account connected by signing in (spec 54.5). */
+export type ConnectedAssistant = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
+
+/** The connected assistants; "failed" when the server could not say. */
+export async function connectedAssistants(): Promise<ConnectedAssistant[] | "failed"> {
+  const r = await authedPost("/api/oauth/connected", "GET").catch(() => null);
+  if (!r?.ok) return "failed";
+  return ((await r.json().catch(() => ({}))) as { assistants?: ConnectedAssistant[] }).assistants ?? "failed";
+}
+
+/** Disconnects one: it has no access from this moment. */
+export async function disconnectAssistant(id: string): Promise<boolean> {
+  const r = await authedPost(`/api/oauth/connected?id=${encodeURIComponent(id)}`, "DELETE").catch(() => null);
+  return !!r?.ok;
+}
+
+/** What an assistant may be allowed (spec 54.5): saving facts, and reading pages and writing lessons. */
+export type Permission = "facts" | "study";
+/** An assistant that asks to be connected, and what it asks for. */
+export type ConnectionAsk = {
+  name: string;
+  /** Where the browser goes with the answer. */
+  returnsTo: string;
+  /** That is an app on this computer. */
+  thisComputer: boolean;
+  scopes: Permission[];
+};
+/** What the consent page does next: ask the owner, go to an address, sign in first, or say why it cannot. */
+export type ConnectionStep = { ask: ConnectionAsk } | { to: string } | { signedOut: true } | { cannot: "unknown" | "unreachable" | "off" | "failed" };
+
+async function connectionStep(send: () => Promise<Response | null>): Promise<ConnectionStep> {
+  if (!authConfigured()) return { cannot: "off" };
+  try {
+    const r = await send();
+    if (!r || r.status === 401) return { signedOut: true };
+    if (r.status === 503) return { cannot: "off" };
+    const body = (await r.json()) as Partial<ConnectionAsk> & { to?: string; refused?: "unknown" | "unreachable" };
+    if (body.to) return { to: body.to };
+    if (body.refused) return { cannot: body.refused };
+    return r.ok && body.name && body.returnsTo && body.scopes ? { ask: { name: body.name, returnsTo: body.returnsTo, thisComputer: !!body.thisComputer, scopes: body.scopes } } : { cannot: "failed" };
+  } catch {
+    return { cannot: "failed" };
+  }
+}
+
+/** Reads what an assistant asks for: `request` is the query its owner's browser was sent here with. */
+export const askConnection = (request: string): Promise<ConnectionStep> => connectionStep(() => authedPost(`/api/oauth/authorize?${request}`, "GET"));
+
+/** Sends the owner's answer: what they left on, nothing for "Not now". */
+export const answerConnection = (request: string, allow: Permission[]): Promise<ConnectionStep> => connectionStep(() => authedPost("/api/oauth/authorize", "POST", { request, allow }));

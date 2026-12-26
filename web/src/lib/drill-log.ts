@@ -5,6 +5,7 @@
 // first try at a typed-from-memory answer on a card that was new or due when the drill began.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Exercise } from "@/engine/exercises";
+import { questionsIn } from "@/engine/drill-written";
 import { isCode, typedCodeTokens } from "@/engine/code";
 import { daysBetween, markExposed, proofDay, provable, recordStudyAttempt } from "@/engine/mastery";
 import { appendPilotEvent, openRun, recordActivity } from "@/engine/pilot";
@@ -137,7 +138,8 @@ export function useDrillLog(update: (fn: (l: Library) => Library) => void) {
             kind: opts.kind,
             sample: t.sample,
             shortlist: opts.shortlist,
-            items: exercises.length,
+            // A written theme's teaching step is not a question (spec 54.6).
+            items: questionsIn(exercises).length,
             production: exercises.filter((e) => PRODUCTION.has(e.type)).length,
             eligible_new: n.new,
             eligible_due: n.due,

@@ -5,7 +5,7 @@ import { Flame } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { currentLesson, projectLessons } from "@/engine/library";
+import { currentLesson, openTopics, projectLessons } from "@/engine/library";
 import { LOOKED_UP_ID, lookedUpFacts } from "@/engine/lookup";
 import { bySpot } from "@/engine/spots";
 import type { Library, Project } from "@/engine/types";
@@ -19,6 +19,7 @@ import { streakOf, type Streak } from "@/engine/streak";
 import { AppHeader, Loading, Page } from "@/components/app/AppChrome";
 import { FeasibilityNotice, PlanRow, itemHref } from "@/components/app/PlanRows";
 import { AskDewey } from "@/components/app/Dewey";
+import { BooksMeet } from "@/components/app/BooksMeet";
 
 const shortDate = (day: string) => {
   const [y, m, d] = day.split("-").map(Number);
@@ -113,6 +114,8 @@ export default function Home() {
 
         {projects.length > 0 && !(today && items.length > 0) && <StreakLine streak={streak} />}
 
+        <BooksMeet lib={lib} update={update} />
+
         {projects.length > 0 && (
           <>
             {/* Books, classes and courses, and everything else, each in its own spot (spec 50). */}
@@ -151,7 +154,7 @@ export default function Home() {
 /** One set on Home: its title and a line about it. Looked Up (spec 19) lists facts and opens its own page. */
 function SetRow({ p, lib }: { p: Project; lib: Library }) {
   const lessons = projectLessons(lib, p.id);
-  const next = currentLesson(lessons);
+  const next = currentLesson(openTopics(lib, lessons));
   const facts = p.id === LOOKED_UP_ID ? lookedUpFacts(lib).length : 0;
   const meta =
     p.id === LOOKED_UP_ID

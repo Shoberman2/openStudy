@@ -230,6 +230,8 @@ final class AccountController: ObservableObject {
             let s = mode == .create ? try await auth.signUp(email: e, password: password) : try await auth.signIn(email: e, password: password)
             Keychain.session = s
             epoch += 1
+            // Whoever signs in with the password knows it: there is nothing left to ask.
+            if UserDefaults.standard.string(forKey: Self.offerKey) == s.userId { passwordAnswered() }
             if mode == .create { welcome(s) }
             await reload()
             return nil
@@ -238,6 +240,60 @@ final class AccountController: ObservableObject {
         } catch {
             return Self.message(for: .server)
         }
+    }
+
+    /// Signs in with Apple, creating the account the first time (spec 54.8). Returns a message to show, or nil when
+    /// signed in.
+    func signInWithApple(idToken: String, nonce: String) async -> String? {
+        if remote == nil, let server { await refreshConfig(server) }
+        guard let auth else { return "Could not reach OpenStudy. Check your connection." }
+        do {
+            let r = try await auth.signInWithApple(idToken: idToken, nonce: nonce)
+            Keychain.session = r.session
+            epoch += 1
+            if r.isNew { welcome(r.session) }
+            if r.hadPassword { UserDefaults.standard.set(r.session.userId, forKey: Self.offerKey) }
+            offerPassword = Self.unanswered
+            await reload()
+            return nil
+        } catch SupabaseAuth.AuthError.network, SupabaseAuth.AuthError.rateLimited {
+            return "Could not reach OpenStudy. Check your connection."
+        } catch { return "Could not sign in with Apple. Try your email instead." }
+    }
+
+    /// Apple just opened an account that was made with a password before. An address is not checked when an
+    /// account is made with a password, so its owner is told, and can set a new one, which signs out everyone else.
+    /// It stays until it is answered, also when the app is closed on it. Until then nothing of the library here goes
+    /// to the account and nothing comes from it: whoever made the account could read along.
+    @Published private(set) var offerPassword = AccountController.unanswered
+    private var leftOpen = AccountController.unanswered
+    /// The account it is kept for.
+    private static let offerKey = "offerPasswordFor"
+    private static var unanswered: Bool { Keychain.session.map { UserDefaults.standard.string(forKey: offerKey) == $0.userId } ?? false }
+
+    /// A new password was set, or the old one stays.
+    func passwordAnswered() {
+        UserDefaults.standard.removeObject(forKey: Self.offerKey)
+        offerPassword = false
+    }
+    /// Whether the app was closed on it last time. True once: Home asks again.
+    func asksPasswordAgain() -> Bool {
+        defer { leftOpen = false }
+        return leftOpen && offerPassword
+    }
+    #if DEBUG
+    func debugOfferPassword() { offerPassword = true }
+    #endif
+
+    /// Sets the password this account signs in to the website with. Returns a message to show, or nil when it is set.
+    func setPassword(_ password: String) async -> String? {
+        guard password.count >= SupabaseAuth.minPassword else { return Self.message(for: .weakPassword) }
+        guard let auth, let s = await validSession() else { return "Could not reach OpenStudy. Check your connection." }
+        do { try await auth.setPassword(password, session: s); passwordAnswered(); return nil } catch SupabaseAuth.AuthError.weakPassword {
+            return "Choose a longer password that is harder to guess."
+        } catch SupabaseAuth.AuthError.invalid {
+            return "That password did not work. Use a different one from the last, with at least 8 characters."
+        } catch { return "Could not reach OpenStudy. Check your connection." }
     }
 
     /// `POST /api/welcome`: the server sends the welcome email once. Never blocks sign-up.
@@ -377,12 +433,101 @@ final class AccountController: ObservableObject {
         return (s, req)
     }
 
+    // MARK: What the account's assistants saved (specs 43 and 54)
+
+    /// Rows of one of the account's own tables, read with its own token: row-level security lets only the
+    /// owner read them. Nil when they could not be read, or the account changed meanwhile.
+    func ownRows<T: Decodable>(_ type: T.Type, table: String, query: [URLQueryItem], userId: String) async -> T? {
+        guard let (era, req) = await ownRequest("rest/v1/\(table)", query: query + [URLQueryItem(name: "user_id", value: "eq.\(userId)")], userId: userId) else { return nil }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard era == epoch, isSignedIn(as: userId) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    /// Takes a fact an assistant saved out of the account, so no device adds it again (spec 51). True once
+    /// the account has no such row.
+    func forgetFact(rowId: String) async -> Bool {
+        guard let userId = Keychain.session?.userId, let (_, request) = await ownRequest("rest/v1/rpc/remember_forget_row", query: [], userId: userId) else { return false }
+        var req = request
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["p_row": rowId])
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+    }
+
+    private func ownRequest(_ path: String, query: [URLQueryItem], userId: String) async -> (era: Int, URLRequest)? {
+        let era = epoch
+        if remote == nil, let server { await refreshConfig(server) }
+        guard era == epoch, let r = remote, let base = r.supabaseUrl.flatMap(URL.init(string:)), let key = r.supabaseKey else { return nil }
+        guard let s = await validSession(era), s.userId == userId else { return nil }
+        var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty {
+            c?.queryItems = query
+            // A saved time carries "+00:00": the plus is a plus, not a space.
+            let encoded = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            c?.percentEncodedQuery = encoded
+        }
+        guard let url = c?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        req.setValue(key, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        return (era, req)
+    }
+
+    // MARK: Your assistants (spec 54.8)
+
+    /// The account's assistant key: when it was last used and what it may do, never the key itself.
+    struct AssistantKey: Decodable, Equatable { var createdAt: String; var lastUsedAt: String?; var canStudy: Bool }
+    /// An assistant connected by signing in.
+    struct ConnectedAssistant: Decodable, Equatable, Identifiable { var id: String; var name: String; var lastUsedAt: String? }
+    struct Assistants: Equatable { var key: AssistantKey?; var connected: [ConnectedAssistant] }
+
+    /// What may read this account and write to it, or nil when the server could not say.
+    func assistants() async -> Assistants? {
+        struct Key: Decodable { var key: AssistantKey? }
+        struct Connected: Decodable { var assistants: [ConnectedAssistant] }
+        guard let k = await api("api/remember/key", as: Key.self), let c = await api("api/oauth/connected", as: Connected.self) else { return nil }
+        return Assistants(key: k.key, connected: c.assistants)
+    }
+
+    /// Lets the assistant key read the account's pages and write lessons, or stops it. True once the server has it.
+    func letKeyStudy(_ on: Bool) async -> Bool {
+        struct Saved: Decodable { var canStudy: Bool }
+        return await api("api/remember/key", method: "PATCH", body: ["canStudy": on], as: Saved.self)?.canStudy == on
+    }
+
+    /// Disconnects an assistant: it has no access from this moment.
+    func disconnect(_ id: String) async -> Bool {
+        struct Gone: Decodable { var disconnected: Bool }
+        return await api("api/oauth/connected", query: [URLQueryItem(name: "id", value: id)], method: "DELETE", as: Gone.self)?.disconnected == true
+    }
+
+    /// What the OpenStudy server answers this account, or nil.
+    private func api<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET", body: [String: Bool]? = nil, as type: T.Type) async -> T? {
+        guard let server, let s = await validSession() else { return nil }
+        let at = server.appendingPathComponent(path)
+        var r = URLRequest(url: query.isEmpty ? at : at.appending(queryItems: query))
+        r.httpMethod = method
+        r.timeoutInterval = 20
+        r.setValue("Bearer \(s.accessToken)", forHTTPHeaderField: "Authorization")
+        if let body {
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try? JSONEncoder().encode(body)
+        }
+        guard let (data, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, isSignedIn(as: s.userId) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
     func signOut() async {
         // Signed out here first, so nothing still on its way (a refresh, a reload) can sign this back in.
         let s = Keychain.session
         Keychain.session = nil
         cached = nil
         epoch += 1
+        offerPassword = false
         state = AccountState(billingOn: state.billingOn, signedIn: false, entitlement: Self.none, plusForSale: state.plusForSale)
         if let s { await auth?.signOut(s) }
     }

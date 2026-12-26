@@ -8,7 +8,7 @@ const forgotten: { userId: string; question: string }[] = [];
 let removed = 1;
 vi.mock("@/lib/server/billing", () => ({ billingEnabled: () => accounts }));
 vi.mock("@/lib/server/remember", () => ({
-  userForKey: async (key: string) => keys[key] ?? null,
+  accessForKey: async (key: string) => (keys[key] ? { userId: keys[key], canStudy: false } : null),
   saveFact: async (userId: string, fact: unknown) => {
     saved.push({ userId, fact });
     return result;
@@ -88,7 +88,7 @@ describe("the remember MCP (spec 43)", () => {
     expect(saved).toHaveLength(0);
   });
 
-  it("answers every save with the quiz link, word for word the same whatever is saved already (spec 54)", async () => {
+  it("answers every save with the quiz link, word for word the same whatever is saved already (spec 55)", async () => {
     const replies: unknown[] = [];
     for (const before of ["saved", "already_saved"] as const) {
       result = before;
@@ -112,7 +112,7 @@ describe("the remember MCP (spec 43)", () => {
     const json = raw.trim().startsWith("{") ? JSON.parse(raw) : JSON.parse(raw.split("\n").find((l) => l.startsWith("data:"))!.slice(5));
     expect(json.result.instructions).toMatch(/call remember for each eligible question your reply answers/);
     expect(json.result.instructions).toMatch(/Skip requests to do work/);
-    expect(json.result.instructions).toMatch(/quiz link remember returns at most once per chat/);
+    expect(json.result.instructions).toMatch(/quiz link that remember returns, at most once per chat/);
     const list = await POST(
       new Request("https://openstudy.test/api/remember", {
         method: "POST",
@@ -125,7 +125,7 @@ describe("the remember MCP (spec 43)", () => {
     expect(tools[0].description).toMatch(/one for each eligible question you answered, in the order asked, then any remaining for the main points of an answered comparison/);
     // Codex is shown only the tool description, so it says when to save and what to skip on its own.
     expect(tools[0].description).toMatch(/^Call this after you answer a question the user asked you directly in this chat, without asking first/);
-    expect(tools[0].description).toMatch(/quiz link it returns at most once per chat/);
+    expect(tools[0].description).toMatch(/quiz link this returns, at most once per chat/);
     expect(tools[0].description).toMatch(/Judge each question in a message on its own/);
     expect(tools[0].description).toMatch(/handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying/);
     expect(tools[0].description).toMatch(/If you cannot tell whether a person asked you directly, do not save/);

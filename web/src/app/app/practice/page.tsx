@@ -1,21 +1,27 @@
 "use client";
 
+import { RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Exercise } from "@/engine/exercises";
+import { addedExercise, bringBack, linkCard } from "@/engine/drill-written";
 import { buildConnection, buildPractice, nextDueDate } from "@/engine/session";
+import { shownLinks } from "@/engine/study";
 import type { Grade } from "@/engine/types";
+import { relativeTime } from "@/engine/util";
 import { applyGrades, finishPractice, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
 import { useDrillLog } from "@/lib/drill-log";
+import { sourceOf, useWrittenLog } from "@/lib/written-drill";
 import { streakOf } from "@/engine/streak";
 import { freeCards, freeToStudy } from "@/engine/lookup";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Paywall } from "@/components/app/Paywall";
-import { Loading, Page } from "@/components/app/AppChrome";
-import { NothingDue } from "@/components/app/NothingDue";
-import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
+import { SignInForSaved } from "@/components/app/SignInForSaved";
+import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
+import { SessionPlayer, type SessionSummary } from "@/components/exercise/SessionPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
 
 /** Without Plus and nothing free due: the paywall, once the gate has heard that Plus is for sale (spec 24, 49). */
@@ -29,7 +35,10 @@ function NothingFreeDue({ forSale }: { forSale: boolean | null }) {
 function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: boolean; forSale?: boolean | null }) {
   const { lib, ready, update } = useLibrary();
   const router = useRouter();
-  const [exercises, setExercises] = useState<Exercise[] | null>(null);
+  // `back`: where the drill leads when it is over, Home or the set whose blank page it came from.
+  const [begun, setBegun] = useState<{ exercises: Exercise[]; back: string } | null>(null);
+  const exercises = begun?.exercises ?? null;
+  const back = begun?.back ?? "/app";
   const [done, setDone] = useState<{ xp: number; s: SessionSummary; celebration: Celebration | null } | null>(null);
   const built = useRef(false);
   // The drill's cards, and those already remembered when it began (spec 28).
@@ -37,6 +46,7 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
   // The library's reset id when the drill began: after a Reset in any tab, its finish saves nothing (spec 21).
   const began = useRef<string | undefined>(undefined);
   const drill = useDrillLog(update);
+  const written = useWrittenLog(update);
 
   useEffect(() => {
     if (!ready || built.current) return;
@@ -45,31 +55,39 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
     const q = new URLSearchParams(window.location.search);
     const a = q.get("a");
     const b = q.get("b");
+    // One connection's own question, from Home (spec 54.6).
+    const link = q.get("link");
+    // Themes a blank page did not bring back: their open questions (spec 54.6).
+    const recalled = q.get("recall")?.split(",").filter(Boolean) ?? [];
     // Class and other study sets use the drill rules (spec 17.1), books keep theirs.
     const projectTypes = new Map(lib.projects.map((p) => [p.id, p.type]));
     // Cards studied since proof of recall began are asked from memory in a review (spec 26).
     const recall = new Set(Object.keys(lib.webStudy?.exposures ?? {}));
-    // Without Plus, the free sets' cards; "Practice both" needs both sets free, as on the iPhone (spec 49).
-    const cards = freeOnly ? freeCards(lib, a && b ? [a, b] : undefined) : lib.cards;
-    const ex = a && b ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
-    // With nothing due it looks again when the library changes: answers an assistant saved can still be on
-    // their way from the account, right after signing in or opening the quiz link in a chat (spec 54).
+    // Without Plus, the free sets' cards; what ties two sets together needs both of them free, as on the iPhone (spec 49).
+    const meets = link ? shownLinks(lib).find((x) => x.id === link) : undefined;
+    const pair: [string, string] | undefined = a && b ? [a, b] : meets ? [meets.from.id, meets.to.id] : undefined;
+    const cards = freeOnly ? freeCards(lib, pair) : lib.cards;
+    const asked = link ? linkCard(cards, link) : undefined;
+    const ex = link
+      ? asked
+        ? [addedExercise(asked)]
+        : []
+      : recalled.length
+        ? bringBack(cards, recalled)
+        : a && b
+          ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes })
+          : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
+    const from = lib.lessons.find((l) => l.id === recalled[0])?.projectId;
+    setBegun({ exercises: ex, back: from ? `/app/p/${from}` : "/app" });
+    // With nothing due it looks again when the library changes: what an assistant saved can still be on its
+    // way from the account, right after signing in or opening the quiz link in a chat (spec 55).
     built.current = ex.length > 0;
-    setExercises(ex);
     const ids = ex.flatMap((e) => e.cardIds);
     drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
-    drill.start(ex, lib, { kind: a && b ? "connection" : "review" });
+    drill.start(ex, lib, { kind: link || (a && b) ? "connection" : "review" });
   }, [ready, lib, drill, freeOnly]);
 
-  const sourceFor = useCallback(
-    (ex: Exercise): Source | null => {
-      const card = lib.cards.find((c) => c.id === ex.cardIds[0]);
-      const project = lib.projects.find((p) => p.id === ex.projectId);
-      const page = card?.pageId ? lib.pages.find((p) => p.id === card.pageId) : undefined;
-      return project ? { book: project.title, header: page?.header, text: page?.text ?? card?.statement, image: page?.image, pageNumber: page?.pageNumber } : null;
-    },
-    [lib.cards, lib.pages, lib.projects],
-  );
+  const sourceFor = useCallback((ex: Exercise) => sourceOf(lib, ex), [lib]);
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
   const onFinish = useCallback(
     (s: SessionSummary) => {
@@ -97,16 +115,38 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
         accuracy={done.s.accuracy}
         seconds={done.s.seconds}
         xp={done.xp}
+        asked={done.s.asked}
+        fromMemory={done.s.fromMemory}
         streak={streakOf(lib)}
         celebration={done.celebration}
-        onContinue={() => router.push("/app")}
+        onContinue={() => router.push(back)}
       />
     );
   }
   // Without Plus, nothing due in the free sets: the paywall, as before (spec 49).
   if (!exercises.length && freeOnly) return <NothingFreeDue forSale={forSale} />;
-  if (!exercises.length) return <NothingDue next={nextDueDate(lib.cards)} />;
-  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push("/app")} />;
+  if (!exercises.length) {
+    const next = nextDueDate(lib.cards);
+    return (
+      <>
+        <BackHeader href="/app" title="Practice" />
+        <Page>
+          <div className="py-14 text-center">
+            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-soft text-blue">
+              <RefreshCw size={30} strokeWidth={2.75} />
+            </span>
+            <h1 className="mt-5 text-[26px] font-black">Nothing due.</h1>
+            <p className="mt-1 text-muted">{next ? `Your next review is ${relativeTime(next)}.` : "Finish a lesson and its cards come back here for review."}</p>
+            <Link href="/app" className="btn mt-7">
+              Back home
+            </Link>
+            <SignInForSaved />
+          </div>
+        </Page>
+      </>
+    );
+  }
+  return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} {...written} onFinish={onFinish} onClose={() => router.push(back)} />;
 }
 
 /**

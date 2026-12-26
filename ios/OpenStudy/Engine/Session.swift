@@ -7,6 +7,10 @@ public enum ExerciseKind: String, CaseIterable {
     case defMc = "def-mc", termType = "term-type", explain
     case qBank1 = "q-bank1", qBank3 = "q-bank3", qOrder = "q-order", qLetters = "q-letters", qRecall = "q-recall"
     case picture
+    /// A written theme's idea, covered until the learner has tried to remember it (spec 54): never graded.
+    case teach
+    /// An open question (spec 54): asked alone, with help in steps, then marked by the learner.
+    case ask
 
     public var isQuote: Bool { rawValue.hasPrefix("q-") }
     public var isTyped: Bool { [.type, .apply, .qLetters, .qRecall, .termType, .explain].contains(self) }
@@ -43,6 +47,13 @@ public struct Exercise: Identifiable, Equatable {
     /// Lines from the page shown above an mc prompt, and which mc form this is (spec 13.7).
     public var context: [String] = []
     public var form: String?
+    /// Why the answer is right, and what a full answer to an open question covers (spec 54).
+    public var why: String?
+    public var points: [String] = []
+    /// The theme a `teach` step shows.
+    public var lessonId: String?
+
+    public var isWritten: Bool { form == SessionBuilder.writtenForm }
 
     public var cardId: String { cardIds.first ?? "" }
 
@@ -64,12 +75,14 @@ public struct Exercise: Identifiable, Equatable {
         case .qLetters: return "Type the quote from the first letters"
         case .qRecall: return "Write the quote from memory"
         case .picture: return "Recall what this page shows"
+        case .teach: return "What do you already remember about this?"
+        case .ask: return "Answer from memory"
         }
     }
 
     /// The line shown above a question (spec 17.2, 42): a plain question needs no "Choose the right answer";
     /// other instructions say what to do.
-    public var shownInstruction: String? { kind == .mc && !body.contains("____") ? nil : instruction }
+    public var shownInstruction: String? { (kind == .mc && !body.contains("____")) || kind == .teach || kind == .ask ? nil : instruction }
 }
 
 public extension Exercise {
@@ -94,7 +107,7 @@ public enum SessionBuilder {
         }
     }
 
-    public static func isDue(_ c: Card, now: Date) -> Bool { c.srs.state != "new" && c.srs.dueDate <= now }
+    public static func isDue(_ c: Card, now: Date) -> Bool { c.srs.state != "new" && c.srs.dueDate <= now && c.bad != true }
 
     /// Due first (oldest first), then new, then least recently seen (earliest due).
     public static func orderCards(_ cards: [Card], now: Date) -> [Card] {
@@ -112,7 +125,23 @@ public enum SessionBuilder {
     public static func drillProjects(_ projects: [Project]) -> Set<String> { Set(projects.filter { usesDrillRules($0) }.map(\.id)) }
 
     public static func build<R: RandomNumberGenerator>(lesson: Lesson, cards: [Card], projectCards: [Card] = [], profile: Profile, drill: Bool = false, now: Date = Date(), rng: inout R) -> [Exercise] {
-        let all = cards.filter { $0.lessonId == lesson.id }
+        // A written theme teaches and asks as it was written (spec 54). Nothing below touches its questions.
+        if lesson.isWritten { return Self.study(lesson, cards: cards, now: now, rng: &rng) }
+        // Questions an assistant added to a topic the app's rules built come last, as they were written: with
+        // choices the first time, alone after.
+        var added: [Exercise] = []
+        for c in orderCards(cards.filter({ $0.lessonId == lesson.id && $0.isWritten }), now: now).prefix(addedMax) {
+            if let e = written(c, step: c.srs.state == "new" && c.hasChoices ? .choice(cardId: c.id) : nil, rng: &rng) { added.append(e) }
+        }
+        let own = fromRules(lesson: lesson, cards: cards, projectCards: projectCards, profile: profile, drill: drill, now: now, rng: &rng)
+        return added.isEmpty ? own : Array(own.prefix(max(0, 10 - added.count))) + added
+    }
+
+    static let addedMax = 3
+
+    /// A topic the app's own rules built.
+    static func fromRules<R: RandomNumberGenerator>(lesson: Lesson, cards: [Card], projectCards: [Card], profile: Profile, drill: Bool, now: Date, rng: inout R) -> [Exercise] {
+        let all = ruleCards(cards.filter { $0.lessonId == lesson.id })
         guard !all.isEmpty else { return [] }
         // Picture cards (spec 11.2) play only as picture exercises, at most 3, never first.
         let pictures = orderCards(all.filter(\.isPicture), now: now)
@@ -121,7 +150,7 @@ public enum SessionBuilder {
         if own.isEmpty { return pictures.prefix(sessionLength).map(picture) }
         let nPictures = min(PictureCards.maxPerSession, pictures.count)
         let length = sessionLength - nPictures
-        let pool = (projectCards.isEmpty ? cards : projectCards).filter { !$0.isPicture }
+        let pool = ruleCards(projectCards.isEmpty ? cards : projectCards).filter { !$0.isPicture }
         var picker = Picker(order: orderCards(own, now: now))
         var recallCards = Set<String>()
         var out = lesson.isQuotes
@@ -422,10 +451,13 @@ public enum SessionBuilder {
 
     /// "Review your misses" (spec 8.6): a normal session from these cards, by their sets' rules.
     public static func fromCards<R: RandomNumberGenerator>(_ cards: [Card], pool: [Card], defs: [Card], drillProjects: Set<String> = [], rng: inout R) -> [Exercise] {
-        let extra = cards.flatMap { longWords($0.statement) }
+        let extra = ruleCards(cards).flatMap { longWords($0.statement) }
+        let pool = ruleCards(pool)
         let blanks = KeyBlanks(pool: pool)
         return cards.enumerated().compactMap { i, c -> Exercise? in
             let drill = drillProjects.contains(c.projectId)
+            if c.by != nil { return written(c, step: c.hasChoices ? .choice(cardId: c.id) : nil, rng: &rng) }
+            if RememberInbox.isFact(c) { return fact(c) }
             if c.isPicture { return picture(c) }
             if c.isQuote { return make(.qBank3, card: c, extraWords: extra, rng: &rng) }
             if c.isDefinition {
@@ -709,15 +741,22 @@ public enum SessionBuilder {
         while buckets.values.contains(where: { !$0.isEmpty }) {
             for p in order { if let c = buckets[p]?.first { queue.append(c); buckets[p]!.removeFirst() } }
         }
-        let extra = cards.filter { !$0.isPicture }.flatMap { longWords($0.statement) }
-        let factPool = cards.filter { !$0.isPicture }
+        let factPool = ruleCards(cards).filter { !$0.isPicture }
+        let extra = factPool.flatMap { longWords($0.statement) }
         let defs = factPool.filter(\.isDefinition)
         let blanks = KeyBlanks(pool: factPool)
         var out: [Exercise] = []
         // A card with nothing to ask under its set's rules is skipped and the next due card takes its place.
         // Each due card at most twice, all of them once first (the web's card picker).
+        var asked = Set<String>()
         for c in queue + queue where out.count < size {
             let drill = drillProjects.contains(c.projectId)
+            if c.by != nil || RememberInbox.isFact(c) {
+                // A written question, or a fact looked up, is asked once, alone (spec 54): what is due, from every
+                // book in turn.
+                if asked.insert(c.id).inserted, let e = written(c, rng: &rng) ?? fact(c) { out.append(e) }
+                continue
+            }
             if c.isQuote {
                 out.append(make(Bool.random(using: &rng) ? .qBank3 : .qLetters, card: c, extraWords: extra, rng: &rng))
                 continue
@@ -746,7 +785,7 @@ public enum SessionBuilder {
     }
 
     public static func nextReview(_ cards: [Card]) -> Date? {
-        cards.filter { $0.srs.state != "new" }.map(\.srs.dueDate).min()
+        cards.filter { $0.srs.state != "new" && $0.bad != true }.map(\.srs.dueDate).min()
     }
 
     // MARK: Exercise construction
@@ -917,7 +956,7 @@ public enum SessionBuilder {
     static func make<R: RandomNumberGenerator>(_ requested: ExerciseKind, card c: Card, extraWords: [String], defs: [Card] = [], rng: inout R) -> Exercise {
         if c.isPicture { return picture(c) }
         var kind = requested
-        if kind == .picture { kind = .mc }
+        if kind == .picture || kind == .teach || kind == .ask { kind = .mc }
         if (kind == .defMc || kind == .termType) && !c.isDefinition { kind = kind == .defMc ? .mc : .type }
         if c.isQuote, !kind.isQuote { kind = .qBank1 }
         if !c.isQuote, kind.isQuote { kind = .mc }
@@ -981,7 +1020,7 @@ public enum SessionBuilder {
             e.hint = topic
             e.body = topic.isEmpty ? "" : "Explain \(topic) in your own words like you're teaching a friend."
             e.answer = c.statement
-        case .match, .picture:
+        case .match, .picture, .teach, .ask:
             break
         case .qBank1, .qBank3:
             let targets = blankTargets(c.statement, count: kind == .qBank3 ? 3 : 1)
@@ -1127,7 +1166,8 @@ public enum SessionBuilder {
 public struct SessionState {
     public private(set) var queue: [Exercise]
     public private(set) var index = 0
-    public let total: Int
+    /// The questions of this drill; a step that teaches is not one.
+    public private(set) var total: Int
     public private(set) var correct = 0
     public private(set) var mistakes = 0
     public private(set) var combo = 0
@@ -1141,12 +1181,16 @@ public struct SessionState {
     public private(set) var grades: [String: Grade] = [:]
     /// First attempt per exercise, for practice test scoring.
     public private(set) var log: [(cardIds: [String], passed: Bool)] = []
+    /// Questions asked without choices, each counted the first time, and those answered with no help and at
+    /// least half right (spec 54): "From memory: 4 of 6".
+    public private(set) var asked = 0
+    public private(set) var fromMemory = 0
     /// Practice tests do not re-queue mistakes (spec 8.6).
     public let requeue: Bool
 
     public init(exercises: [Exercise], requeue: Bool = true) {
         queue = exercises
-        total = exercises.count
+        total = exercises.filter { $0.kind != .teach }.count
         self.requeue = requeue
     }
 
@@ -1157,8 +1201,12 @@ public struct SessionState {
 
     /// Records an answer for the current exercise. Returns grades for cards graded for the first time.
     @discardableResult
-    public mutating func submit(_ result: CheckResult, seconds: Double = 10, flashGrade: Grade? = nil) -> [String: Grade] {
-        guard let ex = current else { return [:] }
+    public mutating func submit(_ result: CheckResult, seconds: Double = 10, flashGrade: Grade? = nil, help: StudyHelp = .none) -> [String: Grade] {
+        guard let ex = current, ex.kind != .teach else { return [:] }
+        if ex.kind == .ask, !ex.isRetry {
+            asked += 1
+            if result.passes && help == .none { fromMemory += 1 }
+        }
         if !ex.isRetry { log.append((ex.cardIds, result.passes)) }
         xp += MemoryXP.point(ex, result: result, seen: seen)
         seen.formUnion(ex.cardIds)
@@ -1179,10 +1227,14 @@ public struct SessionState {
             var retry = ex
             retry.id = IDGen.make()
             retry.isRetry = true
+            // A missed open question comes back with its choices when it has them (spec 54).
+            if ex.kind == .ask, ex.options.count >= 4 { retry.kind = .mc; retry.options.shuffle() }
             queue.append(retry)
         }
         var fresh: [String: Grade] = [:]
-        let g = flashGrade ?? SRSEngine.grade(for: result, kind: ex.kind, seconds: seconds)
+        var g = flashGrade ?? SRSEngine.grade(for: result, kind: ex.kind, seconds: seconds)
+        // An open question answered with help is never fully known, however it was marked (spec 54.6).
+        if ex.kind == .ask, help != .none, g != .again { g = .hard }
         for id in ex.cardIds where grades[id] == nil {
             grades[id] = g; fresh[id] = g
         }
@@ -1190,6 +1242,26 @@ public struct SessionState {
     }
 
     public mutating func advance() { if index < queue.count { index += 1 } }
+
+    /// Past the current question without an answer: the learner turned it down (spec 54). One that was missed before
+    /// still counts in the drill.
+    public mutating func skip() {
+        guard let ex = current else { return }
+        if ex.isRetry { correct += 1 } else { total = max(1, total - 1) }
+        index += 1
+    }
+
+    /// "Not a good question" (spec 54): the card is not asked again in this drill. A question that was still to
+    /// come no longer counts in it; one that was missed does, though it does not come back.
+    public mutating func drop(cardId: String) {
+        guard index < queue.count else { return }
+        let gone = queue[(index + 1)...].filter { $0.cardIds == [cardId] }
+        guard !gone.isEmpty else { return }
+        let retries = gone.filter(\.isRetry).count
+        total = max(1, total - (gone.count - retries))
+        correct += retries
+        queue = Array(queue[...index]) + queue[(index + 1)...].filter { $0.cardIds != [cardId] }
+    }
 
     /// A source page was opened: it shows the answers of these cards (every card from that page), so a
     /// later typed answer for one of them earns no XP.

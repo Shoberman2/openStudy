@@ -108,6 +108,10 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
     public var category: String?      // v3: subject shelf, e.g. "Biology" (spec 9.4)
     public var focusLessons: [String]? // v7: lesson ids to study first; empty = everything (spec 13.5)
     public var focusAsked: Bool?      // v7: the focus sheet was shown once
+    /// What the book or course is about, looked up by the assistant that wrote its lessons (spec 54).
+    public var about: SetAbout?
+    /// Pages an assistant has read for this set's lessons (spec 54); the others still wait for it.
+    public var written: [String]?
 
     public var kind: String { type ?? "book" }
     public var isClass: Bool { kind == "class" }
@@ -119,7 +123,7 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         self.focusLessons = focusLessons; self.focusAsked = focusAsked
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, title, author, color, createdAt, focus, quotesAsked, sample, type, goalDate, minutesPerDay, category, focusLessons, focusAsked }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, title, author, color, createdAt, focus, quotesAsked, sample, type, goalDate, minutesPerDay, category, focusLessons, focusAsked, about, written }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -136,6 +140,8 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         category = try c.decodeIfPresent(String.self, forKey: .category)
         focusLessons = try c.decodeIfPresent([String].self, forKey: .focusLessons)
         focusAsked = try c.decodeIfPresent(Bool.self, forKey: .focusAsked)
+        about = try? c.decodeIfPresent(SetAbout.self, forKey: .about)
+        written = try? c.decodeIfPresent([String].self, forKey: .written)
     }
 }
 
@@ -248,10 +254,26 @@ public struct Lesson: Codable, Identifiable, Equatable, Hashable {
     public var sessions: Int
     /// v7: a writer already had its one try at concept questions for this lesson (spec 13.6).
     public var conceptsWritten: Bool?
+    /// Who wrote this theme (spec 54): "assistant", "device", or nil when the app's own rules built it.
+    public var by: String?
+    /// The theme's claim in one plain sentence, and a few sentences that teach it.
+    public var idea: String?
+    public var teach: String?
+    /// When a later row wrote its idea and explanation anew: the newest text stays, whichever device read it.
+    public var textAt: String?
+    /// One sentence copied word for word from a page.
+    public var quote: LessonQuote?
+    public var pageIds: [String]?
+    /// Looked up outside the pages.
+    public var more: [MoreItem]?
+    /// Ideas in other sets it connects to; shown on both sides.
+    public var links: [IdeaLink]?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, title, summary, kind, order, level, sessions, conceptsWritten }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, projectId, title, summary, kind, order, level, sessions, conceptsWritten, by, idea, teach, textAt, quote, pageIds, more, links }
 
     public var isQuotes: Bool { kind == "quotes" }
+    /// A theme someone wrote: it teaches, then asks (spec 54).
+    public var isWritten: Bool { !(by ?? "").isEmpty && kind == "theme" }
 
     public init(id: String = IDGen.make(), projectId: String, title: String, summary: String, kind: String = "theme", order: Int, level: Int = 0, sessions: Int = 0) {
         self.id = id; self.projectId = projectId; self.title = title; self.summary = summary
@@ -293,9 +315,30 @@ public struct Card: Codable, Identifiable, Equatable, Hashable {
     public var definition: String?
     /// v7: 1..5 word label for the idea a concept card tests (spec 13.1).
     public var concept: String?
+    /// Who wrote it (spec 54): "assistant", "device", or nil when the app's own rules built it.
+    public var by: String?
+    /// What it asks for: meaning, why, effect, compare, example, apply, connect or recall (open).
+    public var form: String?
+    /// Why the answer is right, shown after answering.
+    public var why: String?
+    /// The first step of help before answering.
+    public var hint: String?
+    /// What a full answer to an open question covers.
+    public var points: [String]?
+    /// The connection a "connect" question tests.
+    public var linkId: String?
+    /// The learner said it is not a good question: never asked again.
+    public var bad: Bool?
+    /// When it was last answered, in the app or to an assistant: no device counts an answer twice, and a merge
+    /// keeps the newest.
+    public var answered: String?
     public var srs: Srs
 
     public var isDefinition: Bool { !(term ?? "").isEmpty && !(definition ?? "").isEmpty }
+
+    /// A question a writer sent (spec 54) that a session can use: never one the learner turned down.
+    public var isWritten: Bool { !(by ?? "").isEmpty && kind == "fact" && !(question ?? "").isEmpty && !(answer ?? "").isEmpty && bad != true }
+    public var hasChoices: Bool { (distractors ?? []).count >= 3 }
 
     public var isQuote: Bool { kind == "quote" }
     public var isPicture: Bool { kind == "picture" }
@@ -310,7 +353,7 @@ public struct Card: Codable, Identifiable, Equatable, Hashable {
         self.concept = concept
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, lessonId, projectId, pageId, kind, statement, cloze, question, answer, distractors, falseStatement, attribution, term, definition, concept, srs }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, lessonId, projectId, pageId, kind, statement, cloze, question, answer, distractors, falseStatement, attribution, term, definition, concept, by, form, why, hint, points, linkId, bad, answered, srs }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -329,9 +372,56 @@ public struct Card: Codable, Identifiable, Equatable, Hashable {
         term = try c.decodeIfPresent(String.self, forKey: .term)
         definition = try c.decodeIfPresent(String.self, forKey: .definition)
         concept = try c.decodeIfPresent(String.self, forKey: .concept)
+        by = try? c.decodeIfPresent(String.self, forKey: .by)
+        form = try? c.decodeIfPresent(String.self, forKey: .form)
+        why = try? c.decodeIfPresent(String.self, forKey: .why)
+        hint = try? c.decodeIfPresent(String.self, forKey: .hint)
+        points = try? c.decodeIfPresent([String].self, forKey: .points)
+        linkId = try? c.decodeIfPresent(String.self, forKey: .linkId)
+        bad = try? c.decodeIfPresent(Bool.self, forKey: .bad)
+        answered = try? c.decodeIfPresent(String.self, forKey: .answered)
         // Sample cards ship without srs: initialize on load.
         srs = try c.decodeIfPresent(Srs.self, forKey: .srs) ?? .fresh()
     }
+}
+
+/// What a set is about, with where that was read (spec 54).
+public struct SetAbout: Codable, Equatable, Hashable {
+    public struct Source: Codable, Equatable, Hashable { public var title: String; public var url: String }
+    public var text: String
+    public var sources: [Source]?
+    /// When it was written: the newest one stays.
+    public var at: String?
+
+    public init(text: String, sources: [Source]? = nil, at: String? = nil) { self.text = text; self.sources = sources; self.at = at }
+}
+
+public struct LessonQuote: Codable, Equatable, Hashable {
+    public var text: String
+    public var pageId: String?
+}
+
+/// Something looked up outside the pages that helps with a theme (spec 54).
+public struct MoreItem: Codable, Identifiable, Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var text: String
+    public var url: String
+    public var source: String
+    /// When it was added: the newest stay.
+    public var at: String?
+
+    public init(id: String, title: String, text: String, url: String, source: String, at: String? = nil) {
+        self.id = id; self.title = title; self.text = text; self.url = url; self.source = source; self.at = at
+    }
+}
+
+/// A connection from the theme that holds it to a theme in another set (spec 54).
+public struct IdeaLink: Codable, Identifiable, Equatable, Hashable {
+    public var id: String
+    public var lessonId: String
+    public var how: String
+    public var kind: String?
 }
 
 public struct LibraryEvent: Codable, Equatable {
@@ -460,6 +550,19 @@ public enum ISO {
     public static func string(_ d: Date) -> String { fractional.string(from: d) }
     public static func now() -> String { string(Date()) }
     public static func date(_ s: String) -> Date? { fractional.date(from: s) ?? plain.date(from: s) }
+
+    /// A time in a form that can be compared as text. A device writes milliseconds and Z, the database up to
+    /// microseconds and +00:00, so compared as they are an earlier one can come out later.
+    public static func stamp(_ s: String?) -> String {
+        guard let s, s.count > 19 else { return s ?? "" }
+        var rest = s.dropFirst(19), part = ""
+        if rest.first == "." {
+            part = String(rest.dropFirst().prefix { $0.isNumber })
+            rest = rest.dropFirst(part.count + 1)
+        }
+        guard ["Z", "+00:00", "+0000", "+00"].contains(rest) else { return s }
+        return s.prefix(19) + "." + part.prefix(6) + String(repeating: "0", count: max(0, 6 - part.count))
+    }
 }
 
 public enum DayKey {

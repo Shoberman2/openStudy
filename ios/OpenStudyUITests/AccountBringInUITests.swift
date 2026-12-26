@@ -121,4 +121,42 @@ final class AccountBringInUITests: XCTestCase {
         print("PROBE saved seen at \(Date())")
         shot("profile-saved-after-edit")
     }
+
+    /// Spec 54.8 against a live server: the assistant key's switch and Disconnect in Profile, each still so
+    /// after a relaunch. Runs only when `TEST_RUNNER_PROBE_ASSISTANT` names an assistant the throwaway account
+    /// connected; the account also has a key that may not read its pages yet.
+    func testAssistantsInProfile() throws {
+        guard let email = env["PROBE_EMAIL"], let password = env["PROBE_PASSWORD"], let assistant = env["PROBE_ASSISTANT"] else {
+            throw XCTSkip("No throwaway account with an assistant given")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "assistants"]
+        app.launchEnvironment = ["DEBUG_SIGN_IN_EMAIL": email, "DEBUG_SIGN_IN_PASSWORD": password]
+        func reading() -> XCUIElement { app.switches["Can read your pages and write lessons"] }
+        func row() -> XCUIElement { app.buttons["Disconnect \(assistant)"] }
+        app.launch()
+        see(app, "Your assistant key")
+        XCTAssertEqual(reading().value as? String, "0")
+        XCTAssertTrue(row().exists, labels(app))
+        shot("assistants")
+        // The switch itself is at the end of its row.
+        reading().coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(expect(reading(), "value == '1' AND enabled == YES"), labels(app))
+        row().tap()
+        see(app, "It loses access right away. What it saved stays.")
+        shot("disconnect")
+        app.sheets.buttons["Disconnect"].firstMatch.tap()
+        XCTAssertTrue(row().waitForNonExistence(timeout: 15), labels(app))
+
+        app.terminate()
+        app.launch()
+        see(app, "Your assistant key")
+        XCTAssertEqual(reading().value as? String, "1")
+        XCTAssertFalse(row().exists, labels(app))
+        shot("assistants-after")
+    }
+
+    private func expect(_ element: XCUIElement, _ format: String, timeout: TimeInterval = 15) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)], timeout: timeout) == .completed
+    }
 }

@@ -30,6 +30,7 @@ struct ProfileView: View {
     @State private var message: String?
     @State private var busy = false
     @State private var bringing = false
+    @State private var settingPassword = false
     @FocusState private var editingName: Bool
 
     var body: some View {
@@ -96,6 +97,8 @@ struct ProfileView: View {
                         }
                     }
 
+                    if state.signedIn { AssistantsSection().id(state.userId) }
+
                     if usage.enabled {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Privacy").font(Typo.headline).foregroundStyle(Palette.ink)
@@ -114,6 +117,7 @@ struct ProfileView: View {
                 .padding(.bottom, 40)
             }
             .scrollDismissesKeyboard(.interactively)
+            .debugScrolledToEnd("assistants")
         }
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -124,6 +128,7 @@ struct ProfileView: View {
         .sheet(isPresented: $signingIn) {
             SignInView(onDone: { signingIn = false }, onCancel: { signingIn = false })
         }
+        .sheet(isPresented: $settingPassword) { WebsitePasswordSheet(email: state.email) { message = "Your website password is set." } }
         .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
         } message: {
@@ -149,6 +154,8 @@ struct ProfileView: View {
             }
             Button(bringing ? "Bringing in..." : "Bring in from your account") { Task { await bringIn() } }
                 .font(Typo.bodyBold).foregroundStyle(Palette.blue).frame(maxWidth: .infinity, minHeight: 44).disabled(bringing)
+            Button("Set a password for the website") { settingPassword = true }
+                .font(Typo.bodyBold).foregroundStyle(Palette.blue).frame(maxWidth: .infinity, minHeight: 44)
             Button("Sign out") { Task { await AccountController.shared.signOut(); message = nil } }
                 .font(Typo.bodyBold).foregroundStyle(Palette.blue).frame(maxWidth: .infinity, minHeight: 44)
             Button("Delete account") { confirmDelete = true }
@@ -216,6 +223,61 @@ struct ProfileView: View {
         f.locale = Locale(identifier: "en_US")
         f.dateFormat = "MMMM d, yyyy"
         return f.string(from: d)
+    }
+}
+
+/// The password this account signs in to the website with, such as when ChatGPT asks to connect (spec 54.8).
+struct WebsitePasswordSheet: View {
+    @Environment(\.dismiss) var dismiss
+    let email: String?
+    var onSet: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text("Website Password").font(Typo.title).foregroundStyle(Palette.ink)
+                Spacer()
+                IconButton(systemName: "xmark", label: "Close") { dismiss() }
+            }
+            Text("Sign in on the website, or connect an assistant, with \(email ?? "your email") and this password.")
+                .font(Typo.rounded(17)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            PasswordForm(action: "Save password") { onSet(); dismiss() }
+        }
+        .padding(24)
+        .presentationDetents([.medium])
+        .presentationBackground(Palette.paper)
+    }
+}
+
+/// A new password for the account, and the button that sets it.
+struct PasswordForm: View {
+    let action: String
+    var onSet: () -> Void
+    @State private var password = ""
+    @State private var busy = false
+    @State private var message: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SecureField("At least 8 characters", text: $password)
+                .font(Typo.rounded(18, .semibold)).textContentType(.newPassword).focused($focused).submitLabel(.done).onSubmit { Task { await save() } }
+                .padding(.horizontal, 16).frame(minHeight: 54)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.shelf))
+            if let message { Text(message).font(Typo.rounded(16)).foregroundStyle(Palette.redText).fixedSize(horizontal: false, vertical: true) }
+            Spacer(minLength: 0)
+            Button(busy ? "One moment..." : action) { Task { await save() } }
+                .buttonStyle(.chunky).disabled(busy || password.count < SupabaseAuth.minPassword)
+        }
+        .onAppear { focused = true }
+    }
+
+    func save() async {
+        guard !busy else { return }
+        busy = true
+        message = await AccountController.shared.setPassword(password)
+        busy = false
+        if message == nil { Haptics.success(); onSet() }
     }
 }
 

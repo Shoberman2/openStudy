@@ -68,12 +68,25 @@ extension Library {
         func reviews(_ card: Card) -> UInt {
             UInt(clamping: card.srs.reps) + UInt(clamping: card.srs.lapses)
         }
-        // Every card this iPhone has, picture cards too, keeps the schedule with more reviews.
-        let schedules = Dictionary(other.cards.map { ($0.id, $0) },
-                                   uniquingKeysWith: { a, b in reviews(b) > reviews(a) ? b : a })
+        /// The card answered last. A miss sets the count of reviews back, so counting alone would undo it. Cards
+        /// with no time of their last answer (what the app's rules built) and cards last answered at the same time
+        /// go by more reviews.
+        func newer(_ a: Card, than b: Card) -> Bool {
+            let x = ISO.stamp(a.answered), y = ISO.stamp(b.answered)
+            return x == y ? reviews(a) > reviews(b) : x > y
+        }
+        // Every card this iPhone has, picture cards too, keeps the newest answer's schedule.
+        let schedules = Dictionary(other.cards.map { ($0.id, $0) }, uniquingKeysWith: { a, b in newer(b, than: a) ? b : a })
         for i in cards.indices {
-            if let other = schedules[cards[i].id], reviews(other) > reviews(cards[i]) {
-                cards[i].srs = other.srs
+            guard let other = schedules[cards[i].id] else { continue }
+            // The whole schedule goes with the time of its answer (spec 54), so no answer is counted again, or never.
+            if newer(other, than: cards[i]) { cards[i].srs = other.srs; cards[i].answered = other.answered }
+            // A question turned down on either device stays turned down.
+            if other.bad == true { cards[i].bad = true }
+            // An older build of this app kept neither who wrote a question nor what helps with it (spec 54).
+            if cards[i].by == nil, other.by != nil {
+                cards[i].by = other.by; cards[i].form = other.form; cards[i].why = other.why
+                cards[i].hint = other.hint; cards[i].points = other.points; cards[i].linkId = other.linkId
             }
         }
 
@@ -84,6 +97,25 @@ extension Library {
                 lessons[i].level = max(lessons[i].level, other.level)
                 lessons[i].sessions = max(lessons[i].sessions, other.sessions)
             }
+        }
+        // What either device has of the same theme (spec 54): its pages, looked-up items, connections and newest text.
+        let kept = Dictionary(other.lessons.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for i in lessons.indices {
+            guard let other = kept[lessons[i].id] else { continue }
+            if lessons[i].by == nil, other.by != nil {
+                lessons[i].by = other.by; lessons[i].idea = other.idea; lessons[i].teach = other.teach; lessons[i].quote = other.quote
+            }
+            StudyEngine.mergeTheme(&lessons[i], pageIds: other.pageIds, more: other.more,
+                                   words: other.textAt.map { StudyEngine.ThemeWords(idea: other.idea, summary: other.summary, teach: other.teach, at: $0) })
+            let ids = Set((lessons[i].links ?? []).map(\.id))
+            let links = (other.links ?? []).filter { !ids.contains($0.id) }
+            if !links.isEmpty { lessons[i].links = (lessons[i].links ?? []) + links }
+        }
+        // And of the same set: the pages assistants read for either, and what they said it is about.
+        let notes = Dictionary(other.projects.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for i in projects.indices {
+            guard let other = notes[projects[i].id] else { continue }
+            StudyEngine.mergeNotes(&projects[i], written: other.written, about: other.about, focusAsked: other.focusAsked)
         }
         return added
     }

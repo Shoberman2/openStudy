@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import sample from "../data/sample-library.json";
 import { buildProject } from "./classbuilder";
 import { createProject, materialize, normalizeLibrary } from "./library";
 import { newSrs } from "./srs";
+import { applyStudyRows, type StudyRow } from "./study";
 import { normalizeForDedupe } from "./text";
 import { bookQuestion, bookSlides, CHECK_QUESTIONS, KEY_IDEAS, QUIZ_QUESTIONS, studyBook, type StudyBook } from "./studybook";
 import type { Card, Library } from "./types";
@@ -273,5 +276,54 @@ describe("Built sets as a book (spec 45, review round 1)", () => {
     expect(book.chapters[0].figures[0].caption).toBe("Mitochondria diagram");
     const slides = bookSlides(book);
     expect(slides[slides.length - 1]).toMatchObject({ kind: "recap", lines: ["Mitochondria diagram"] });
+  });
+});
+
+describe("Themes written from the pages, as a book and as slides (spec 54.6)", () => {
+  const fx = JSON.parse(readFileSync(resolve(__dirname, "../../../shared/fixtures/study-cases.json"), "utf8")) as { now: string; before: never; rows: StudyRow[] };
+  const at = new Date(fx.now);
+  const l = applyStudyRows(normalizeLibrary(fx.before, at), fx.rows, at);
+  const book = studyBook(l, "liberty")!;
+  const silencing = book.chapters[0];
+
+  it("opens a chapter with its idea and explanation, then the quote, then each answer as a point", () => {
+    const lesson = l.lessons.find((x) => x.id === "st111111112222-0")!;
+    expect([silencing.title, silencing.summary, silencing.keyIdeas, silencing.more]).toEqual([lesson.title, lesson.idea, [], []]);
+    expect(silencing.written).toMatchObject({ teach: lesson.teach, quote: { text: lesson.quote!.text, page: 33 } });
+    expect(silencing.written!.points[0]).toEqual({ about: "Losing the truth", text: "We lose the clearer grasp of truth that comes from facing error" });
+    // Three questions with choices and the connection's; the open one is what to do before moving on.
+    expect(silencing.written!.points).toHaveLength(4);
+    expect(silencing.canYou).toEqual(["Explain Mill's argument that silencing an opinion robs everyone, whether the opinion is right or wrong."]);
+    expect(silencing.check.every((q) => q.choices.length === 4 && q.choices.includes(q.answer))).toBe(true);
+  });
+
+  it("never prints a question and its answer run together, in any set, on any slide", () => {
+    for (const p of l.projects) {
+      const b = studyBook(l, p.id)!;
+      const text = JSON.stringify([b, bookSlides(b)]);
+      for (const c of l.cards.filter((x) => x.projectId === p.id && x.by)) expect(text.includes(JSON.stringify(c.statement).slice(1, -1))).toBe(false);
+    }
+  });
+
+  it("leaves a question out once it was turned down", () => {
+    const flagged: Library = { ...l, cards: l.cards.map((c) => (c.id === "st111111112222-0-0" ? { ...c, bad: true as const } : c)) };
+    const ch = studyBook(flagged, "liberty")!.chapters[0];
+    expect(ch.written!.points.map((p) => p.about)).not.toContain("Losing the truth");
+    expect([...ch.check, ...studyBook(flagged, "liberty")!.quiz].map((q) => q.id)).not.toContain("st111111112222-0-0");
+  });
+
+  it("plays a chapter as its idea, explanation, quote, points and a question, and recaps by the ideas", () => {
+    const slides = bookSlides(book);
+    const first = slides.filter((s) => "chapter" in s && s.chapter === 1).map((s) => s.kind);
+    expect(first).toEqual(["teach", "quote", "points", "points", "question"]);
+    const recap = slides.at(-1)!;
+    expect(recap.kind === "recap" && recap.lines.slice(0, 2)).toEqual([l.lessons.find((x) => x.id === "st111111112222-0")!.idea, l.lessons.find((x) => x.id === "st111111112222-1")!.idea]);
+  });
+
+  it("a topic the app's rules built keeps its key ideas, with the added answers after them", () => {
+    const mixed: Library = { ...l, cards: [...l.cards, { ...l.cards.find((c) => c.id === "st111111112222-1-0")!, id: "added", lessonId: "lDone" }] };
+    const ch = studyBook(mixed, "liberty")!.chapters.find((c) => c.lessonId === "lDone")!;
+    expect(ch.keyIdeas).toEqual(["There needs protection also against the tyranny of the prevailing opinion."]);
+    expect(ch.written).toEqual({ teach: "", points: [{ about: "Earned belief", text: "He cannot answer, or even name, the reasons against it" }] });
   });
 });
