@@ -45,7 +45,9 @@ final class StudyRowsTests: XCTestCase {
             lessons = lib.lessons.sorted { ($0.projectId, $0.order) < ($1.projectId, $1.order) }
                 .map { L(id: $0.id, title: $0.title, order: $0.order, by: $0.by ?? "", pages: $0.pageIds ?? [], more: ($0.more ?? []).map(\.id), links: ($0.links ?? []).map { "\($0.id)>\($0.lessonId)" }) }
             cards = lib.cards.sorted { $0.id < $1.id }
-                .map { C(id: $0.id, lessonId: $0.lessonId, form: $0.form ?? "", wrong: ($0.distractors ?? []).count, points: ($0.points ?? []).count, linkId: $0.linkId ?? "", state: $0.srs.state, reps: $0.srs.reps, due: $0.srs.due) }
+                .map { C(id: $0.id, lessonId: $0.lessonId, form: $0.form ?? "", wrong: ($0.distractors ?? []).count, points: ($0.points ?? []).count, linkId: $0.linkId ?? "", state: $0.srs.state, reps: $0.srs.reps,
+                         // A review is due at midnight where the learner is: only its day is the same everywhere.
+                         due: $0.srs.state == "review" ? DayKey.of(ISO.date($0.srs.due)!) : $0.srs.due) }
             drills = lib.lessons.filter { $0.by != nil }.map { l in
                 D(id: l.id, steps: StudyEngine.drill(l, cards: lib.cards, now: now).map {
                     switch $0 {

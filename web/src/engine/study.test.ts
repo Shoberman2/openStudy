@@ -7,6 +7,7 @@ import { INTERVAL_MAX, review } from "./srs";
 import { applyStudyRow, applyStudyRows, coveredPoints, isWritten, parseStudyCursor, recallGrade, recalledThemes, settleWritten, takeStudyRows, rowBase, shownLinks, stepFor, waitingPages, writtenDrill, type LessonsBody, type QuestionDraft, type StudyRow } from "./study";
 import { lessonsProblems, linksProblems, moreBodyProblems, questionProblems } from "./study-quality";
 import type { Grade, Library, Srs } from "./types";
+import { localDay } from "./util";
 
 // The same file the iPhone's tests read (OpenStudyTests/StudyRowsTests.swift): both platforms must agree.
 const FILE = resolve(__dirname, "../../../shared/fixtures/study-cases.json");
@@ -27,7 +28,7 @@ const now = new Date(fx.now);
 const before = normalizeLibrary(fx.before, now);
 const after = applyStudyRows(before, fx.rows, now);
 
-/** What both platforms compare: every lesson and card that is left, in order, with what matters. */
+/** What both platforms compare: every lesson and card that is left, in order, with what matters. A review is due at midnight where the learner is, so only its day is the same everywhere. */
 export function summary(lib: Library) {
   return {
     projects: lib.projects.map((p) => ({ id: p.id, written: p.written ?? [], about: !!p.about, focusAsked: !!p.focusAsked })),
@@ -36,7 +37,7 @@ export function summary(lib: Library) {
       .map((l) => ({ id: l.id, title: l.title, order: l.order, by: l.by ?? "", pages: l.pageIds ?? [], more: (l.more ?? []).map((m) => m.id), links: (l.links ?? []).map((k) => `${k.id}>${k.lessonId}`) })),
     cards: [...lib.cards]
       .sort((a, b) => (a.id < b.id ? -1 : 1))
-      .map((c) => ({ id: c.id, lessonId: c.lessonId, form: c.form ?? "", wrong: c.distractors?.length ?? 0, points: c.points?.length ?? 0, linkId: c.linkId ?? "", state: c.srs.state, reps: c.srs.reps, due: c.srs.due })),
+      .map((c) => ({ id: c.id, lessonId: c.lessonId, form: c.form ?? "", wrong: c.distractors?.length ?? 0, points: c.points?.length ?? 0, linkId: c.linkId ?? "", state: c.srs.state, reps: c.srs.reps, due: c.srs.state === "review" ? localDay(new Date(c.srs.due)) : c.srs.due })),
     drills: lib.lessons.filter((l) => l.by).map((l) => ({ id: l.id, steps: writtenDrill(l, lib.cards, now).map((s) => `${s.kind}:${s.kind === "teach" ? s.lessonId : s.cardId}`) })),
   };
 }
