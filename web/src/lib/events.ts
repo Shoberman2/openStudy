@@ -4,7 +4,7 @@
 // debounced, and never when the person turned "Share usage data" off.
 import { pendingEvents } from "@/engine/events";
 import type { LibEvent } from "@/engine/types";
-import { chooseSharing, loggedWhileOff, sharingUsage } from "./usage-choice";
+import { chooseSharing, sharingUsage } from "./usage-choice";
 
 export { sharingUsage };
 
@@ -60,10 +60,8 @@ let inflight: Promise<void> | null = null;
  */
 export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
   if (inflight) return inflight.then(() => sendEvents(events, keepalive));
-  // The cursor passes over them too, but a browser can refuse to save it.
-  const shared = events.filter((e) => !loggedWhileOff(e.t));
-  if (!sharingUsage() || !pendingEvents(shared, read(CURSOR_KEY)).length) return Promise.resolve();
-  const run = send(shared, keepalive).finally(() => {
+  if (!sharingUsage() || !pendingEvents(events, read(CURSOR_KEY)).length) return Promise.resolve();
+  const run = send(events, keepalive).finally(() => {
     inflight = null;
   });
   inflight = run;

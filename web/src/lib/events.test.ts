@@ -182,45 +182,16 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
     b = await open();
   });
 
-  it.each(["full", "blocked"] as const)("stays off in a %s storage, and keeps back only what was logged meanwhile", async (what) => {
+  it.each(["full", "blocked"] as const)("sends nothing while it is off in a %s storage, and loses nothing by it", async (what) => {
     trouble = what;
     const before = now("before");
-    await soon();
     choose(a, false);
     expect(a.sharingUsage()).toBe(false);
-    const whileOff = now("while_off");
-    await a.sendEvents([before, whileOff]);
-    await soon();
+    await a.sendEvents([before]);
+    expect(names()).toEqual([]);
     choose(a, true);
-    await soon();
-    await a.sendEvents([before, whileOff, now("after")]);
+    await a.sendEvents([before, now("after")]);
     expect(names()).toEqual(["before", "after"]);
-  });
-
-  it("keeps back what was logged while it was off, whichever tab switched it off or on", async () => {
-    // The choice still fits in, the place up to which everything was sent does not.
-    const { setItem } = localStorage;
-    localStorage.setItem = (k: string, v: string) => (k === KEY ? setItem(k, v) : need("none"));
-    trouble = "full";
-    const log: LibEvent[] = [];
-    const step = async (name: string, act: () => void) => {
-      log.push(now(name));
-      await soon();
-      trouble = "";
-      act();
-      trouble = "full";
-      await soon();
-    };
-    await step("before", () => choose(b, false));
-    await step("off", () => choose(a, true));
-    await step("on", () => choose(a, false));
-    await step("off again", () => choose(b, true));
-    await step("on again", () => choose(a, false));
-    await step("off at last", () => choose(a, true));
-    log.push(now("after"));
-    await a.sendEvents(log);
-    localStorage.setItem = setItem;
-    expect(names()).toEqual(["before", "on", "on again", "after"]);
   });
 
   it("stays off when the browser no longer reads what it saved, or forgets it", () => {
