@@ -4,7 +4,7 @@
 const KEY = "openstudy.shareUsage";
 const inBrowser = typeof window !== "undefined";
 
-/** The last choice this page knows of, when it was made, and whether the browser saved it. */
+/** The last choice this page knows of, when it was made, and whether the browser holds it. */
 let last = { choice: "on", at: 0, saved: true };
 
 // A browser can refuse to save a choice, forget it or stop giving it back. So the open tabs tell each other, too.
@@ -36,4 +36,10 @@ export function chooseSharing(on: boolean) {
   tabs?.postMessage(last);
 }
 
-if (inBrowser) sharingUsage();
+if (inBrowser) {
+  sharingUsage();
+  // Another tab saved a choice, maybe one opened before this version, which tells nobody: the browser holds the newest again.
+  window.addEventListener("storage", ({ key, newValue }) => {
+    if (key === KEY && newValue) last.saved = true;
+  });
+}

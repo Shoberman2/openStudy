@@ -34,6 +34,7 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
   vercel.inject.mockImplementation(() => void Object.assign(window, { va: () => {} }));
   vi.resetModules();
   const visits = await import("./visits");
+  listeners.delete("storage"); // As above.
   const sent = (path: string, type: "pageview" | "event" = "event") => visits.trimmed({ type, url: site + path })?.url.slice(site.length);
   return { ...visits, sent };
 }

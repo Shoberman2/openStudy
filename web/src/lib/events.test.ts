@@ -30,7 +30,10 @@ vi.stubGlobal("BroadcastChannel", class {
     said.push({ from: this, data: structuredClone(data) });
   }
 });
-vi.stubGlobal("window", {});
+/** What the browser tells the other tabs once one of them has saved something. */
+const listening: ((e: { key: string | null; newValue: string | null }) => void)[] = [];
+const tell = (key: string | null, newValue: string | null = null) => listening.forEach((heard) => heard({ key, newValue }));
+vi.stubGlobal("window", { addEventListener: (_: "storage", heard: (typeof listening)[number]) => void listening.push(heard) });
 vi.stubGlobal("localStorage", {
   getItem: (k: string) => (need("full"), storage.get(k) ?? null),
   setItem(k: string, v: string) {
@@ -171,13 +174,15 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
   const hear = () => said.splice(0).forEach(({ from, data }) => channels.forEach((tab) => tab !== from && tab.onmessage({ data })));
   const choose = async (tab: Page, on: boolean) => {
     await soon();
+    const before = storage.get(KEY);
     tab.setSharingUsage(on);
     hear();
+    if (storage.get(KEY) !== before) tell(KEY, storage.get(KEY));
   };
   beforeEach(async () => {
     trouble = "";
     storage.clear();
-    sent.length = channels.length = said.length = 0;
+    sent.length = channels.length = said.length = listening.length = 0;
     token = "account-a";
     tokenWait = hold = null;
     a = await open();
@@ -231,6 +236,19 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
     a.setSharingUsage(on);
     storage.clear();
     hear();
+    expect(sharing()).toEqual([on, on]);
+  });
+
+  it.each(["off", "on"])("minds what a tab from before this version saves after a choice nobody could save (%s)", async (later) => {
+    const on = later === "on";
+    trouble = "full";
+    await choose(a, !on);
+    trouble = "";
+    tell(null);
+    tell("openstudy.eventsCursor", at(0));
+    expect(sharing()).toEqual([!on, !on]);
+    storage.set(KEY, later);
+    tell(KEY, later);
     expect(sharing()).toEqual([on, on]);
   });
 
