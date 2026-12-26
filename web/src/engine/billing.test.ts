@@ -138,12 +138,17 @@ describe("routes", () => {
     });
     const users: Record<string, { id: string; email: string }> = { owner: { id: "u-owner", email: "Shoberman@icloud.com" }, paid: { id: "u-paid", email: "a@b.co" } };
     const rows: Record<string, EntitlementRow> = { "u-paid": row({ user_id: "u-paid", status: "trialing", trial_ends_at: at(3 * day) }) };
-    vi.doMock("@supabase/supabase-js", () => ({
-      createClient: () => ({
-        auth: { getUser: async (t: string) => (users[t] ? { data: { user: users[t] }, error: null } : { data: { user: null }, error: new Error("bad") }) },
-        from: () => ({ select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => ({ data: rows[id] ?? null, error: null }) }) }) }),
-      }),
-    }));
+    vi.doMock("@supabase/supabase-js", async (original) => {
+      const real = await original<typeof import("@supabase/supabase-js")>();
+      const bad = new real.AuthApiError("invalid JWT", 403, "bad_jwt");
+      return {
+        ...real,
+        createClient: () => ({
+          auth: { getUser: async (t: string) => (users[t] ? { data: { user: users[t] }, error: null } : { data: { user: null }, error: bad }) },
+          from: () => ({ select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => ({ data: rows[id] ?? null, error: null }) }) }) }),
+        }),
+      };
+    });
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
     const { GET } = await import("@/app/api/me/route");
     expect((await GET(new Request("http://x/api/me"))).status).toBe(401);

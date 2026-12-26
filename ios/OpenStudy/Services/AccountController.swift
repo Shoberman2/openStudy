@@ -76,10 +76,10 @@ final class AccountController: ObservableObject {
             return .billingOff
         }
         guard remote.billing || remote.accounts == true else { return .billingOff }
-        guard let session = await validSession(era) else {
+        guard let checked = await checkedSession(era) else {
             return AccountState(billingOn: true, signedIn: false, entitlement: Self.none, plusForSale: self.remote?.billing ?? remote.billing)
         }
-        return await fetchMe(session, era: era)
+        return await fetchMe(checked.session, unrenewed: checked.unrenewed, era: era)
     }
 
     static let none = Entitlement(active: false, status: "none")
@@ -129,10 +129,16 @@ final class AccountController: ObservableObject {
         return fresh.billing
     }
 
-    private func validSession(_ asOf: Int? = nil) async -> AuthSession? {
+    /// A token with less than this left is renewed before it is used.
+    private static let renewAhead: TimeInterval = 120
+
+    private func validSession(_ asOf: Int? = nil) async -> AuthSession? { await checkedSession(asOf)?.session }
+
+    /// The session to use. `unrenewed`: it was due, and Supabase couldn't renew it just now.
+    private func checkedSession(_ asOf: Int? = nil) async -> (session: AuthSession, unrenewed: Bool)? {
         let era = asOf ?? epoch
         guard era == epoch, var s = Keychain.session else { return nil }
-        if s.expiresAt.timeIntervalSinceNow < 120, let auth {
+        if s.expiresAt.timeIntervalSinceNow < Self.renewAhead, let auth {
             do {
                 s = try await auth.refresh(s)
                 // Signed out, or in as someone else, meanwhile: this session is gone, so it is not saved back.
@@ -143,10 +149,10 @@ final class AccountController: ObservableObject {
                 return nil
             } catch {
                 // Offline: keep it, the server call below falls back to the cache.
-                return era == epoch ? s : nil
+                return era == epoch ? (s, true) : nil
             }
         }
-        return s
+        return (s, false)
     }
 
     private var cached: Billing.Cached? {
@@ -155,7 +161,7 @@ final class AccountController: ObservableObject {
     }
 
     /// `era`: the account epoch the caller began under (a reload, or a purchase being recorded).
-    private func fetchMe(_ s: AuthSession, era: Int) async -> AccountState {
+    private func fetchMe(_ s: AuthSession, unrenewed: Bool, era: Int) async -> AccountState {
         struct Me: Decodable { struct U: Decodable { var id: String; var email: String? }; var user: U; var entitlement: Billing.WireEntitlement }
         // Read when the answer arrives, not when it was asked for: the config may have changed meanwhile.
         var forSale: Bool { remote?.billing ?? lastForSale }
@@ -176,6 +182,8 @@ final class AccountController: ObservableObject {
         let current = era == epoch && asked > meUsed
         if current { meUsed = asked }
         if http.statusCode == 401 {
+            // Turning away a token that was due says nothing about the session. The next renewal settles it.
+            guard !unrenewed else { return offline }
             if current, asked == meAsked {
                 Keychain.session = nil
                 cached = nil
@@ -405,7 +413,7 @@ final class AccountController: ObservableObject {
     /// Apple's certificates and records it on this account.
     func record(jws: String) async -> TransactionResult {
         let era = epoch
-        guard let server, let s = await validSession(era) else { return .failed }
+        guard let server, let (s, unrenewed) = await checkedSession(era) else { return .failed }
         var r = URLRequest(url: server.appendingPathComponent("api/apple/transaction"))
         r.httpMethod = "POST"
         r.timeoutInterval = 20
@@ -418,7 +426,7 @@ final class AccountController: ObservableObject {
         // The server has it: show it, newest of all (a reload still on its way does not replace it),
         // unless the account changed meanwhile (Sign out), when nothing is shown for the old one.
         guard era == epoch else { return .ok }
-        let next = await fetchMe(s, era: era)
+        let next = await fetchMe(s, unrenewed: unrenewed, era: era)
         guard era == epoch else { return .ok }
         reloads += 1
         state = next

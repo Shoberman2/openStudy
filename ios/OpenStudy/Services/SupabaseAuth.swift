@@ -69,19 +69,18 @@ struct SupabaseAuth {
         return r
     }
 
-    private func send(_ r: URLRequest) async throws -> Data {
+    private func send(_ r: URLRequest, failure: (Int, Data) -> AuthError = SupabaseAuth.error(status:body:)) async throws -> Data {
         let data: Data, resp: URLResponse
         do { (data, resp) = try await URLSession.shared.data(for: r) } catch { throw AuthError.network }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if (200..<300).contains(code) { return data }
-        throw Self.error(status: code, body: data)
+        throw failure(code, data)
     }
 
     /// Maps a Supabase Auth error response to what the screen says.
     static func error(status: Int, body: Data) -> AuthError {
-        // `code` is a number in some responses and a string in others, so read loosely.
         let b = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-        let code = ((b["error_code"] ?? b["code"] ?? b["error"]) as? String ?? "").lowercased()
+        let code = Self.code(b)
         let text = ((b["msg"] ?? b["message"] ?? b["error_description"]) as? String ?? "").lowercased()
         if status == 429 || code.contains("rate_limit") { return .rateLimited }
         if code == "user_already_exists" || code == "email_exists" || text.contains("already registered") { return .alreadyExists }
@@ -89,6 +88,24 @@ struct SupabaseAuth {
         if code == "weak_password" || text.contains("password should") { return .weakPassword }
         if (400..<500).contains(status) { return .invalid }
         return .server
+    }
+
+    /// `code` is a number in some responses and a string in others, so read loosely.
+    private static func code(_ b: [String: Any]) -> String {
+        ((b["error_code"] ?? b["code"] ?? b["error"]) as? String ?? "").lowercased()
+    }
+
+    /// Supabase Auth's codes for a session that can't be renewed any more.
+    private static let sessionOver: Set<String> = [
+        "refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired",
+        "user_not_found", "user_banned", "validation_failed", "invalid_grant",
+    ]
+
+    /// `invalid` only when Supabase Auth itself turned the renewal down, because the app signs out on it. A gateway
+    /// in front of it, a limit or an outage says nothing about the session, whatever its status.
+    static func renewalError(status: Int, body: Data) -> AuthError {
+        let b = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        return sessionOver.contains(code(b)) ? .invalid : .server
     }
 
     func signUp(email: String, password: String) async throws -> AuthSession {
@@ -102,7 +119,7 @@ struct SupabaseAuth {
 
     func refresh(_ s: AuthSession) async throws -> AuthSession {
         try decodeSession(try await send(request("token", query: [URLQueryItem(name: "grant_type", value: "refresh_token")],
-                                                  body: ["refresh_token": s.refreshToken])))
+                                                  body: ["refresh_token": s.refreshToken]), failure: Self.renewalError(status:body:)))
     }
 
     func signOut(_ s: AuthSession) async {

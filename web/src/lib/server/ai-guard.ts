@@ -1,19 +1,15 @@
 import "server-only";
-import { isAuthSessionMissingError } from "@supabase/supabase-js";
 // AI limits (spec 30): AI needs a signed-in account, each account has a number of AI actions a day, and
 // the site starts no action whose most possible cost would take its spending for the day (UTC) past the
 // daily stop. Every model call's cost is recorded from its token counts.
 import { ACCOUNT_CENTS_PER_DAY, AI_ACTIONS_PER_DAY, centsUp, dailyCapCents, meter, type Meter } from "./ai-cost";
 import { adminClient, billingEnabled } from "./billing";
 import { aiEnabled, noAi, onVercel } from "./claude";
+import { isRejected } from "../rejected";
 
 export type AiAction = { meter: Meter; end: () => Promise<void> };
 
 const refuse = (error: string, status: number) => Response.json({ error }, { status });
-
-// Supabase Auth's codes for a learner token or session it rejected. Anything else (the server's own
-// key failing, throttling, no answer) means the account server cannot say.
-const TOKEN_REJECTED = new Set(["bad_jwt", "no_authorization", "session_expired", "session_not_found", "user_banned", "user_not_found"]);
 
 /** The signed-in user, null without a valid token, or "down" when the account server cannot say. */
 async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
@@ -22,9 +18,7 @@ async function signedIn(req: Request): Promise<{ id: string } | null | "down"> {
   try {
     const { data, error } = await adminClient().auth.getUser(m[1]);
     if (!error) return data.user;
-    // A revoked session comes back as "session missing", without its code.
-    if (isAuthSessionMissingError(error)) return null;
-    return error.code && TOKEN_REJECTED.has(error.code) ? null : "down";
+    return isRejected(error) ? null : "down";
   } catch {
     return "down";
   }
