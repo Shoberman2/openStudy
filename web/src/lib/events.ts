@@ -4,7 +4,7 @@
 // debounced, and never when the person turned "Share usage data" off.
 import { pendingEvents } from "@/engine/events";
 import type { LibEvent } from "@/engine/types";
-import { chooseSharing, sharingUsage } from "./usage-choice";
+import { chooseSharing, loggedWhileOff, sharingUsage } from "./usage-choice";
 
 export { sharingUsage };
 
@@ -37,20 +37,10 @@ export function installId(): string {
   return id;
 }
 
-/** While sharing was off on this page. The cursor passes over it too, but a browser can refuse to save that. */
-const pauses: { from: string; to: string }[] = [];
-let offSince = "";
-
 /** Turning sharing back on starts from now, so events from while it was off stay on this device. */
 export function setSharingUsage(on: boolean) {
-  const now = new Date().toISOString();
   chooseSharing(on);
-  if (!on) offSince ||= now;
-  else {
-    pauses.push({ from: offSince, to: now });
-    offSince = "";
-    write(CURSOR_KEY, now);
-  }
+  if (on) write(CURSOR_KEY, new Date().toISOString());
 }
 
 /**
@@ -70,7 +60,8 @@ let inflight: Promise<void> | null = null;
  */
 export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
   if (inflight) return inflight.then(() => sendEvents(events, keepalive));
-  const shared = events.filter((e) => !pauses.some(({ from, to }) => from <= e.t && e.t <= to));
+  // The cursor passes over them too, but a browser can refuse to save it.
+  const shared = events.filter((e) => !loggedWhileOff(e.t));
   if (!sharingUsage() || !pendingEvents(shared, read(CURSOR_KEY)).length) return Promise.resolve();
   const run = send(shared, keepalive).finally(() => {
     inflight = null;

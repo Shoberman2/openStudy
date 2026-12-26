@@ -197,6 +197,32 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
     expect(names()).toEqual(["before", "after"]);
   });
 
+  it("keeps back what was logged while it was off, whichever tab switched it off or on", async () => {
+    // The choice still fits in, the place up to which everything was sent does not.
+    const { setItem } = localStorage;
+    localStorage.setItem = (k: string, v: string) => (k === KEY ? setItem(k, v) : need("none"));
+    trouble = "full";
+    const log: LibEvent[] = [];
+    const step = async (name: string, act: () => void) => {
+      log.push(now(name));
+      await soon();
+      trouble = "";
+      act();
+      trouble = "full";
+      await soon();
+    };
+    await step("before", () => choose(b, false));
+    await step("off", () => choose(a, true));
+    await step("on", () => choose(a, false));
+    await step("off again", () => choose(b, true));
+    await step("on again", () => choose(a, false));
+    await step("off at last", () => choose(a, true));
+    log.push(now("after"));
+    await a.sendEvents(log);
+    localStorage.setItem = setItem;
+    expect(names()).toEqual(["before", "on", "on again", "after"]);
+  });
+
   it("stays off when the browser no longer reads what it saved, or forgets it", () => {
     choose(a, false);
     trouble = "blocked";

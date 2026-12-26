@@ -4,21 +4,33 @@
 const KEY = "openstudy.shareUsage";
 
 /** The last choice this page made or read. A browser can refuse to save it, forget it or stop giving it back. */
-let last: string | null = null;
+let last = "on";
 /** Whether what the browser holds can be older than that. */
 let outdated = false;
+/** From when to when sharing was off, as far as this page knows. "" is before the page opened, and not over yet. */
+const pauses: { from: string; to: string }[] = [];
 
-export function sharingUsage(): boolean {
+function take(choice: string, now = new Date().toISOString()) {
+  if (choice === "off" && last !== "off") pauses.push({ from: now, to: "" });
+  if (choice !== "off" && last === "off") pauses[pauses.length - 1].to = now;
+  last = choice;
+}
+
+function look(now?: string) {
   try {
-    if (!outdated) last = localStorage.getItem(KEY) ?? last;
+    if (!outdated) take(localStorage.getItem(KEY) ?? last, now);
   } catch {
     /* storage blocked */
   }
+}
+
+export function sharingUsage(): boolean {
+  look();
   return last !== "off";
 }
 
 export function chooseSharing(on: boolean) {
-  last = on ? "on" : "off";
+  take(on ? "on" : "off");
   outdated = true;
   try {
     // The choice before goes first. That works in a full storage too, and what is there later is a later choice.
@@ -30,10 +42,14 @@ export function chooseSharing(on: boolean) {
   }
 }
 
-// A choice in another tab counts here too, also when the browser cannot give it back later.
+/** Whether sharing was off at this moment. */
+export const loggedWhileOff = (t: string) => pauses.some(({ from, to }) => from <= t && (!to || t <= to));
+
 if (typeof window !== "undefined") {
+  look("");
+  // A choice in another tab counts here too, also when the browser cannot give it back later.
   window.addEventListener("storage", (e) => {
     if (e.key === KEY) outdated = false;
-    sharingUsage();
+    look();
   });
 }
