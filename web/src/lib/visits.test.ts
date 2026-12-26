@@ -92,6 +92,20 @@ describe("what a visit count carries (spec 53)", () => {
     expect(document.referrer).toBe("");
     expect(sent("/app/import", "pageview")).toBe("/app/import");
   });
+
+  it("is nothing after an off that could not be saved, also once the browser stores again", async () => {
+    const { countPage, sent } = await visit("/app/settings");
+    const { setSharingUsage } = await import("./events");
+    const { setItem } = localStorage;
+    localStorage.setItem = () => {
+      throw new Error("no space left");
+    };
+    setSharingUsage(false);
+    localStorage.setItem = setItem;
+    countPage("/app");
+    expect(vercel.pageview).not.toHaveBeenCalled();
+    expect(sent("/app", "pageview")).toBeUndefined();
+  });
 });
 
 describe("real visits (spec 53)", () => {

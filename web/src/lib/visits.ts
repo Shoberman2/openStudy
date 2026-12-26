@@ -3,6 +3,7 @@
 // Anonymous counts of visits to the website (spec 53), in Vercel Web Analytics: which page, and
 // whether a person was there. Never a set, a lesson, or anything typed or added.
 import { inject, pageview, track, type BeforeSendEvent } from "@vercel/analytics";
+import { sharingUsage } from "./usage-choice";
 
 /**
  * "Share usage data" is on, and this browser would remember it being switched off. Where nothing
@@ -12,7 +13,7 @@ function sharing(): boolean {
   try {
     localStorage.setItem("openstudy.canStore", "yes, it can");
     localStorage.removeItem("openstudy.canStore");
-    return localStorage.getItem("openstudy.shareUsage") !== "off";
+    return localStorage.getItem("openstudy.shareUsage") !== "off" && sharingUsage();
   } catch {
     return false;
   }

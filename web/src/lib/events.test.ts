@@ -163,3 +163,81 @@ describe("sendEvents (spec 12.3, 29)", () => {
     expect(next.map((e) => e.name)).toEqual(["a", "b", "c"]);
   });
 });
+
+// A disk can fill up and be emptied again while two tabs are open.
+describe("two tabs, and a browser that stores only some of the time", () => {
+  type Tab = typeof import("./events");
+  let a: Tab, b: Tab;
+  const names = () => sent.flatMap((s) => s.names);
+  const soon = () => new Promise((r) => setTimeout(r, 5));
+  const now = (name: string): LibEvent => ({ t: new Date().toISOString(), name });
+  beforeEach(async () => {
+    blocked = "";
+    storage.clear();
+    sent.length = 0;
+    token = "account-a";
+    tokenWait = hold = null;
+    const open = async () => (vi.resetModules(), await import("./events"));
+    a = await open();
+    b = await open();
+  });
+
+  it("goes by the last choice, in whichever tab it was made", async () => {
+    blocked = "write";
+    a.setSharingUsage(false);
+    expect([a, b].map((tab) => tab.sharingUsage())).toEqual([false, true]);
+    blocked = "";
+    expect(a.sharingUsage()).toBe(false);
+    b.setSharingUsage(true);
+    expect(a.sharingUsage()).toBe(true);
+    b.setSharingUsage(false);
+    expect(a.sharingUsage()).toBe(false);
+  });
+
+  it.each([true, false])("keeps an off that was saved: %s, when the browser cannot read, and once it can again", (wasSaved) => {
+    storage.set("openstudy.shareUsage", "on");
+    if (!wasSaved) blocked = "read and write";
+    a.setSharingUsage(false);
+    blocked = "read and write";
+    expect(a.sharingUsage()).toBe(false);
+    blocked = "";
+    expect(a.sharingUsage()).toBe(false);
+  });
+
+  it("sends nothing after another tab saved an off while a send was waiting", async () => {
+    blocked = "write";
+    a.setSharingUsage(true);
+    blocked = "";
+    let release!: () => void;
+    tokenWait = new Promise((r) => (release = r));
+    const run = a.sendEvents(events(0, 2));
+    await soon();
+    b.setSharingUsage(false);
+    release();
+    await run;
+    expect(sent).toEqual([]);
+  });
+
+  it("goes on from where another tab got to, not from what this one could not save", async () => {
+    blocked = "write";
+    await a.sendEvents(events(0, 1));
+    blocked = "";
+    b.setSharingUsage(false);
+    const whileOff = now("while_off");
+    await soon();
+    b.setSharingUsage(true);
+    await a.sendEvents([...events(0, 1), whileOff]);
+    expect(names()).toEqual(["e0"]);
+  });
+
+  it("takes the later of two sign-outs", async () => {
+    blocked = "write";
+    a.signedOutNow();
+    blocked = "";
+    await soon();
+    const before = now("before");
+    b.signedOutNow();
+    await a.sendEvents([before]);
+    expect(sent).toEqual([{ auth: null, names: ["before"] }]);
+  });
+});

@@ -4,18 +4,20 @@
 // debounced, and never when the person turned "Share usage data" off.
 import { pendingEvents } from "@/engine/events";
 import type { LibEvent } from "@/engine/types";
+import { chooseSharing, sharingUsage } from "./usage-choice";
+
+export { sharingUsage };
 
 const INSTALL_KEY = "openstudy.installId";
 const CURSOR_KEY = "openstudy.eventsCursor";
-const SHARE_KEY = "openstudy.shareUsage";
 const ANON_KEY = "openstudy.eventsAnonThrough";
 
-/** What this browser could not save. It holds until the page is closed, above all "off". */
+/** What this browser could not save: the page keeps it until it is closed. */
 const unsaved = new Map<string, string>();
 
 function read(key: string): string | null {
   try {
-    return unsaved.get(key) ?? localStorage.getItem(key);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
@@ -30,8 +32,13 @@ function write(key: string, value: string) {
   }
 }
 
+const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+
+/** The cursor or the last sign-out. Neither goes back, so the later one counts: this page's or another tab's. */
+const moment = (key: string) => later(unsaved.get(key) ?? null, read(key));
+
 export function installId(): string {
-  let id = read(INSTALL_KEY);
+  let id = read(INSTALL_KEY) ?? unsaved.get(INSTALL_KEY);
   if (!id) {
     id = crypto.randomUUID();
     write(INSTALL_KEY, id);
@@ -39,11 +46,9 @@ export function installId(): string {
   return id;
 }
 
-export const sharingUsage = (): boolean => read(SHARE_KEY) !== "off";
-
 /** Turning sharing back on starts from now, so events from while it was off stay on this device. */
 export function setSharingUsage(on: boolean) {
-  write(SHARE_KEY, on ? "on" : "off");
+  chooseSharing(on);
   if (on) write(CURSOR_KEY, new Date().toISOString());
 }
 
@@ -64,7 +69,7 @@ let inflight: Promise<void> | null = null;
  */
 export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
   if (inflight) return inflight.then(() => sendEvents(events, keepalive));
-  if (!sharingUsage() || !pendingEvents(events, read(CURSOR_KEY)).length) return Promise.resolve();
+  if (!sharingUsage() || !pendingEvents(events, moment(CURSOR_KEY)).length) return Promise.resolve();
   const run = send(events, keepalive).finally(() => {
     inflight = null;
   });
@@ -78,23 +83,22 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
     // Accounts off or down: nothing would store them; keep the cursor so they go once it is back.
     if (!(await accountsUp())) return;
     // The cursor only moves forward: turning sharing back on moves it to that moment.
-    const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
-    let cursor = read(CURSOR_KEY);
+    let cursor = moment(CURSOR_KEY);
     for (;;) {
-      cursor = later(cursor, read(CURSOR_KEY));
+      cursor = later(cursor, moment(CURSOR_KEY));
       // Turning sharing off stops a send between batches.
       if (!sharingUsage()) return;
       const pending = pendingEvents(events, cursor);
       if (!pending.length) return;
       // Events from before a sign-out go on their own and without a token.
       const fromBefore = () => {
-        const through = read(ANON_KEY);
+        const through = moment(ANON_KEY);
         return through ? pending.filter((e) => e.t <= through) : [];
       };
       const token = fromBefore().length ? null : await accessToken().catch(() => null);
       // Checked again after waiting for the token: sharing, a sign-out and the cursor may have changed.
       if (!sharingUsage()) return;
-      if (later(cursor, read(CURSOR_KEY)) !== cursor) continue;
+      if (later(cursor, moment(CURSOR_KEY)) !== cursor) continue;
       const before = fromBefore();
       const batch = before.length ? before : pending;
       const r = await fetch("/api/events", {
@@ -104,7 +108,7 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
         body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
       });
       if (!r.ok) return;
-      cursor = later(read(CURSOR_KEY), batch[batch.length - 1].t);
+      cursor = later(moment(CURSOR_KEY), batch[batch.length - 1].t);
       write(CURSOR_KEY, cursor!);
     }
   } catch {
