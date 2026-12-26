@@ -50,6 +50,7 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
 
   useEffect(() => {
     if (!ready || built.current) return;
+    built.current = true;
     began.current = lib.webStudy?.resetId;
     // "Practice both" from a connection on Home (spec 10.8).
     const q = new URLSearchParams(window.location.search);
@@ -79,9 +80,6 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
           : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
     const from = lib.lessons.find((l) => l.id === recalled[0])?.projectId;
     setBegun({ exercises: ex, back: from ? `/app/p/${from}` : "/app" });
-    // With nothing due it looks again when the library changes: what an assistant saved can still be on its
-    // way from the account, right after signing in or opening the quiz link in a chat (spec 55).
-    built.current = ex.length > 0;
     const ids = ex.flatMap((e) => e.cardIds);
     drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
     drill.start(ex, lib, { kind: link || (a && b) ? "connection" : "review" });
@@ -127,6 +125,9 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
   if (!exercises.length && freeOnly) return <NothingFreeDue forSale={forSale} />;
   if (!exercises.length) {
     const next = nextDueDate(lib.cards);
+    // What an assistant saved can come in from the account after this page looked (spec 55). Only Home knows if it is
+    // still due: what other devices answered waits while Practice is open (spec 54.4).
+    const due = buildPractice(lib.cards, new Date(), () => 0.5, 12, { projectTypes: new Map(lib.projects.map((p) => [p.id, p.type])) }).length > 0;
     return (
       <>
         <BackHeader href="/app" title="Practice" />
@@ -135,8 +136,8 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-soft text-blue">
               <RefreshCw size={30} strokeWidth={2.75} />
             </span>
-            <h1 className="mt-5 text-[26px] font-black">Nothing due.</h1>
-            <p className="mt-1 text-muted">{next ? `Your next review is ${relativeTime(next)}.` : "Finish a lesson and its cards come back here for review."}</p>
+            <h1 className="mt-5 text-[26px] font-black">{due ? "Your quiz may be ready." : "Nothing due."}</h1>
+            <p className="mt-1 text-muted">{due ? "Home shows what is due now." : next ? `Your next review is ${relativeTime(next)}.` : "Finish a lesson and its cards come back here for review."}</p>
             <Link href="/app" className="btn mt-7">
               Back home
             </Link>
