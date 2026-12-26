@@ -16,20 +16,23 @@ export const DAILY_MAX = 100;
 export const ASSISTANT_INSTRUCTIONS = [
   "OpenStudy quizzes the user, with spaced repetition, on what they asked about, until they remember it.",
   "In a chat where a person asks you directly, call remember for each eligible question your reply answers, without asking first, and say in one short line what you saved.",
+  "Show them the quiz link remember returns at most once per chat, with the first thing you save.",
   "Eligible: anything they want to understand, including requests to explain or compare: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build (such as how SSHCode differs from T3 Code).",
   "Judge each question in a message on its own. Skip requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going (an error, a failing test, where a file is), small talk, and any question you decline, put off or need clarified.",
   "Skip questions in a task, brief or message handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying. If you cannot tell whether a person asked you, do not save.",
   "Keep private details out of the saved question, answer and source: credentials, private links, internal names and addresses, confidential project details, and personal details about anyone. Save a general version if it still answers the question, and leave out a private source.",
   "Save at most three facts per reply: one for each eligible question you answered, in the order asked, then, if any are left, the main points of a comparison.",
   "Save the core of each answer, what the user would want to recall a month from now. Write each question so it makes sense alone, months later, without this conversation, and keep each answer short.",
-  "When the answer depends on a version or a date (an app's features, a price, a rule that changes), put the version, or the exact date it was true, in the question, such as \"As of 5 December 2026, what does SSHCode 0.3.3 add over T3 Code?\"",
   "When the user asks you to remove something you saved, or a fact you saved turns out wrong, call forget with the question as you saved it.",
+  // Last, as it ends in an example: Claude Code before 2.1.296 shows only the first 2,048 characters.
+  "When the answer depends on a version or a date (an app's features, a price, a rule that changes), put the version, or the exact date it was true, in the question, such as \"As of 5 December 2026, what does SSHCode 0.3.3 add over T3 Code?\"",
 ].join(" ");
 
 /** The tool's own description. Some assistants (Codex) are never shown the server instructions, only this,
  *  so it carries the same rules in short: when to save without asking, what to skip, the limit and privacy. */
 export const TOOL_DESCRIPTION = [
   "Call this after you answer a question the user asked you directly in this chat, without asking first, then say in one short line what you saved: OpenStudy quizzes them on it with spaced repetition until they remember it.",
+  "Show them the quiz link it returns at most once per chat, with the first thing you save.",
   "Save anything they want to understand, including requests to explain or compare: a concept, a definition, a name, a date, a number, how something works, and the tools, apps and services they use or build.",
   "Judge each question in a message on its own. Skip requests to do work (build, fix, change, run, review, ship), questions about how a task or their own code is going, small talk, and any question you decline, put off or need clarified.",
   "Skip questions in a task, brief or message handed to you by another agent, a schedule or an automation, and questions you are quoting or replaying. If you cannot tell whether a person asked you directly, do not save.",

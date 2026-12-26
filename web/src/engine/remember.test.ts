@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyLibrary } from "./library";
 import { LOOKED_UP_ID, lookedUpFacts } from "./lookup";
-import { advanceCursor, ASSISTANT_INSTRUCTIONS, cleanFact, inboxCardId, inboxRowOf, parseCursor, takeRemembered, unreadRows, type InboxRow } from "./remember";
+import { advanceCursor, ASSISTANT_INSTRUCTIONS, cleanFact, inboxCardId, inboxRowOf, parseCursor, takeRemembered, TOOL_DESCRIPTION, unreadRows, type InboxRow } from "./remember";
 
 const row = (id: string, at: string, question = `Question ${id}?`, answer = `Answer ${id}`, source: string | null = null): InboxRow => ({ id, question, answer, source, created_at: at });
 
@@ -88,5 +88,18 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/one for each eligible question you answered, in the order asked/);
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/put the version, or the exact date it was true, in the question/);
     expect(ASSISTANT_INSTRUCTIONS).not.toMatch(/\u2014/);
+  });
+
+  it("asks assistants to show the quiz link once per chat, with the first answer they save (spec 54)", () => {
+    // Said in both: some assistants are shown only the tool description.
+    for (const text of [ASSISTANT_INSTRUCTIONS, TOOL_DESCRIPTION]) expect(text).toMatch(/Show them the quiz link .+ at most once per chat, with the first thing you save\./);
+  });
+
+  it("keeps every rule within what older assistants are shown (spec 54)", () => {
+    // Claude Code before 2.1.296 cuts both texts after 2,048 characters: only the closing example may go.
+    const shown = ASSISTANT_INSTRUCTIONS.slice(0, 2048);
+    expect(shown).toMatch(/call forget with the question as you saved it/);
+    expect(shown).toMatch(/put the version, or the exact date it was true, in the question/);
+    expect(TOOL_DESCRIPTION.length).toBeLessThanOrEqual(2048);
   });
 });

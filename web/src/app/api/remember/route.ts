@@ -6,11 +6,15 @@ import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { z } from "zod";
 import { ASSISTANT_INSTRUCTIONS, cleanFact, cleanQuestion, DAILY_MAX, FORGET_DESCRIPTION, FORGET_REPLY, LIMITS, TOOL_DESCRIPTION } from "@/engine/remember";
 import { billingEnabled } from "@/lib/server/billing";
+import { SITE } from "@/lib/server/mail";
 import { forgetQuestion, saveFact, userForKey } from "@/lib/server/remember";
 
 export const dynamic = "force-dynamic";
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError: true } : {}) });
+
+/** What remember answers when it saves, with where the quiz is (spec 54). No full stop: apps can take it for part of the link. */
+const SAVED_REPLY = `Saved to OpenStudy's Looked Up. The user's quiz is at ${SITE}/app/practice`;
 
 const mcp = createMcpHandler(
   (server) => {
@@ -33,7 +37,7 @@ const mcp = createMcpHandler(
         const r = await saveFact(userId, fact);
         // The same answer when the question was saved before: the key never tells what is saved.
         if (r === "daily_max") return text(`Nothing saved: ${DAILY_MAX} facts were saved in the last day, the most it takes.`, true);
-        return text("Saved to OpenStudy's Looked Up.");
+        return text(SAVED_REPLY);
       },
     );
     server.registerTool(

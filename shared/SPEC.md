@@ -1061,3 +1061,14 @@ Spencer, 2026-12-25: "Lets make sure we are tracking everything as efficiently a
 - **Opt out**: with "Share usage data" off in Settings nothing is loaded, counted or kept for later. In a browser that stores nothing, which would forget the choice with the next page, no visit is counted at all.
 - **Reading it**: `vercel metrics vercel.analytics.event.count -a unique/visitorId --filter eventName:real_visit --group-by referrerHostname --project openstudy --scope shoberman2s-projects --environment production --since 28d --granularity 1d`. Vercel gives a browser a new number every day, so days add up: someone who comes on three days counts three times.
 - The iPhone app is unchanged.
+
+## 54. v48 (web): A quiz link in the chat
+
+43 answers were saved in two weeks, and nothing asked for them to be studied. A link in the chat, where the question was asked, is the smallest reminder: it costs nothing and needs no email.
+
+- **The reply** (`/api/remember`): a saved answer is answered with "Saved to OpenStudy's Looked Up. The user's quiz is at https://openstudy-psi.vercel.app/app/practice". Spec 43's rule holds: it is word for word the same whether or not the question was saved before, and never says what or how much is saved. When nothing is saved (the day is full, the answer is too long) the reply is as before, without the link.
+- **Once per chat**: the server instructions and the tool description ask the assistant to show the link at most once per chat, with the first thing it saves. Claude Code before 2.1.296 shows only the first 2,048 characters of each (4,096 since), so every rule stays within them: the instructions now end with the rule that closes with an example.
+- **Practice, signed out**: with nothing due, it adds "Answers your AI saves are kept in your account." and "Sign in", which comes back to Practice; "Back home" is second there.
+- **Practice, signed in**: it looked for due cards once, when it opened, so answers that came in from the account a moment later (right after signing in, or in a browser that had not read them yet) left it on "Nothing due" until it was loaded again. With nothing due it now looks again whenever the library changes, and it waits up to 1.5 seconds before it says so.
+- **Known limits**: an answer is first quizzed the day after it was saved (spec 19), so until then the link says when the next review is. Showing the link is up to the assistant, as saving is. A chat that was already open keeps the instructions it started with.
+- **Lean Startup**: value hypothesis: people who see the link where they asked take the quiz. Measure (decided before the test): quizzes on at least 4 of the 14 days after release, counted from `review_done` events or by asking Spencer. If it fails, try an email or a message from the Grok bot next.

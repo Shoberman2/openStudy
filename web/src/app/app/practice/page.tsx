@@ -1,13 +1,10 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Exercise } from "@/engine/exercises";
 import { buildConnection, buildPractice, nextDueDate } from "@/engine/session";
 import type { Grade } from "@/engine/types";
-import { relativeTime } from "@/engine/util";
 import { applyGrades, finishPractice, withCelebration } from "@/lib/actions";
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { useLibrary } from "@/lib/store";
@@ -16,7 +13,8 @@ import { streakOf } from "@/engine/streak";
 import { freeCards, freeToStudy } from "@/engine/lookup";
 import { PlusGate } from "@/components/app/PlusGate";
 import { Paywall } from "@/components/app/Paywall";
-import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
+import { Loading, Page } from "@/components/app/AppChrome";
+import { NothingDue } from "@/components/app/NothingDue";
 import { SessionPlayer, type SessionSummary, type Source } from "@/components/exercise/SessionPlayer";
 import { SessionComplete } from "@/components/exercise/SessionComplete";
 
@@ -42,7 +40,6 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
 
   useEffect(() => {
     if (!ready || built.current) return;
-    built.current = true;
     began.current = lib.webStudy?.resetId;
     // "Practice both" from a connection on Home (spec 10.8).
     const q = new URLSearchParams(window.location.search);
@@ -55,6 +52,9 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
     // Without Plus, the free sets' cards; "Practice both" needs both sets free, as on the iPhone (spec 49).
     const cards = freeOnly ? freeCards(lib, a && b ? [a, b] : undefined) : lib.cards;
     const ex = a && b ? buildConnection(a, b, cards, new Date(), Math.random, 10, { projectTypes }) : buildPractice(cards, new Date(), Math.random, 12, { projectTypes, recall });
+    // With nothing due it looks again when the library changes: answers an assistant saved can still be on
+    // their way from the account, right after signing in or opening the quiz link in a chat (spec 54).
+    built.current = ex.length > 0;
     setExercises(ex);
     const ids = ex.flatMap((e) => e.cardIds);
     drillCards.current = { ids, remembered: rememberedCards(lib, ids) };
@@ -105,26 +105,7 @@ function PracticePageSession({ freeOnly = false, forSale = null }: { freeOnly?: 
   }
   // Without Plus, nothing due in the free sets: the paywall, as before (spec 49).
   if (!exercises.length && freeOnly) return <NothingFreeDue forSale={forSale} />;
-  if (!exercises.length) {
-    const next = nextDueDate(lib.cards);
-    return (
-      <>
-        <BackHeader href="/app" title="Practice" />
-        <Page>
-          <div className="py-14 text-center">
-            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-soft text-blue">
-              <RefreshCw size={30} strokeWidth={2.75} />
-            </span>
-            <h1 className="mt-5 text-[26px] font-black">Nothing due.</h1>
-            <p className="mt-1 text-muted">{next ? `Your next review is ${relativeTime(next)}.` : "Finish a lesson and its cards come back here for review."}</p>
-            <Link href="/app" className="btn mt-7">
-              Back home
-            </Link>
-          </div>
-        </Page>
-      </>
-    );
-  }
+  if (!exercises.length) return <NothingDue next={nextDueDate(lib.cards)} />;
   return <SessionPlayer exercises={exercises} sourceFor={sourceFor} onGraded={onGraded} onAttempt={drill.attempt} onSource={drill.source} onFinish={onFinish} onClose={() => router.push("/app")} />;
 }
 
