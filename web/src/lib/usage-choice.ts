@@ -1,36 +1,40 @@
 "use client";
 
 // "Share usage data" in Settings (spec 12.3), for the library's events and the visits to the website.
-// The last choice counts, in whichever tab it was made. A browser can refuse to save it, or to give it
-// back, so a page goes by its own choice until the saved one changes: then another tab chose later.
 const KEY = "openstudy.shareUsage";
 
-/** undefined when the browser does not let the page read. */
-function saved(): string | null | undefined {
+/**
+ * Off on this page, which holds until it is switched on here or in another tab: a browser can refuse
+ * to save it, forget it or stop giving it back.
+ */
+let off: "saved" | "unsaved" | null = null;
+
+// The browser tells a page what its other tabs save.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY && e.newValue) off = e.newValue === "off" ? "saved" : null;
+  });
+}
+
+function saved(): string | null {
   try {
     return localStorage.getItem(KEY);
   } catch {
-    return undefined;
+    return null;
   }
 }
 
-/** The choice made on this page, and what was saved after it. */
-let here: { choice: string; saved: string | null | undefined } | null = null;
-
 export function sharingUsage(): boolean {
-  const now = saved();
-  // The first one it can read again is from before.
-  if (here && here.saved === undefined) here.saved = now;
-  const last = here && (now === undefined || now === here.saved) ? here.choice : now;
-  return last !== "off";
+  // After an "off" that was saved, only another tab can have saved "on".
+  return off ? off === "saved" && saved() === "on" : saved() !== "off";
 }
 
 export function chooseSharing(on: boolean) {
-  const choice = on ? "on" : "off";
+  off = on ? null : "unsaved";
   try {
-    localStorage.setItem(KEY, choice);
+    localStorage.setItem(KEY, on ? "on" : "off");
+    if (!on) off = "saved";
   } catch {
-    /* this page remembers it */
+    /* this page remembers an "off" */
   }
-  here = { choice, saved: saved() };
 }

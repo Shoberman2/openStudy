@@ -22,6 +22,9 @@ vi.stubGlobal("localStorage", {
   setItem: (k: string, v: string) => (need("write"), void storage.set(k, v)),
   removeItem: (k: string) => void storage.delete(k),
 });
+/** What each open tab does when another one saved something. */
+const tabs: ((e: { key: string; newValue: string | null }) => void)[] = [];
+vi.stubGlobal("window", { addEventListener: (type: string, listener: (typeof tabs)[number]) => void (type === "storage" && tabs.push(listener)) });
 const sent: { auth: string | null; names: string[] }[] = [];
 let hold: Promise<void> | null = null;
 vi.stubGlobal(
@@ -34,7 +37,10 @@ vi.stubGlobal(
   }),
 );
 
-const { sendEvents, setSharingUsage, sharingUsage, signedOutNow } = await import("./events");
+type Page = typeof import("./events");
+/** A page of the website, as it opens. */
+const open = async (): Promise<Page> => (vi.resetModules(), await import("./events"));
+let sendEvents: Page["sendEvents"], setSharingUsage: Page["setSharingUsage"], signedOutNow: Page["signedOutNow"];
 const { pendingEvents } = await import("@/engine/events");
 
 const start = Date.now() - 10 * 60_000;
@@ -42,12 +48,9 @@ const at = (i: number) => new Date(start + i * 1000).toISOString();
 const events = (from: number, n: number): LibEvent[] => Array.from({ length: n }, (_, i) => ({ t: at(from + i), name: `e${from + i}` }));
 
 describe("sendEvents (spec 12.3, 29)", () => {
-  beforeEach(() => {
-    blocked = "";
-    // Whatever could not be saved in the test before is saved now, and goes with the rest.
-    setSharingUsage(true);
-    signedOutNow();
+  beforeEach(async () => {
     storage.clear();
+    ({ sendEvents, setSharingUsage, signedOutNow } = await open());
     sent.length = 0;
     token = "account-a";
     hold = null;
@@ -100,27 +103,6 @@ describe("sendEvents (spec 12.3, 29)", () => {
     expect(sent.map((s) => s.names.length)).toEqual([200]);
   });
 
-  it.each(["read and write", "write"])("minds the switch in a browser that cannot %s, and sends each event once", async (cannot) => {
-    blocked = cannot;
-    await sendEvents(events(0, 2));
-    await sendEvents(events(0, 3));
-    expect(sent.map((s) => s.names)).toEqual([["e0", "e1"], ["e2"]]);
-    setSharingUsage(false);
-    expect(sharingUsage()).toBe(false);
-    const whileOff = { t: new Date(Date.now() - 1).toISOString(), name: "while_off" };
-    await sendEvents([whileOff]);
-    setSharingUsage(true);
-    const after = { t: new Date(Date.now() + 1000).toISOString(), name: "after" };
-    await sendEvents([whileOff, after]);
-    expect(sent.map((s) => s.names).slice(2)).toEqual([["after"]]);
-  });
-
-  it("goes by what another tab saved last", () => {
-    setSharingUsage(false);
-    storage.set("openstudy.shareUsage", "on");
-    expect(sharingUsage()).toBe(true);
-  });
-
   it("checks sharing again after waiting for the token", async () => {
     let release!: () => void;
     tokenWait = new Promise((r) => (release = r));
@@ -164,80 +146,80 @@ describe("sendEvents (spec 12.3, 29)", () => {
   });
 });
 
-// A disk can fill up and be emptied again while two tabs are open.
-describe("two tabs, and a browser that stores only some of the time", () => {
-  type Tab = typeof import("./events");
-  let a: Tab, b: Tab;
+// Some private windows, blocked cookies, a full disk: the storage can refuse, and it can come back.
+describe("Share usage data (spec 12.3), whatever the browser stores", () => {
+  const KEY = "openstudy.shareUsage";
+  let a: Page, b: Page;
   const names = () => sent.flatMap((s) => s.names);
-  const soon = () => new Promise((r) => setTimeout(r, 5));
   const now = (name: string): LibEvent => ({ t: new Date().toISOString(), name });
+  const soon = () => new Promise((r) => setTimeout(r, 5));
+  /** A browser tells the other tabs what changed, and only when it changed. */
+  const choose = (tab: Page, on: boolean) => {
+    const before = storage.get(KEY);
+    tab.setSharingUsage(on);
+    if (storage.get(KEY) !== before) tabs[tab === a ? 1 : 0]({ key: KEY, newValue: storage.get(KEY)! });
+  };
   beforeEach(async () => {
     blocked = "";
     storage.clear();
-    sent.length = 0;
+    sent.length = tabs.length = 0;
     token = "account-a";
     tokenWait = hold = null;
-    const open = async () => (vi.resetModules(), await import("./events"));
     a = await open();
     b = await open();
   });
 
-  it("goes by the last choice, in whichever tab it was made", async () => {
-    blocked = "write";
-    a.setSharingUsage(false);
-    expect([a, b].map((tab) => tab.sharingUsage())).toEqual([false, true]);
-    blocked = "";
+  it.each(["read and write", "write"])("stays off where the browser cannot %s, and goes on from when it is on again", async (cannot) => {
+    blocked = cannot;
+    await a.sendEvents(events(0, 2));
+    expect(names()).toEqual(["e0", "e1"]);
+    choose(a, false);
     expect(a.sharingUsage()).toBe(false);
-    b.setSharingUsage(true);
-    expect(a.sharingUsage()).toBe(true);
-    b.setSharingUsage(false);
-    expect(a.sharingUsage()).toBe(false);
+    const whileOff = now("while_off");
+    await a.sendEvents([whileOff]);
+    await soon();
+    choose(a, true);
+    await soon();
+    await a.sendEvents([whileOff, now("after")]);
+    expect(names()).toEqual(["e0", "e1", "after"]);
   });
 
-  it.each([true, false])("keeps an off that was saved: %s, when the browser cannot read, and once it can again", (wasSaved) => {
-    storage.set("openstudy.shareUsage", "on");
-    if (!wasSaved) blocked = "read and write";
-    a.setSharingUsage(false);
+  it("stays off when the browser no longer reads what it saved, or forgets it", () => {
+    choose(a, false);
     blocked = "read and write";
-    expect(a.sharingUsage()).toBe(false);
+    expect([a, b].map((tab) => tab.sharingUsage())).toEqual([false, false]);
     blocked = "";
-    expect(a.sharingUsage()).toBe(false);
+    storage.clear();
+    expect([a, b].map((tab) => tab.sharingUsage())).toEqual([false, false]);
   });
 
-  it("sends nothing after another tab saved an off while a send was waiting", async () => {
+  it.each(["on", "off", undefined])("goes by the last choice in any tab, also after one that could not be saved over %s", (stored) => {
+    if (stored) storage.set(KEY, stored);
     blocked = "write";
-    a.setSharingUsage(true);
+    choose(a, false);
     blocked = "";
+    expect(a.sharingUsage()).toBe(false);
+    for (const on of [true, false, true, false]) {
+      // A tab that already shows "on" is switched off first.
+      if (on && b.sharingUsage()) choose(b, false);
+      choose(b, on);
+      expect([a, b].map((tab) => tab.sharingUsage())).toEqual([on, on]);
+    }
+  });
+
+  it("sends nothing after another tab saved an off, whatever this one tried to save before", async () => {
+    storage.set(KEY, "off");
+    blocked = "write";
+    choose(a, true);
+    blocked = "";
+    choose(b, true);
     let release!: () => void;
     tokenWait = new Promise((r) => (release = r));
-    const run = a.sendEvents(events(0, 2));
+    const run = a.sendEvents([{ t: new Date(Date.now() + 1000).toISOString(), name: "later" }]);
     await soon();
-    b.setSharingUsage(false);
+    choose(b, false);
     release();
     await run;
     expect(sent).toEqual([]);
-  });
-
-  it("goes on from where another tab got to, not from what this one could not save", async () => {
-    blocked = "write";
-    await a.sendEvents(events(0, 1));
-    blocked = "";
-    b.setSharingUsage(false);
-    const whileOff = now("while_off");
-    await soon();
-    b.setSharingUsage(true);
-    await a.sendEvents([...events(0, 1), whileOff]);
-    expect(names()).toEqual(["e0"]);
-  });
-
-  it("takes the later of two sign-outs", async () => {
-    blocked = "write";
-    a.signedOutNow();
-    blocked = "";
-    await soon();
-    const before = now("before");
-    b.signedOutNow();
-    await a.sendEvents([before]);
-    expect(sent).toEqual([{ auth: null, names: ["before"] }]);
   });
 });

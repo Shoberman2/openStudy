@@ -26,7 +26,8 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", {
     location: { href: site + address },
-    addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
+    // What another tab saves is tested in events.test.ts.
+    addEventListener: (type: string, listener: (event: object) => void) => type !== "storage" && listeners.set(type, listener),
     removeEventListener: (type: string) => listeners.delete(type),
   });
   vercel.inject.mockImplementation(() => void Object.assign(window, { va: () => {} }));
@@ -93,18 +94,18 @@ describe("what a visit count carries (spec 53)", () => {
     expect(sent("/app/import", "pageview")).toBe("/app/import");
   });
 
-  it("is nothing after an off that could not be saved, also once the browser stores again", async () => {
+  it("is nothing after an off that could not be saved or was forgotten, also once the browser stores again", async () => {
     const { countPage, sent } = await visit("/app/settings");
     const { setSharingUsage } = await import("./events");
     const { setItem } = localStorage;
-    localStorage.setItem = () => {
-      throw new Error("no space left");
-    };
-    setSharingUsage(false);
-    localStorage.setItem = setItem;
-    countPage("/app");
+    for (const saves of [false, true]) {
+      if (!saves) localStorage.setItem = () => { throw new Error("no space left"); };
+      setSharingUsage(false);
+      localStorage.setItem = setItem;
+      countPage("/app");
+      expect(sent("/app", "pageview")).toBeUndefined();
+    }
     expect(vercel.pageview).not.toHaveBeenCalled();
-    expect(sent("/app", "pageview")).toBeUndefined();
   });
 });
 
