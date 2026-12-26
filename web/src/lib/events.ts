@@ -37,18 +37,20 @@ export function installId(): string {
   return id;
 }
 
-const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
-
-/** When sharing was turned back on here, for a browser that cannot save the cursor. */
-let since: string | null = null;
-const cursorNow = () => later(read(CURSOR_KEY), since);
+/** While sharing was off on this page. The cursor passes over it too, but a browser can refuse to save that. */
+const pauses: { from: string; to: string }[] = [];
+let offSince = "";
 
 /** Turning sharing back on starts from now, so events from while it was off stay on this device. */
 export function setSharingUsage(on: boolean) {
+  const now = new Date().toISOString();
   chooseSharing(on);
-  if (!on) return;
-  since = new Date().toISOString();
-  write(CURSOR_KEY, since);
+  if (!on) offSince ||= now;
+  else {
+    pauses.push({ from: offSince, to: now });
+    offSince = "";
+    write(CURSOR_KEY, now);
+  }
 }
 
 /**
@@ -68,8 +70,9 @@ let inflight: Promise<void> | null = null;
  */
 export function sendEvents(events: LibEvent[], keepalive = false): Promise<void> {
   if (inflight) return inflight.then(() => sendEvents(events, keepalive));
-  if (!sharingUsage() || !pendingEvents(events, cursorNow()).length) return Promise.resolve();
-  const run = send(events, keepalive).finally(() => {
+  const shared = events.filter((e) => !pauses.some(({ from, to }) => from <= e.t && e.t <= to));
+  if (!sharingUsage() || !pendingEvents(shared, read(CURSOR_KEY)).length) return Promise.resolve();
+  const run = send(shared, keepalive).finally(() => {
     inflight = null;
   });
   inflight = run;
@@ -82,9 +85,10 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
     // Accounts off or down: nothing would store them; keep the cursor so they go once it is back.
     if (!(await accountsUp())) return;
     // The cursor only moves forward: turning sharing back on moves it to that moment.
-    let cursor = cursorNow();
+    const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+    let cursor = read(CURSOR_KEY);
     for (;;) {
-      cursor = later(cursor, cursorNow());
+      cursor = later(cursor, read(CURSOR_KEY));
       // Turning sharing off stops a send between batches.
       if (!sharingUsage()) return;
       const pending = pendingEvents(events, cursor);
@@ -97,7 +101,7 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
       const token = fromBefore().length ? null : await accessToken().catch(() => null);
       // Checked again after waiting for the token: sharing, a sign-out and the cursor may have changed.
       if (!sharingUsage()) return;
-      if (later(cursor, cursorNow()) !== cursor) continue;
+      if (later(cursor, read(CURSOR_KEY)) !== cursor) continue;
       const before = fromBefore();
       const batch = before.length ? before : pending;
       const r = await fetch("/api/events", {
@@ -107,7 +111,7 @@ async function send(events: LibEvent[], keepalive: boolean): Promise<void> {
         body: JSON.stringify({ installId: installId(), platform: "web", appVersion: "web", events: batch }),
       });
       if (!r.ok) return;
-      cursor = later(cursorNow(), batch[batch.length - 1].t);
+      cursor = later(read(CURSOR_KEY), batch[batch.length - 1].t);
       write(CURSOR_KEY, cursor!);
     }
   } catch {

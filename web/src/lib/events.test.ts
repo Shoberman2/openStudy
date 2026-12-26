@@ -13,17 +13,28 @@ vi.mock("./auth", () => ({
 }));
 
 const storage = new Map<string, string>();
-let blocked = "";
-const need = (what: string) => {
-  if (blocked.includes(what)) throw new DOMException("The operation is insecure.", "SecurityError");
+/** "full" takes nothing new but lets a value go, "blocked" answers nothing. */
+let trouble: "" | "full" | "blocked" = "";
+const need = (...fine: string[]) => {
+  if (trouble && !fine.includes(trouble)) throw new DOMException("The operation is insecure.", "SecurityError");
 };
+type Change = { key: string; newValue: string | null };
+/** What a tab changed and the other one has not heard of yet. */
+const news: Change[] = [];
 vi.stubGlobal("localStorage", {
-  getItem: (k: string) => (need("read"), storage.get(k) ?? null),
-  setItem: (k: string, v: string) => (need("write"), void storage.set(k, v)),
-  removeItem: (k: string) => void storage.delete(k),
+  getItem: (k: string) => (need("full"), storage.get(k) ?? null),
+  setItem(k: string, v: string) {
+    need();
+    if (storage.get(k) !== v) news.push({ key: k, newValue: v });
+    storage.set(k, v);
+  },
+  removeItem(k: string) {
+    need("full");
+    if (storage.delete(k)) news.push({ key: k, newValue: null });
+  },
 });
-/** What each open tab does when another one saved something. */
-const tabs: ((e: { key: string; newValue: string | null }) => void)[] = [];
+/** What each open tab does when another one changed something. */
+const tabs: ((e: Change) => void)[] = [];
 vi.stubGlobal("window", { addEventListener: (type: string, listener: (typeof tabs)[number]) => void (type === "storage" && tabs.push(listener)) });
 const sent: { auth: string | null; names: string[] }[] = [];
 let hold: Promise<void> | null = null;
@@ -153,14 +164,16 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
   const names = () => sent.flatMap((s) => s.names);
   const now = (name: string): LibEvent => ({ t: new Date().toISOString(), name });
   const soon = () => new Promise((r) => setTimeout(r, 5));
-  /** A browser tells the other tabs what changed, and only when it changed. */
+  const sharing = () => [a, b].map((tab) => tab.sharingUsage());
+  /** The other tab hears of it at once, or later. */
+  const hear = (tab: Page) => news.splice(0).forEach((change) => tabs[tab === a ? 0 : 1](change));
   const choose = (tab: Page, on: boolean) => {
-    const before = storage.get(KEY);
+    news.length = 0;
     tab.setSharingUsage(on);
-    if (storage.get(KEY) !== before) tabs[tab === a ? 1 : 0]({ key: KEY, newValue: storage.get(KEY)! });
+    hear(tab === a ? b : a);
   };
   beforeEach(async () => {
-    blocked = "";
+    trouble = "";
     storage.clear();
     sent.length = tabs.length = 0;
     token = "account-a";
@@ -169,49 +182,68 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
     b = await open();
   });
 
-  it.each(["read and write", "write"])("stays off where the browser cannot %s, and goes on from when it is on again", async (cannot) => {
-    blocked = cannot;
-    await a.sendEvents(events(0, 2));
-    expect(names()).toEqual(["e0", "e1"]);
+  it.each(["full", "blocked"] as const)("stays off in a %s storage, and keeps back only what was logged meanwhile", async (what) => {
+    trouble = what;
+    const before = now("before");
+    await soon();
     choose(a, false);
     expect(a.sharingUsage()).toBe(false);
     const whileOff = now("while_off");
-    await a.sendEvents([whileOff]);
+    await a.sendEvents([before, whileOff]);
     await soon();
     choose(a, true);
     await soon();
-    await a.sendEvents([whileOff, now("after")]);
-    expect(names()).toEqual(["e0", "e1", "after"]);
+    await a.sendEvents([before, whileOff, now("after")]);
+    expect(names()).toEqual(["before", "after"]);
   });
 
   it("stays off when the browser no longer reads what it saved, or forgets it", () => {
     choose(a, false);
-    blocked = "read and write";
-    expect([a, b].map((tab) => tab.sharingUsage())).toEqual([false, false]);
-    blocked = "";
+    trouble = "blocked";
+    expect(sharing()).toEqual([false, false]);
+    trouble = "";
     storage.clear();
-    expect([a, b].map((tab) => tab.sharingUsage())).toEqual([false, false]);
+    expect(sharing()).toEqual([false, false]);
   });
 
-  it.each(["on", "off", undefined])("goes by the last choice in any tab, also after one that could not be saved over %s", (stored) => {
-    if (stored) storage.set(KEY, stored);
-    blocked = "write";
-    choose(a, false);
-    blocked = "";
+  describe.each(["full", "blocked"] as const)("after an off in a %s storage that works again", (what) => {
+    it.each(["on", "off", undefined])("goes by the last choice in any tab, with %s from before", (stored) => {
+      if (stored) storage.set(KEY, stored);
+      trouble = what;
+      choose(a, false);
+      choose(b, false);
+      trouble = "";
+      expect(sharing()).toEqual([false, false]);
+      for (const on of [true, false, true, false]) {
+        choose(b, on);
+        expect(sharing()).toEqual([on, on]);
+      }
+    });
+  });
+
+  it("stays off when it hears of an older choice in another tab only afterwards", () => {
+    choose(b, false);
+    b.setSharingUsage(true);
+    trouble = "full";
+    a.setSharingUsage(false);
+    hear(a);
+    trouble = "";
     expect(a.sharingUsage()).toBe(false);
-    for (const on of [true, false, true, false]) {
-      // A tab that already shows "on" is switched off first.
-      if (on && b.sharingUsage()) choose(b, false);
-      choose(b, on);
-      expect([a, b].map((tab) => tab.sharingUsage())).toEqual([on, on]);
-    }
+  });
+
+  it("goes on after another tab switched it on, also when the browser forgets that", () => {
+    choose(a, false);
+    choose(b, true);
+    storage.clear();
+    expect(sharing()).toEqual([true, true]);
   });
 
   it("sends nothing after another tab saved an off, whatever this one tried to save before", async () => {
     storage.set(KEY, "off");
-    blocked = "write";
+    trouble = "full";
     choose(a, true);
-    blocked = "";
+    expect(a.sharingUsage()).toBe(true);
+    trouble = "";
     choose(b, true);
     let release!: () => void;
     tokenWait = new Promise((r) => (release = r));

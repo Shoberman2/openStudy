@@ -13,7 +13,7 @@ function sharing(): boolean {
   try {
     localStorage.setItem("openstudy.canStore", "yes, it can");
     localStorage.removeItem("openstudy.canStore");
-    return localStorage.getItem("openstudy.shareUsage") !== "off" && sharingUsage();
+    return sharingUsage();
   } catch {
     return false;
   }
