@@ -84,6 +84,15 @@ final class StayingSignedInTests: XCTestCase {
         await account.reload()
         XCTAssertFalse(account.state.signedIn)
         XCTAssertNil(Keychain.session)
+        // Also when the token was good for the check and became due while the answer was on its way.
+        _ = signedIn(for: 125)
+        answer(renewal: nil) { _ in
+            Thread.sleep(forTimeInterval: 6)
+            return 401
+        }
+        await account.reload()
+        XCTAssertFalse(account.state.signedIn)
+        XCTAssertNil(Keychain.session)
     }
 }
 

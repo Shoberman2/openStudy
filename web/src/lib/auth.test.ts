@@ -17,6 +17,10 @@ const token = () => (kept.has(KEY) ? (JSON.parse(kept.get(KEY)!) as { access_tok
 let good: string[];
 let renewal: () => Response;
 let calls: string[];
+/** Runs when our server or Supabase gets a request, before the answer to it is read. */
+let meanwhile: (path: string, sent: string) => void;
+/** Somebody else signs in here, in this tab or another. */
+const bea = () => void kept.set(KEY, JSON.stringify({ ...session("bea"), user: { id: "u2", email: "bea@x.com" } }));
 async function me() {
   vi.resetModules();
   const { fetchMe } = await import("./auth");
@@ -36,15 +40,17 @@ describe("who this browser is signed in as", () => {
       const url = new URL(String(input instanceof Request ? input.url : input), "https://openstudy.test");
       if (url.pathname === "/api/config") return Response.json({ billing: false, accounts: true });
       calls.push(url.pathname);
+      const sent = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
+      meanwhile(url.pathname, sent);
       if (url.pathname === "/auth/v1/token") return renewal();
       if (url.pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
-      const sent = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
       return good.includes(sent) ? Response.json({ user, entitlement: { active: true, status: "comp" } }) : Response.json({ error: "unauthorized" }, { status: 401 });
     });
     kept.clear();
     kept.set(KEY, JSON.stringify(session("old")));
     good = ["new"];
     renewal = () => Response.json(session("new", 3600));
+    meanwhile = () => undefined;
   });
 
   it("goes on when a clock that is behind kept a token in use that had run out", async () => {
@@ -66,6 +72,30 @@ describe("who this browser is signed in as", () => {
     renewal = () => Response.json({ code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" }, { status: 400 });
     expect(await me()).toEqual({ kind: "signed-out" });
     expect(token()).toBeNull();
+  });
+
+  it("is whoever signed in while the answer was on its way, also when Supabase can't renew their session just now", async () => {
+    // Their token has run out by the server's clock only, so their own first answer is a 401 as well.
+    renewal = () => Response.json({ code: "over_request_rate_limit" }, { status: 429 });
+    for (const when of ["/api/me", "/auth/v1/token"]) {
+      calls = [];
+      kept.set(KEY, JSON.stringify(session("old")));
+      meanwhile = (path) => { if (path === when && token() === "old") bea(); };
+      expect(await me(), when).toMatchObject({ kind: "me", offline: true, me: { userId: "u2" } });
+      expect(token(), when).toBe("bea");
+      expect(calls, when).not.toContain("/auth/v1/logout");
+    }
+  });
+
+  it("is whoever signed in while Supabase turned the old session down", async () => {
+    good = ["bea"];
+    renewal = () => {
+      bea();
+      return Response.json({ code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" }, { status: 400 });
+    };
+    expect(await me()).toMatchObject({ kind: "me" });
+    expect(token()).toBe("bea");
+    expect(calls).not.toContain("/auth/v1/logout");
   });
 
   it("asks once more after a renewal, not for ever", async () => {
