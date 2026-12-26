@@ -3,7 +3,7 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { asidePages } from "@/engine/importance";
 import { withoutSkipped } from "@/engine/salience";
 import { appendPilotEvent } from "@/engine/pilot";
@@ -12,14 +12,16 @@ import { CHANGE_STOPPED } from "@/lib/library-sync";
 import { buildLessons } from "@/lib/ai";
 import { buildProject } from "@/engine/classbuilder";
 import { isCode } from "@/engine/code";
-import { currentLesson, defineWord, extendProject, logEvent, projectLessons, setFocus, wordsToDefine } from "@/engine/library";
-import { PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
+import { askable } from "@/engine/drill-written";
+import { currentLesson, openTopics, defineWord, extendProject, logEvent, projectLessons, wordsToDefine } from "@/engine/library";
+import { onlyOpenQuestions, PRACTICE_TEST_READY_LESSONS, READY_LEVEL, readyLessonCount } from "@/engine/plan";
 import { LOOKED_UP_ID, pageSets } from "@/engine/lookup";
 import { deleteSet, orphanImages } from "@/engine/remove";
+import { isWrittenLesson, waitingPages } from "@/engine/study";
 import { studyBook } from "@/engine/studybook";
 import { newSrs } from "@/engine/srs";
 import { normalizeForDedupe, splitSentences, truncate, wordCount } from "@/engine/text";
-import type { Lesson, Library, Page as LibPage, Project } from "@/engine/types";
+import type { Lesson, Library, Page as LibPage } from "@/engine/types";
 import { newId } from "@/engine/util";
 import { toBuildPages } from "@/lib/actions";
 import { deleteImage } from "@/lib/images";
@@ -29,6 +31,7 @@ import { AskBox } from "@/components/app/AskBox";
 import { PageThumb } from "@/components/app/PageThumb";
 import { PracticeEvidence, studiedCards } from "@/components/app/PracticeEvidence";
 import { ImageViewer, useImageUrl } from "@/components/app/SourceImage";
+import { AboutSet, QUIET, ThemePath, ThemeSheet, type ThemeAt } from "@/components/app/WrittenSet";
 import { ProgressBar, Ring, Sheet } from "@/components/ui/basics";
 
 export default function ProjectPage() {
@@ -37,7 +40,10 @@ export default function ProjectPage() {
   const router = useRouter();
   const [tab, setTab] = useState<"topics" | "pages">("topics");
   const [open, setOpen] = useState<Lesson | null>(null);
-  const [focusOpen, setFocusOpen] = useState(false);
+  // A theme written from the pages opens in a sheet of its own (spec 54.6), and gives the focus back to its row.
+  const [theme, setTheme] = useState<ThemeAt | null>(null);
+  const row = useRef<HTMLElement | null>(null);
+  const path = useRef<HTMLUListElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [finding, setFinding] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
@@ -59,7 +65,7 @@ export default function ProjectPage() {
     );
 
   const lessons = projectLessons(lib, project.id);
-  const next = currentLesson(lessons);
+  const next = currentLesson(openTopics(lib, lessons));
   const pages = lib.pages.filter((p) => p.projectId === project.id);
   const readyCount = readyLessonCount(lessons);
   const canTest = readyCount >= PRACTICE_TEST_READY_LESSONS;
@@ -67,10 +73,11 @@ export default function ProjectPage() {
   const themes = lessons.filter((l) => l.kind === "theme");
   // The tiles show when there is a book to open, so they never lead to an empty one.
   const hasBook = themes.some((l) => cardCount(l.id) > 0) && !!studyBook(lib, project.id);
-  // Spec 13.5: ask once, right after a set is built.
-  // Asked once the first drill is done, so creating a set leads straight to questions (17.2).
-  const askFocus = focusOpen || (!project.focusAsked && !project.sample && themes.length >= 2 && lessons.some((l) => l.sessions > 0));
-  const focused = themes.filter((l) => (project.focusLessons ?? []).includes(l.id));
+  // Themes written from the pages (spec 54.6): each with its idea. A book leads with them, and its tools follow.
+  const written = themes.some(isWrittenLesson);
+  const themesFirst = written && (project.type ?? "book") === "book";
+  // New pages wait for an assistant only where one has written before.
+  const unread = written && lib.lessons.some((l) => l.by === "assistant") ? waitingPages(lib, project.id).length : 0;
   // Find more ideas (spec 23): the next bite from pages filed into this set but not built yet.
   const waiting = unbuiltPageIds(lib, project.id);
   const findMore = async () => {
@@ -149,6 +156,169 @@ export default function ProjectPage() {
     setDeleteSetFailed(false);
   };
 
+  const pickTab = (t: "topics" | "pages") => {
+    setTab(t);
+    // A book's topics stand at the top of its page: the switch leads back up to them.
+    if (t === "topics" && themesFirst) path.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+
+  // The page's parts. A book whose themes were written shows those first; every other set keeps its order.
+  const tools = (
+    <>
+      <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <label className="block rounded-[16px] bg-shelf p-4">
+          <span className="block text-[14px] font-bold text-muted">Exam date</span>
+          <input
+            type="date"
+            value={project.goalDate ?? ""}
+            aria-label="Goal date"
+            data-testid="goal-date"
+            onChange={(e) => update((l) => ({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, goalDate: e.target.value || undefined } : x)) }))}
+            className="mt-1 w-full min-w-0 bg-transparent text-[17px] font-extrabold text-ink outline-none"
+          />
+        </label>
+        {/* A test scores itself, so a set whose questions are all open has none (spec 54). */}
+        {!onlyOpenQuestions(lib.cards, project.id) && (
+          <div className="rounded-[16px] bg-shelf p-4">
+            <span className="block text-[14px] font-bold text-muted">Practice test</span>
+            {canTest ? (
+              <Link href={`/app/test/${project.id}`} className="mt-1 block text-[17px] font-extrabold text-blue hover:underline" data-testid="practice-test">
+                Take the practice test
+              </Link>
+            ) : (
+              <span className="mt-1 block text-[16px] font-bold">
+                Opens when {PRACTICE_TEST_READY_LESSONS} topics reach level {READY_LEVEL} ({readyCount} now)
+              </span>
+            )}
+          </div>
+        )}
+        {/* The set as a book and as slides (spec 45), once a topic has cards to read. Prefetched in full
+            when seen, so they open without a network too. */}
+        {hasBook && (
+          <div className="grid grid-cols-2 gap-4 sm:col-span-2">
+            <Link href={`/app/p/${project.id}/book`} prefetch className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-book">
+              <span className="block text-[14px] font-bold text-muted">Book</span>
+              <span className="mt-1 block text-[17px] font-extrabold text-blue">Read it</span>
+            </Link>
+            <Link href={`/app/p/${project.id}/slides`} prefetch className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-slides">
+              <span className="block text-[14px] font-bold text-muted">Slides</span>
+              <span className="mt-1 block text-[17px] font-extrabold text-blue">Play them</span>
+            </Link>
+          </div>
+        )}
+      </section>
+
+      {pages.length > 0 && (
+        <div className="mt-6">
+          <AskBox lib={lib} pages={pages} scope="project" label={`Ask about ${project.title}`} update={update} />
+        </div>
+      )}
+      <WordsToDefine
+        words={wordsToDefine(lib, project.id)}
+        onSave={(w, definition) => update((l) => logEvent(defineWord(l, project.id, w.pageId, w.term, definition), "word_defined", { source: "user" }))}
+      />
+    </>
+  );
+  const topics = written ? (
+    <>
+      <ThemePath
+        lib={lib}
+        lessons={lessons}
+        nextId={next?.id}
+        listRef={path}
+        onOpen={(l, el) => {
+          row.current = el;
+          if (isWrittenLesson(l)) setTheme({ id: l.id, view: "theme" });
+          else setOpen(l);
+        }}
+      />
+      {unread > 0 && (
+        <p className="mt-4 px-3 text-[16px] text-muted">
+          {unread} new page{unread === 1 ? " is" : "s are"} waiting to be read.
+        </p>
+      )}
+      {themes.some((l) => isWrittenLesson(l) && l.sessions > 0) && (
+        <Link href={`/app/p/${project.id}/blank`} className={`${QUIET} mt-3 inline-flex items-center px-3`}>
+          What do you still remember?
+        </Link>
+      )}
+    </>
+  ) : (
+    <>
+      {/* The path (spec 28): a ring per topic fills with its level, on a rail that is green past the topics begun. */}
+      <ul className="mt-4 grid grid-cols-1 gap-1" aria-label="Topics">
+        {lessons.map((l, i) => (
+          <li key={l.id} className="relative">
+            {i < lessons.length - 1 && (
+              <span aria-hidden className={`pointer-events-none absolute left-[32.5px] top-[calc(50%+22px)] h-[calc(100%-40px)] w-[3px] rounded-full ${l.level > 0 ? "bg-green" : "bg-line"}`} />
+            )}
+            <button className="flex w-full items-center gap-4 rounded-[14px] px-3 py-3 text-left hover:bg-shelf" onClick={() => setOpen(l)} aria-label={`${l.title}, level ${l.level} of 5`}>
+              <span className="flex-none" aria-hidden>
+                <Ring value={l.level / 5} size={44} stroke={5} color="var(--green)">
+                  {l.level > 0 ? <Check size={20} strokeWidth={3} className="text-green" /> : next?.id === l.id ? <span className="block h-3.5 w-3.5 rounded-full bg-blue" /> : null}
+                </Ring>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[17px] font-extrabold">{l.title}</span>
+                {next?.id === l.id ? (
+                  <span className="block text-[15px] font-bold text-blue">Next up</span>
+                ) : l.level > 0 ? (
+                  <span className="num block text-[15px] font-bold text-muted">{l.level >= 5 ? "Mastered" : `Level ${l.level} of 5`}</span>
+                ) : (
+                  l.summary && <span className="block truncate text-[15px] text-muted">{l.summary}</span>
+                )}
+              </span>
+            </button>
+          </li>
+        ))}
+        {!lessons.length && !waiting.length && <p className="py-8 text-center text-muted">No topics yet. Add more notes to this study set.</p>}
+      </ul>
+    </>
+  );
+  const progress = (
+    <>
+      {studiedCards(lib, project.id).length > 0 && (
+        <button className="btn btn-ghost btn-block mt-2" onClick={() => setEvidenceOpen(true)}>
+          View practice evidence
+        </button>
+      )}
+      {waiting.length > 0 && (
+        <section className="mt-4 rounded-[16px] bg-shelf p-4" data-testid="more-ideas" aria-label="Find more ideas">
+          <p className="font-extrabold">
+            {waiting.length} page{waiting.length === 1 ? "" : "s"} not in a topic yet
+          </p>
+          <p className="mt-1 text-[15px] text-muted">Topics are built {STARTER_PAGES} pages at a time, so reviews stay small.</p>
+          {saveError && (
+            <p role="alert" className="mt-2 text-[15px] font-bold text-red">
+              Could not save. Storage may be full. Free some space and try again.
+            </p>
+          )}
+          <button className="btn btn-secondary btn-block mt-3" onClick={() => void findMore()} disabled={finding} aria-busy={finding}>
+            {finding ? "Finding ideas" : "Find more ideas"}
+          </button>
+        </section>
+      )}
+    </>
+  );
+  const tabs = (
+    <div className="mt-10 grid grid-cols-2 gap-1 rounded-full bg-shelf p-1" role="tablist">
+      {(["topics", "pages"] as const).map((t) => (
+        <button
+          key={t}
+          role="tab"
+          aria-selected={tab === t}
+          onClick={() => pickTab(t)}
+          className={`h-10 rounded-full text-[16px] font-extrabold transition-colors ${tab === t ? "bg-paper text-ink shadow-sm" : "text-muted"}`}
+        >
+          {t === "topics" ? "Topics" : "Pages"}
+        </button>
+      ))}
+    </div>
+  );
+  const pageList = (
+    <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} commitChange={commitChange} resetEpoch={resetEpoch} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
+  );
+
   return (
     <>
       <BackHeader
@@ -165,147 +335,42 @@ export default function ProjectPage() {
           <p className="mt-1 text-[16px] text-muted">
             {[project.author, `${lessons.length} topic${lessons.length === 1 ? "" : "s"}`, `${pages.length} page${pages.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
           </p>
+          {project.about?.text && <AboutSet about={project.about} />}
           {next && (
-            <Link href={`/app/learn/${next.id}`} className="btn btn-block mt-5">
+            // A theme's name can be long: it wraps instead of running out of the button.
+            <Link href={`/app/learn/${next.id}`} className="btn btn-block mt-5 !h-auto min-h-[52px] !whitespace-normal !py-3 text-center leading-snug">
               {next.sessions === 0 ? `Start ${next.title}` : `Continue ${next.title}`}
             </Link>
           )}
         </section>
 
-        <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="block rounded-[16px] bg-shelf p-4">
-            <span className="block text-[14px] font-bold text-muted">Exam date</span>
-            <input
-              type="date"
-              value={project.goalDate ?? ""}
-              aria-label="Goal date"
-              data-testid="goal-date"
-              onChange={(e) => update((l) => ({ ...l, projects: l.projects.map((x) => (x.id === project.id ? { ...x, goalDate: e.target.value || undefined } : x)) }))}
-              className="mt-1 w-full min-w-0 bg-transparent text-[17px] font-extrabold text-ink outline-none"
-            />
-          </label>
-          <div className="rounded-[16px] bg-shelf p-4">
-            <span className="block text-[14px] font-bold text-muted">Practice test</span>
-            {canTest ? (
-              <Link href={`/app/test/${project.id}`} className="mt-1 block text-[17px] font-extrabold text-blue hover:underline" data-testid="practice-test">
-                Take the practice test
-              </Link>
-            ) : (
-              <span className="mt-1 block text-[16px] font-bold">
-                Opens when {PRACTICE_TEST_READY_LESSONS} topics reach level {READY_LEVEL} ({readyCount} now)
-              </span>
-            )}
-          </div>
-          {/* The set as a book and as slides (spec 45), once a topic has cards to read. Prefetched in full
-              when seen, so they open without a network too. */}
-          {hasBook && (
-            <div className="grid grid-cols-2 gap-4 sm:col-span-2">
-              <Link href={`/app/p/${project.id}/book`} prefetch className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-book">
-                <span className="block text-[14px] font-bold text-muted">Book</span>
-                <span className="mt-1 block text-[17px] font-extrabold text-blue">Read it</span>
-              </Link>
-              <Link href={`/app/p/${project.id}/slides`} prefetch className="block rounded-[16px] bg-shelf p-4 hover:bg-line" data-testid="open-slides">
-                <span className="block text-[14px] font-bold text-muted">Slides</span>
-                <span className="mt-1 block text-[17px] font-extrabold text-blue">Play them</span>
-              </Link>
-            </div>
-          )}
-        </section>
-
-        {pages.length > 0 && (
-          <div className="mt-6">
-            <AskBox lib={lib} pages={pages} scope="project" label={`Ask about ${project.title}`} update={update} />
-          </div>
-        )}
-        <WordsToDefine
-          words={wordsToDefine(lib, project.id)}
-          onSave={(w, definition) => update((l) => logEvent(defineWord(l, project.id, w.pageId, w.term, definition), "word_defined", { source: "user" }))}
-        />
-
-        <div className="mt-10 grid grid-cols-2 gap-1 rounded-full bg-shelf p-1" role="tablist">
-          {(["topics", "pages"] as const).map((t) => (
-            <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={`h-10 rounded-full text-[16px] font-extrabold transition-colors ${tab === t ? "bg-paper text-ink shadow-sm" : "text-muted"}`}
-            >
-              {t === "topics" ? "Topics" : "Pages"}
-            </button>
-          ))}
-        </div>
-
-        {tab === "topics" ? (
-          <div className="pb-10">
-            {/* The path (spec 28): a ring per topic fills with its level, on a rail that is green past the topics begun. */}
-            <ul className="mt-4 grid grid-cols-1 gap-1" aria-label="Topics">
-              {lessons.map((l, i) => (
-                <li key={l.id} className="relative">
-                  {i < lessons.length - 1 && (
-                    <span aria-hidden className={`pointer-events-none absolute left-[32.5px] top-[calc(50%+22px)] h-[calc(100%-40px)] w-[3px] rounded-full ${l.level > 0 ? "bg-green" : "bg-line"}`} />
-                  )}
-                  <button className="flex w-full items-center gap-4 rounded-[14px] px-3 py-3 text-left hover:bg-shelf" onClick={() => setOpen(l)} aria-label={`${l.title}, level ${l.level} of 5`}>
-                    <span className="flex-none" aria-hidden>
-                      <Ring value={l.level / 5} size={44} stroke={5} color="var(--green)">
-                        {l.level > 0 ? <Check size={20} strokeWidth={3} className="text-green" /> : next?.id === l.id ? <span className="block h-3.5 w-3.5 rounded-full bg-blue" /> : null}
-                      </Ring>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[17px] font-extrabold">{l.title}</span>
-                      {next?.id === l.id ? (
-                        <span className="block text-[15px] font-bold text-blue">Next up</span>
-                      ) : l.level > 0 ? (
-                        <span className="num block text-[15px] font-bold text-muted">{l.level >= 5 ? "Mastered" : `Level ${l.level} of 5`}</span>
-                      ) : (
-                        l.summary && <span className="block truncate text-[15px] text-muted">{l.summary}</span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {!lessons.length && !waiting.length && <p className="py-8 text-center text-muted">No topics yet. Add more notes to this study set.</p>}
-            </ul>
-            {studiedCards(lib, project.id).length > 0 && (
-              <button className="btn btn-ghost btn-block mt-2" onClick={() => setEvidenceOpen(true)}>
-                View practice evidence
-              </button>
-            )}
-            {waiting.length > 0 && (
-              <section className="mt-4 rounded-[16px] bg-shelf p-4" data-testid="more-ideas" aria-label="Find more ideas">
-                <p className="font-extrabold">
-                  {waiting.length} page{waiting.length === 1 ? "" : "s"} not in a topic yet
-                </p>
-                <p className="mt-1 text-[15px] text-muted">Topics are built {STARTER_PAGES} pages at a time, so reviews stay small.</p>
-                {saveError && (
-                  <p role="alert" className="mt-2 text-[15px] font-bold text-red">
-                    Could not save. Storage may be full. Free some space and try again.
-                  </p>
-                )}
-                <button className="btn btn-secondary btn-block mt-3" onClick={() => void findMore()} disabled={finding} aria-busy={finding}>
-                  {finding ? "Finding ideas" : "Find more ideas"}
-                </button>
-              </section>
-            )}
-          </div>
+        {themesFirst ? (
+          <>
+            {topics}
+            {tools}
+            {progress}
+            {tabs}
+            {tab === "pages" && pageList}
+          </>
         ) : (
-          <PagesTab lib={lib} projectId={project.id} pages={pages} update={update} commitChange={commitChange} resetEpoch={resetEpoch} onMoved={(pid) => router.push(`/app/p/${pid}`)} />
+          <>
+            {tools}
+            {tabs}
+            {tab === "topics" ? (
+              <div className="pb-10">
+                {topics}
+                {progress}
+              </div>
+            ) : (
+              pageList
+            )}
+          </>
         )}
       </Page>
 
       <PracticeEvidence lib={lib} projectId={project.id} open={evidenceOpen} onClose={() => setEvidenceOpen(false)} />
 
-      {askFocus && (
-        <FocusSheet
-          key={project.id}
-          project={project}
-          themes={themes}
-          onSave={(ids) => {
-            update((l) => setFocus(l, project.id, ids));
-            setFocusOpen(false);
-          }}
-        />
-      )}
+      <ThemeSheet lib={lib} update={update} at={theme} home={project.id} returnFocus={row} onGo={setTheme} />
 
       <Sheet open={detailsOpen} onClose={closeDetails} label="Details">
         <h3 className="pr-8 text-[24px] font-black leading-tight">Details</h3>
@@ -329,21 +394,6 @@ export default function ProjectPage() {
             </button>
           ))}
         </div>
-        {themes.length >= 2 && (
-          <div className="mt-6" data-testid="focus-row">
-            <p className="text-[14px] font-bold text-muted">Focus</p>
-            <p className="mt-1 font-extrabold">{focused.map((l) => l.title).join(", ") || "Everything"}</p>
-            <button
-              className="mt-2 text-[16px] font-extrabold text-blue hover:underline"
-              onClick={() => {
-                closeDetails();
-                setFocusOpen(true);
-              }}
-            >
-              Change focus
-            </button>
-          </div>
-        )}
         {project.id !== LOOKED_UP_ID && (
           <div className="mt-8">
             {!confirmDeleteSet ? (
@@ -393,46 +443,11 @@ export default function ProjectPage() {
   );
 }
 
-/** "What do you want to focus on?" (spec 13.5). Closing it means everything. */
-function FocusSheet({ project, themes, onSave }: { project: Project; themes: Lesson[]; onSave: (ids: string[]) => void }) {
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(project.focusLessons ?? []));
-  const toggle = (id: string) =>
-    setPicked((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  return (
-    <Sheet open onClose={() => onSave(project.focusAsked ? (project.focusLessons ?? []) : [])} label="Choose a focus">
-      <h3 className="pr-8 text-[24px] font-black leading-tight">What do you want to focus on?</h3>
-      <p className="mt-2 text-muted">{themes.length} topics found. Pick what matters most and we&apos;ll start there.</p>
-      <div className="mt-5 grid grid-cols-1 gap-2.5">
-        {themes.map((l) => (
-          <button key={l.id} className="tile" aria-pressed={picked.has(l.id)} onClick={() => toggle(l.id)}>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-extrabold text-muted">{l.title}</span>
-              <span className="mt-0.5 line-clamp-2 block font-bold leading-snug">{l.summary || l.title}</span>
-            </span>
-            {picked.has(l.id) && <Check size={20} strokeWidth={3} className="flex-none" />}
-          </button>
-        ))}
-      </div>
-      <button className="btn btn-block mt-6" disabled={!picked.size} onClick={() => onSave(themes.filter((l) => picked.has(l.id)).map((l) => l.id))}>
-        Start with these
-      </button>
-      <button className="btn btn-secondary btn-block mt-3" onClick={() => onSave([])}>
-        Everything
-      </button>
-    </Sheet>
-  );
-}
-
 const CARD_LIST_MAX = 20;
 
 /** The lesson's cards with the page image they came from (spec 11.1). */
 function LessonCards({ lib, lessonId }: { lib: Library; lessonId: string }) {
-  const cards = lib.cards.filter((c) => c.lessonId === lessonId);
+  const cards = lib.cards.filter((c) => c.lessonId === lessonId && askable(c));
   const pageById = new Map(lib.pages.map((p) => [p.id, p]));
   if (!cards.length) return null;
   return (
@@ -447,7 +462,8 @@ function LessonCards({ lib, lessonId }: { lib: Library; lessonId: string }) {
               <p className={`text-[15px] leading-snug ${c.kind === "quote" ? "serif" : "font-semibold"}`}>
                 {c.kind === "picture" ? <span className="font-extrabold text-blue">Picture. </span> : null}
                 {c.term ? <span className={`font-extrabold ${isCode(c.term) ? "code" : ""}`}>{c.term}: </span> : null}
-                {truncate(c.term ? c.definition ?? "" : c.statement, 140)}
+                {/* A written question is listed as it is asked: its answer is for the drill. */}
+                {truncate(c.term ? c.definition ?? "" : c.by ? (c.question ?? "") : c.statement, 140)}
               </p>
             </li>
           );

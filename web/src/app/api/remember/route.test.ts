@@ -8,7 +8,7 @@ const forgotten: { userId: string; question: string }[] = [];
 let removed = 1;
 vi.mock("@/lib/server/billing", () => ({ billingEnabled: () => accounts }));
 vi.mock("@/lib/server/remember", () => ({
-  userForKey: async (key: string) => keys[key] ?? null,
+  accessForKey: async (key: string) => (keys[key] ? { userId: keys[key], canStudy: false } : null),
   saveFact: async (userId: string, fact: unknown) => {
     saved.push({ userId, fact });
     return result;

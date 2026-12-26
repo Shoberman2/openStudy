@@ -1,9 +1,7 @@
 import Foundation
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
-/// Writes concept questions for one lesson (spec 13.6): Apple's on-device model first, then the server.
+/// Writes concept questions for one lesson of rule-built cards (spec 13.6), on the server when its AI is on.
+/// This iPhone's own model writes from whole pages instead (`PageWriter`, spec 54.1), never multiple choice.
 /// Never throws; an empty result with source "none" means the cards stay as they are.
 enum QuestionWriter {
     struct Result { var cards: [WrittenConcept]; var source: String }
@@ -51,9 +49,6 @@ enum QuestionWriter {
     static func write(_ input: Input, server: SmartOrganizeClient?) async -> Result {
         guard !input.cards.isEmpty else { return Result(cards: [], source: "none") }
         let deadline = Date().addingTimeInterval(WrittenConcepts.timeLimit)
-        if let cards = await race(until: deadline, { await device(input) }), !cards.isEmpty {
-            return Result(cards: cards, source: "device")
-        }
         let left = deadline.timeIntervalSinceNow
         if let server, left > 1,
            let cards = await race(until: deadline, { await server.questions(lessonTitle: input.lessonTitle, projectTitle: input.projectTitle, projectType: input.projectType, cards: input.cards, pages: input.pages, timeout: left) }),
@@ -63,22 +58,8 @@ enum QuestionWriter {
         return Result(cards: [], source: "none")
     }
 
-    /// True when a writer can run now: the server's AI is on, or the on-device model is ready.
-    static func available(server: SmartOrganizeClient?) -> Bool {
-        if server != nil { return true }
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) { return SystemLanguageModel.default.availability == .available }
-        #endif
-        return false
-    }
-
-    /// The on-device model, or nil when it is missing, not ready or fails.
-    static func device(_ input: Input) async -> [WrittenConcept]? {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) { return await DeviceQuestionWriter.write(input) }
-        #endif
-        return nil
-    }
+    /// True when a writer can run now: the server's AI is on.
+    static func available(server: SmartOrganizeClient?) -> Bool { server != nil }
 
     /// Returns the work's result, or nil once the deadline passes (the work is cancelled and left behind).
     static func race<T>(until deadline: Date, _ work: @escaping () async -> T?) async -> T? {
@@ -100,43 +81,3 @@ enum QuestionWriter {
         func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
     }
 }
-
-#if canImport(FoundationModels)
-@available(iOS 26.0, *)
-@Generable(description: "Concept questions for a lesson's cards")
-struct DeviceQuestionSet {
-    @Guide(description: "One result per input card")
-    var cards: [DeviceQuestion]
-}
-
-@available(iOS 26.0, *)
-@Generable(description: "One concept question written from one card")
-struct DeviceQuestion {
-    @Guide(description: "The number of the card this is for, as given in the list")
-    var card: Int
-    @Guide(description: "1 to 5 words naming the idea")
-    var concept: String
-    @Guide(description: "A question about the idea as a whole, under 15 words, never which word is missing")
-    var question: String
-    @Guide(description: "The right answer, under 8 words, plain words")
-    var answer: String
-    @Guide(description: "3 wrong answers, the same length and shape as the right answer", .count(3))
-    var distractors: [String]
-    @Guide(description: "One sentence stating a common misunderstanding of the idea")
-    var falseStatement: String
-}
-
-@available(iOS 26.0, *)
-enum DeviceQuestionWriter {
-    static func write(_ input: QuestionWriter.Input) async -> [WrittenConcept]? {
-        guard SystemLanguageModel.default.availability == .available else { return nil }
-        let session = LanguageModelSession(model: .default, instructions: QuestionWriter.rules)
-        guard let response = try? await session.respond(to: QuestionWriter.prompt(input), generating: DeviceQuestionSet.self) else { return nil }
-        return response.content.cards.compactMap { q in
-            guard input.cards.indices.contains(q.card - 1) else { return nil }
-            return WrittenConcept(id: input.cards[q.card - 1].id, concept: q.concept, question: q.question, answer: q.answer,
-                                  distractors: q.distractors, falseStatement: q.falseStatement)
-        }
-    }
-}
-#endif

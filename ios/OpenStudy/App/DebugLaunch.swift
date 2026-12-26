@@ -12,6 +12,9 @@ import UIKit
 ///   -milestone            the demo studied the 6 days before today but not today, so finishing a drill makes 7 (spec 33)
 ///   -codeDemo             adds an R class set built from code notes (spec 37), in memory like -demo; -screen lesson
 ///                         opens the lesson with the longest code answer, and -exercise asks about that card
+///   -studyDemo <path>     a library and the rows an assistant sent for it, from a JSON file {before, rows} (spec 54), in
+///                         memory. With -screen: set|theme|link|lookup|blank|facts|drill|complete|signin|hadpassword|assistants,
+///                         -setId <id>, -themeId <id>, -studied (every theme studied once), -blankText <text>, -blankDone
 ///   -seedScreenshots      render Apple Books style pages and run them through Vision OCR + the import pipeline
 ///   DEBUG_SIGN_IN_EMAIL, DEBUG_SIGN_IN_PASSWORD (environment): sign in at launch (UI tests; typing in the
 ///                         form brings up iOS's Save Password sheet, which a test cannot dismiss)
@@ -32,9 +35,10 @@ enum DebugLaunch {
 
     @MainActor static func makeStore() -> Store {
         // -codeDemo adds a project, so it never runs against the saved library.
-        let wantsFresh = demo || codeDemo || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
+        let wantsFresh = demo || codeDemo || studyDemo != nil || args.contains("-seedScreenshots") || args.contains("-seedFiles") || screen == "welcome" || screen == "onboarding"
         let store = Store(persist: !wantsFresh)
         if demo { store.library = demoLibrary(store.sample) }
+        if let lib = studyLibrary() { store.library = lib }
         if screen == "welcome" || screen == "onboarding" { store.library = Library() }
         if (args.contains("-seedScreenshots") || args.contains("-seedFiles") || codeDemo) && !demo {
             var lib = demoLibrary(store.sample)
@@ -42,6 +46,27 @@ enum DebugLaunch {
             store.library = lib
         }
         return store
+    }
+
+    static var studyDemo: String? { value("-studyDemo") }
+
+    /// The library of `-studyDemo`, with its rows applied as they would be from the account.
+    static func studyLibrary() -> Library? {
+        struct Demo: Decodable { var before: Library; var rows: [StudyRow] }
+        guard let path = studyDemo, let data = FileManager.default.contents(atPath: path), let demo = try? JSONDecoder().decode(Demo.self, from: data) else { return nil }
+        var lib = StudyEngine.take(demo.rows, into: demo.before, cursor: nil).lib
+        lib.profile.onboarded = true
+        let now = Date()
+        for (i, f) in [("Why does looking up an answer feel like learning it?", "Seeing the answer feels familiar, and familiarity is easily taken for memory."),
+                       ("What is the difference between recall and recognition?", "Recall brings an idea back with no cue. Recognition only confirms one that is in front of you."),
+                       ("How far away is the Moon?", "About 238,900 miles")].enumerated() {
+            RememberInbox.remember(&lib, question: f.0, answer: f.1, source: nil, id: "rmb-demo\(i)", now: now.addingTimeInterval(-3 * 86_400))
+        }
+        if args.contains("-studied") {
+            for i in lib.lessons.indices where lib.lessons[i].isWritten { lib.lessons[i].sessions = 1; lib.lessons[i].level = 1 }
+            for i in lib.cards.indices where lib.cards[i].isWritten { lib.cards[i].srs = Srs(state: "review", ease: 2.5, interval: 1, due: ISO.string(now.addingTimeInterval(-3600)), reps: 1, lapses: 0) }
+        }
+        return lib
     }
 
     static func demoLibrary(_ sample: Library) -> Library {
@@ -93,6 +118,23 @@ enum DebugLaunch {
         if proofDemo { seedProof(store: store, onlyOne: screen == "remembered") }
         let codeCard = codeDemo ? seedCode(store: store) : nil
         guard let screen else { return }
+        if studyDemo != nil {
+            let sets = store.library.projects.filter { $0.id != Billing.lookedUpId }
+            let set = value("-setId") ?? sets.first?.id ?? ""
+            let theme = value("-themeId") ?? store.library.lessons(of: set).first(where: \.isWritten)?.id
+            switch screen {
+            case "set", "theme", "lookup", "blank": store.path = [.project(set)]
+            case "facts": store.path = [.project(Billing.lookedUpId)]
+            case "quiz": store.startFacts()
+            case "practice": _ = store.startPractice()
+            case "drill", "complete": if let l = store.library.lessons.first(where: { $0.id == theme }) { store.start(lesson: l) }
+            case "sort": store.path = [.sort]
+            case "profile", "assistants": store.path = [.profile]
+            case "hadpassword": AccountController.shared.debugOfferPassword()
+            default: break
+            }
+            return
+        }
         let lessonId = value("-lessonId") ?? codeCard?.lessonId ?? (exerciseKind?.isQuote == true ? "lcq" : "lc1")
         switch screen {
         case "path": store.path = [.project("smpcarnegi")]
@@ -100,7 +142,7 @@ enum DebugLaunch {
         case "sort": store.path = [.sort]
         case "import", "albums": store.showImport = true
         case "settings": store.path = [.settings]
-        case "profile": store.path = [.profile]
+        case "profile", "assistants": store.path = [.profile]
         case "plan": store.path = [.plan]
         case "bio": store.path = [.project("smpbio101")]
         case "testresult": store.startTest(projectId: "smpbio101")

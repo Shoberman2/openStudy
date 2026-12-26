@@ -23,10 +23,12 @@ function sharing(): boolean {
 const PAGES = [
   "/",
   "/app",
+  "/app/connect",
   "/app/excerpt",
   "/app/import",
   "/app/learn/[id]",
   "/app/p/[id]",
+  "/app/p/[id]/blank",
   "/app/p/[id]/book",
   "/app/p/[id]/slides",
   "/app/plan",

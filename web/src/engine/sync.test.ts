@@ -45,6 +45,32 @@ function device(start: Library) {
 }
 
 describe("One library on the iPhone and the web (spec 52)", () => {
+  it("another device's copy waits while a drill is on, also one that began during the read; this device's own change is still saved", async () => {
+    const { m, store } = account();
+    const start = { ...emptyLibrary(), profile: onboardedProfile(), projects: [project("p1")] };
+    m.row = { version: 1, library: structuredClone(start) };
+    const b = device(structuredClone(start));
+    b.d.step = { version: 1, mine: syncPrint(b.d.lib) };
+    let drilling = true;
+    b.io.hold = () => drilling;
+    // Nothing newer: what changed here is written.
+    b.d.lib = { ...b.d.lib, projects: [project("p1", "Renamed")] };
+    expect((await syncLibrary(store, b.io)).kind).toBe("saved");
+    m.row = { version: 3, library: { ...m.row!.library, projects: [project("p1", "Renamed"), project("p2")] } };
+    const before = b.d.lib;
+    expect((await syncLibrary(store, b.io)).kind).toBe("held");
+    // The drill begins after the copy was read.
+    drilling = false;
+    const read = store.read;
+    store.read = async () => { const r = await read(); drilling = true; return r; };
+    expect((await syncLibrary(store, b.io)).kind).toBe("held");
+    expect([b.d.lib, m.row.version, b.d.step!.version]).toEqual([before, 3, 2]);
+    store.read = read;
+    drilling = false;
+    expect((await syncLibrary(store, b.io)).kind).toBe("took");
+    expect(b.d.lib.projects.map((p) => p.id)).toEqual(["p1", "p2"]);
+  });
+
   it("a take that read an older copy than another tab has since taken starts again, and never rolls the library back", async () => {
     const { m, store } = account();
     const v1 = { ...emptyLibrary(), profile: onboardedProfile(), projects: [project("p1")] };
@@ -169,6 +195,35 @@ describe("One library on the iPhone and the web (spec 52)", () => {
     expect(added).toEqual({ projects: 1, pages: 0, lessons: 0, cards: 1 });
     // A device that finished onboarding keeps its own answers.
     expect(mergeCopy({ ...local, profile: onboardedProfile(10) }, copy).lib.profile.dailyGoalXP).toBe(10);
+  });
+
+  it("when both changed, keeps what each did to an assistant's lessons (spec 54)", () => {
+    const more = (n: number) => ({ id: `lk-${n}`, title: `Item ${n}`, text: "Looked up.", url: `https://example.org/${n}`, source: "Wikipedia", at: `2026-12-05T10:${String(n).padStart(2, "0")}:00Z` });
+    const link = (id: string) => ({ id, lessonId: "other", how: "They meet." });
+    const local: Library = {
+      ...emptyLibrary(),
+      lessons: [{ ...lesson("l1"), more: [more(1), more(2)], links: [link("a")] }, lesson("l2")],
+      cards: [card("flagged-there"), { ...card("flagged-here", "p1", "l1", 1), bad: true }, { ...card("counted", "p1", "l1", 1), answered: "2026-12-05T10:00:00Z" }, { ...card("theirs", "p1", "l1", 3), answered: "2026-12-05T10:00:00Z" }],
+    };
+    const copy: Library = {
+      ...emptyLibrary(),
+      lessons: [{ ...lesson("l1"), more: [more(2), more(3)], links: [link("a"), link("b")] }, lesson("l2")],
+      cards: [{ ...card("flagged-there"), bad: true }, card("flagged-here", "p1", "l1", 4), card("counted", "p1", "l1", 2), { ...card("theirs", "p1", "l1", 1), answered: "2026-12-06T10:00:00Z" }],
+    };
+    const { lib } = mergeCopy(local, copy);
+    const c = (id: string) => lib.cards.find((x) => x.id === id)!;
+    // Turned down on either device, whichever has more reviews.
+    expect([c("flagged-there").bad, c("flagged-here").bad, c("flagged-here").srs.reps]).toEqual([true, true, 4]);
+    // The newest answer stays with the schedule it is in, also when the other device counts more reviews.
+    expect([c("counted").srs.reps, c("counted").answered]).toEqual([1, "2026-12-05T10:00:00Z"]);
+    expect([c("theirs").srs.reps, c("theirs").answered]).toEqual([1, "2026-12-06T10:00:00Z"]);
+    // One item per address, each connection once.
+    expect(lib.lessons[0].more!.map((m) => m.url.slice(-1))).toEqual(["1", "2", "3"]);
+    expect(lib.lessons[0].links!.map((k) => k.id)).toEqual(["a", "b"]);
+    expect(lib.lessons[1]).toBe(local.lessons[1]);
+    // At most eight: the ones added last, on either device.
+    const full = mergeCopy({ ...local, lessons: [{ ...lesson("l1"), more: [1, 2, 3, 4, 5, 6, 7].map(more) }] }, { ...copy, lessons: [{ ...lesson("l1"), more: [8, 9, 10].map(more) }] });
+    expect(full.lib.lessons[0].more!.map((m) => m.id)).toEqual(["lk-3", "lk-4", "lk-5", "lk-6", "lk-7", "lk-8", "lk-9", "lk-10"]);
   });
 
   it("both devices changed before syncing: the merge keeps each side's additions and writes once", async () => {

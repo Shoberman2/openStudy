@@ -29,4 +29,22 @@ describe("usage data from the iPhone (spec 33)", () => {
     const [flag] = cleanEvents([{ t: "2026-12-04T12:00:00.000Z", name: "session_done", props: { xp: 1, streak: true } }], new Date("2026-12-04T13:00:00Z"));
     expect(flag.props).toEqual({ xp: 1 });
   });
+
+  it("keeps the counts of written lessons, and never a question or a theme's name (spec 54.11)", () => {
+    const at = "2026-12-26T12:00:00.000Z";
+    const events = [
+      ["lessons_written", { source: "assistant", lessons: 2, count: 8 }],
+      ["ideas_linked", { count: 1 }],
+      ["more_added", { source: "user", count: 1 }],
+      ["question_flagged", { by: "assistant", form: "why" }],
+      ["teach_shown", { tried: false }],
+      ["help_used", { step: "choices" }],
+      ["blank_page_done", { themes: 5, recalled: 3 }],
+      ["link_opened", {}],
+      ["lookup_searched", { found: 7 }],
+      ["session_done", { accuracy: 0.5, fromMemory: 1, asked: 4 }],
+    ] as const;
+    expect(cleanEvents(events.map(([name, props]) => ({ t: at, name, props })), new Date(at)).map((e) => [e.name, e.props])).toEqual(events.map(([name, props]) => [name, props]));
+    expect(cleanProps({ by: "Spencer", form: "Why does Mill say so?", step: "the whole answer", tried: "yes", themes: "Silencing an Opinion", recalled: "2", asked: true, question: "Why?" })).toEqual({});
+  });
 });

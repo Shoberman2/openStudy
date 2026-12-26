@@ -55,6 +55,7 @@ describe("what a visit count carries (spec 53)", () => {
     ["/app/learn/abc", "/app/learn/[id]"],
     ["/app/test/abc?from=home", "/app/test/[id]"],
     ["/auth/reset?token_hash=SECRET&type=recovery#access_token=x", "/auth/reset"],
+    ["/app/connect?client_id=https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json&redirect_uri=https%3A%2F%2Fchatgpt.com%2Fback&state=SECRET&code_challenge=x&scope=study", "/app/connect"],
     ["/app/import?pilot=join&utm_source=tiktok&ref=news", "/app/import?ref=news&utm_source=tiktok"],
     ["/?utm_source=me%40example.org&utm_medium=4155550100&utm_campaign=my%20notes&utm_term=tel-4155550100&utm_foo=x", "/"],
     ["/?ref=a1b2c3d4e5&utm_term=depression&utm_content=osmosis&utm_source=tel-415-555-0100", "/"],

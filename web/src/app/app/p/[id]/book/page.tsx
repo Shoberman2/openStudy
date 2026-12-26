@@ -4,11 +4,12 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef } from "react";
-import { currentLesson, logEvent, projectLessons } from "@/engine/library";
+import { currentLesson, openTopics, logEvent, projectLessons } from "@/engine/library";
 import { studyBook, type BookQuestion, type BookFigure } from "@/engine/studybook";
 import { useLibrary } from "@/lib/store";
 import { BackHeader, Loading, Page } from "@/components/app/AppChrome";
 import { useImageUrl } from "@/components/app/SourceImage";
+import { Paragraphs } from "@/components/exercise/Written";
 
 const LETTERS = "ABCD";
 
@@ -54,7 +55,7 @@ export default function BookPage() {
       </>
     );
 
-  const next = currentLesson(projectLessons(lib, id));
+  const next = currentLesson(openTopics(lib, projectLessons(lib, id)));
   const savePdf = () => {
     update((l) => logEvent(l, "book_printed", { lessons: book.chapters.length }));
     window.print();
@@ -89,8 +90,10 @@ export default function BookPage() {
               How to Read This Book
             </h2>
             <p className="mt-2">
-              Each chapter is one topic from your pages. It opens with its key ideas, then the rest of what your pages say, the terms to know and a few questions to check
-              yourself.{backMatter.length ? ` At the back: ${listOf(backMatter)}.` : ""}
+              {book.chapters.every((ch) => ch.written?.teach)
+                ? "Each chapter is one idea from your pages: what it says, a line to remember it by and a few questions to check yourself."
+                : "Each chapter is one topic from your pages. It opens with its key ideas, then the rest of what your pages say, the terms to know and a few questions to check yourself."}
+              {backMatter.length ? ` At the back: ${listOf(backMatter)}.` : ""}
             </p>
           </section>
 
@@ -117,15 +120,29 @@ export default function BookPage() {
               <h2 id={`chapter-${ch.n}-title`} className="text-[30px] font-black leading-tight tracking-tight">
                 Chapter {ch.n}: {ch.title}
               </h2>
-              {ch.summary && <p className="mt-3 text-[20px] font-semibold leading-snug text-muted">{ch.summary}</p>}
+              {ch.summary && <p className={`mt-3 text-[20px] leading-snug ${ch.written?.teach ? "font-extrabold" : "font-semibold text-muted"}`}>{ch.summary}</p>}
 
-              {ch.keyIdeas.length > 0 && (
+              {/* A theme written from the pages (spec 54.6): its explanation, then a line from the page. */}
+              {ch.written?.teach && <Paragraphs text={ch.written.teach} className="mt-5" />}
+              {ch.written?.quote && (
+                <figure className="mt-7 break-inside-avoid">
+                  <blockquote className="serif text-[22px] leading-snug">“{ch.written.quote.text}”</blockquote>
+                  {ch.written.quote.page && <figcaption className="mt-1.5 text-[16px] font-bold text-muted">Page {ch.written.quote.page}</figcaption>}
+                </figure>
+              )}
+
+              {(ch.keyIdeas.length > 0 || !!ch.written?.points.length) && (
                 <>
                   <h3 className="mt-8 text-[20px] font-black">Key Ideas</h3>
                   <ul className="mt-3 list-disc space-y-3 pl-6 marker:text-blue">
                     {ch.keyIdeas.map((idea, i) => (
                       <li key={i} className="font-bold leading-snug">
                         {idea}
+                      </li>
+                    ))}
+                    {ch.written?.points.map((p, i) => (
+                      <li key={`w${i}`} className="leading-snug">
+                        <span className="font-extrabold">{lead(p.about)}</span> {p.text}
                       </li>
                     ))}
                   </ul>
@@ -236,7 +253,7 @@ export default function BookPage() {
               <h2 className="text-[24px] font-black leading-tight">Make It Stick</h2>
               <p className="mt-2 text-[17px] text-muted">Reading is the start. A few minutes of practice a day keeps it.</p>
               {/* A long topic title wraps onto a second line instead of widening the page. */}
-              <Link href={`/app/learn/${next.id}`} className="btn btn-block mt-5 !h-auto min-h-[52px] !whitespace-normal py-3 text-center leading-snug">
+              <Link href={`/app/learn/${next.id}`} className="btn btn-block mt-5 !h-auto min-h-[52px] !whitespace-normal !py-3 text-center leading-snug">
                 {next.sessions === 0 ? `Start ${next.title}` : `Continue ${next.title}`}
               </Link>
             </section>
@@ -246,6 +263,9 @@ export default function BookPage() {
     </>
   );
 }
+
+/** What a point is about, led into its text: a question already ends in a mark of its own. */
+const lead = (about: string) => (/[?.!]$/.test(about) ? about : `${about}:`);
 
 const listOf = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 

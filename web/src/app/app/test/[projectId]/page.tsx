@@ -11,6 +11,7 @@ import { applyGrades, finishPractice, finishTest, withCelebration } from "@/lib/
 import { rememberedCards, type Celebration } from "@/engine/celebrate";
 import { openRun } from "@/engine/pilot";
 import { memoryPoint } from "@/lib/drill-log";
+import { useWrittenLog } from "@/lib/written-drill";
 import { useLibrary } from "@/lib/store";
 import { streakOf } from "@/engine/streak";
 import { freeToStudy } from "@/engine/lookup";
@@ -90,6 +91,7 @@ function TestPageSession() {
     [update, review],
   );
   const onGraded = useCallback((g: Record<string, Grade>) => update((l) => applyGrades(l, g)), [update]);
+  const written = useWrittenLog(update);
 
   if (!ready) return <Loading />;
   if (!project)
@@ -108,13 +110,15 @@ function TestPageSession() {
         accuracy={reviewDone.s.accuracy}
         seconds={reviewDone.s.seconds}
         xp={reviewDone.xp}
+        asked={reviewDone.s.asked}
+        fromMemory={reviewDone.s.fromMemory}
         streak={streakOf(lib)}
         celebration={reviewDone.celebration}
         onContinue={() => router.push(`/app/p/${project.id}`)}
       />
     );
   }
-  if (review) return <SessionPlayer exercises={review} onGraded={onGraded} onAttempt={onMissAttempt} onFinish={onReviewDone} onClose={() => router.push(`/app/p/${project.id}`)} />;
+  if (review) return <SessionPlayer exercises={review} onGraded={onGraded} onAttempt={onMissAttempt} {...written} onFinish={onReviewDone} onClose={() => router.push(`/app/p/${project.id}`)} />;
   if (result) {
     const titleOf = (id: string) => lib.lessons.find((l) => l.id === id)?.title ?? "Lesson";
     const orderOf = (id: string) => lib.lessons.find((l) => l.id === id)?.order ?? 0;

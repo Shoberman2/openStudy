@@ -2,13 +2,21 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var importer: Importer
+    @ObservedObject private var account = AccountController.shared
     @State private var practiceEmpty = false
+    #if DEBUG
+    @State private var signingIn = ["signin", "hadpassword"].contains(DebugLaunch.screen)
+    #else
+    @State private var signingIn = false
+    #endif
 
     var body: some View {
         let lib = store.library
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 statsBar
+                SignInPrompt { signingIn = true }
                 if store.inboxCount > 0 { inboxRow }
                 todayPlan
                 streakLine
@@ -18,6 +26,7 @@ struct HomeView: View {
                 } else {
                     emptyCard
                 }
+                BooksMeetSection().padding(.top, 14)
                 shelf
                 ConnectionsSection()
             }
@@ -26,7 +35,7 @@ struct HomeView: View {
             // Room under the last row for Dewey's button.
             .padding(.bottom, lib.projects.isEmpty ? 30 : 96)
         }
-        .debugScrolledToEnd()
+        .debugScrolledToEnd("deweycard")
         .overlay(alignment: .bottomTrailing) {
             if !lib.projects.isEmpty {
                 AskDeweyButton().padding(.trailing, 20).padding(.bottom, 12)
@@ -34,7 +43,13 @@ struct HomeView: View {
         }
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear { store.writeAhead() }
+        .onAppear { store.writeAhead(); PageWriter.shared.writeAhead() }
+        // The sheet belongs to Home, not to the row that opens it: signing in takes the row away, and the sheet may
+        // still have something to say.
+        .sheet(isPresented: $signingIn) {
+            SignInView(mode: .signIn, onDone: { signingIn = false }, onCancel: { signingIn = false })
+        }
+        .onChange(of: account.state.signedIn, initial: true) { _, signedIn in if signedIn, account.asksPasswordAgain() { signingIn = true } }
         .alert("Practice", isPresented: $practiceEmpty) { Button("OK", role: .cancel) {} } message: { Text(store.nextReviewText) }
     }
 
@@ -177,8 +192,13 @@ struct HomeView: View {
             Text("Add your first book").font(Typo.title).foregroundStyle(Palette.ink)
             Text("Import screenshots of book pages or paste excerpts from Notes. We sort them by book and build the lessons.")
                 .font(Typo.body).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Button("Add pages") { store.showImport = true }.buttonStyle(.chunky).padding(.top, 6)
-            Button("Try a sample book") { store.addSample() }.buttonStyle(.chunky(.secondary))
+            Button("Find books in Photos") {
+                store.showImport = true
+                Task { await importer.findBooksInPhotos() }
+            }
+            .buttonStyle(.chunky).padding(.top, 6)
+            Button("Add pages") { store.showImport = true }.buttonStyle(.chunky(.secondary))
+            Button("Try a sample book") { store.addSample() }.buttonStyle(QuietButton()).frame(maxWidth: .infinity)
         }
         .padding(18)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.shelf))
@@ -294,12 +314,37 @@ struct AddSpine: View {
 }
 
 extension View {
-    /// DEBUG `-screen deweycard`: Home opens scrolled to the end, where Dewey is.
-    @ViewBuilder func debugScrolledToEnd() -> some View {
+    /// DEBUG `-screen deweycard` and `-screen assistants`: Home opens scrolled to the end, where Dewey is, or
+    /// Profile, where the assistants are.
+    @ViewBuilder func debugScrolledToEnd(_ screen: String) -> some View {
         #if DEBUG
-        if DebugLaunch.screen == "deweycard" { defaultScrollAnchor(.bottom) } else { self }
+        if DebugLaunch.screen == screen { defaultScrollAnchor(.bottom) } else { self }
         #else
         self
         #endif
+    }
+}
+
+/// While signed out with pages of your own: they are nowhere else, and no assistant can reach them (spec 54.8).
+struct SignInPrompt: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var account = AccountController.shared
+    var onSignIn: () -> Void
+
+    var body: some View {
+        if account.state.billingOn && (!account.state.signedIn || account.offerPassword) && store.library.hasOwnPages {
+            Button(action: onSignIn) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Sign in to save your library").font(Typo.bodyBold).foregroundStyle(Palette.ink)
+                        Text("Then your assistants can write lessons from your pages.").font(Typo.small).foregroundStyle(Palette.muted)
+                    }
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.muted)
+                }
+            }
+            .buttonStyle(TileStyle(minHeight: 64))
+        }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Chunky buttons (radius 16, height 52, bottom lip that presses down)
+// MARK: - Buttons (flat pills, as on the web: spec 17.2, 54)
 
 enum ChunkyKind { case primary, secondary, green, red, yellow, custom(fill: Color, lip: Color, text: Color) }
 
@@ -11,33 +11,32 @@ struct ChunkyButtonStyle: ButtonStyle {
     var fullWidth = true
     @Environment(\.isEnabled) private var isEnabled
 
-    private var colors: (fill: Color, lip: Color, text: Color, border: Color?) {
-        if !isEnabled { return (Palette.shelf, Palette.line, Palette.muted, nil) }
+    private var colors: (fill: Color, text: Color, border: Color?) {
+        if !isEnabled { return (Palette.shelf, Palette.muted, nil) }
         switch kind {
-        case .primary: return (Palette.blue, Palette.blueLip, .white, nil)
-        case .secondary: return (Palette.paper, Palette.line, Palette.ink, Palette.line)
-        case .green: return (Palette.green, Palette.greenLip, .white, nil)
-        case .red: return (Palette.red, Palette.redLip, .white, nil)
-        case .yellow: return (Palette.yellow, Palette.yellowLip, Color(uiColor: UIColor(hex: 0x141414)), nil)
-        case .custom(let f, let l, let t): return (f, l, t, nil)
+        case .primary: return (Palette.blue, .white, nil)
+        case .secondary: return (Palette.paper, Palette.ink, Palette.line)
+        case .green: return (Palette.green, .white, nil)
+        case .red: return (Palette.red, .white, nil)
+        case .yellow: return (Palette.yellow, Color(uiColor: UIColor(hex: 0x141414)), nil)
+        case .custom(let f, _, let t): return (f, t, nil)
         }
     }
 
     func makeBody(configuration: Configuration) -> some View {
         let c = colors
         let pressed = configuration.isPressed && isEnabled
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = Capsule()
         return configuration.label
             .font(Typo.bodyBold)
             .foregroundStyle(c.text)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .background(shape.fill(c.fill))
             .overlay { if let b = c.border { shape.strokeBorder(b, lineWidth: 2) } }
             .contentShape(shape)
-            .offset(y: pressed ? 4 : 0)
-            .background(shape.fill(c.lip).offset(y: 4))
-            .padding(.bottom, 4)
+            .opacity(pressed ? 0.88 : 1)
+            .scaleEffect(pressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.12), value: pressed)
     }
 }
@@ -49,7 +48,7 @@ extension ButtonStyle where Self == ChunkyButtonStyle {
     }
 }
 
-// MARK: - Option tiles (2px line border, radius 14, lip 3)
+// MARK: - Option tiles (flat, 2px border, radius 14, as on the web)
 
 enum TileState { case normal, selected, correct, wrong, disabled }
 
@@ -79,9 +78,7 @@ struct TileStyle: ButtonStyle {
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(border, lineWidth: 2))
             .contentShape(shape)
-            .offset(y: pressed ? 3 : 0)
-            .background(shape.fill(border).offset(y: 3))
-            .padding(.bottom, 3)
+            .scaleEffect(pressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.12), value: pressed)
     }
 }

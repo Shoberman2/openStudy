@@ -8,9 +8,24 @@ public extension Library {
     func lessons(of projectId: String) -> [Lesson] { lessons.filter { $0.projectId == projectId }.sorted { $0.order < $1.order } }
     func cards(of lessonId: String) -> [Card] { cards.filter { $0.lessonId == lessonId } }
     func cards(ofProject projectId: String) -> [Card] { cards.filter { $0.projectId == projectId } }
+    /// The sets pages can be filed or moved into: every set but Looked Up, which holds saved facts only (web `pageSets`).
+    var pageSets: [Project] { projects.filter { $0.id != Billing.lookedUpId } }
+    /// Whether the person brought in pages of their own, filed or still waiting on Sort.
+    var hasOwnPages: Bool {
+        let samples = Set(projects.filter { $0.sample == true }.map(\.id))
+        return pages.contains { !samples.contains($0.projectId ?? "") }
+    }
     func pages(of projectId: String) -> [Page] { pages.filter { $0.projectId == projectId }.sorted { $0.createdAt < $1.createdAt } }
 
     func dueCount(now: Date = Date()) -> Int { cards.filter { SessionBuilder.isDue($0, now: now) }.count }
+
+    /// The topics with something left to ask: a written theme (spec 54) whose every question was turned down is
+    /// there to read, not to drill. Topics the app built stay as they are.
+    func openTopics(_ topics: [Lesson]) -> [Lesson] {
+        guard topics.contains(where: { $0.by != nil }) else { return topics }
+        let live = Set(cards.filter { $0.bad != true }.map(\.lessonId))
+        return topics.filter { $0.by == nil || live.contains($0.id) }
+    }
 
     /// The lesson the path highlights: the one the plan picks next for this project, else the old rule.
     func currentLesson(of projectId: String, now: Date = Date()) -> Lesson? {
@@ -21,7 +36,7 @@ public extension Library {
     /// The web's rule (spec 28, 39): the first topic not begun, else the first lesson not begun (quotes),
     /// else the lowest level, earliest first. Every topic is open.
     func fallbackCurrentLesson(of projectId: String) -> Lesson? {
-        let ls = lessons(of: projectId)
+        let ls = openTopics(lessons(of: projectId))
         return ls.first(where: { $0.level == 0 && $0.kind == "theme" }) ?? ls.first(where: { $0.level == 0 })
             ?? ls.min(by: { ($0.level, $0.order) < ($1.level, $1.order) })
     }
@@ -36,7 +51,7 @@ public extension Library {
     func fallbackContinueTarget() -> (Project, Lesson)? {
         var lastUse: [String: String] = [:]
         for e in events where e.name == "session_start" { if let p = e.props?["projectId"]?.stringValue { lastUse[p] = e.t } }
-        let sorted = projects.filter { !lessons(of: $0.id).isEmpty }.sorted {
+        let sorted = projects.filter { $0.id != Billing.lookedUpId && !lessons(of: $0.id).isEmpty }.sorted {
             (lastUse[$0.id] ?? $0.createdAt) > (lastUse[$1.id] ?? $1.createdAt)
         }
         for p in sorted { if let l = fallbackCurrentLesson(of: p.id) { return (p, l) } }
@@ -64,14 +79,18 @@ public extension Library {
     mutating func addLessons(to project: Project, build: BuildResult, quotes: [BuiltQuote]?, now: Date = Date()) {
         var order = (lessons(of: project.id).map(\.order).max() ?? -1) + 1
         var hasQuotes = lessons(of: project.id).contains { $0.isQuotes }
-        let existing = Dictionary(lessons(of: project.id).map { ($0.title.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+        // Never into a theme someone wrote (spec 54): its drill asks what they wrote, and nothing else.
+        let written = Set(lessons(of: project.id).filter(\.isWritten).map { $0.title.lowercased() })
+        let existing = Dictionary(lessons(of: project.id).filter { !$0.isWritten }.map { ($0.title.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         let knownStatements = Set(cards(ofProject: project.id).filter { !$0.isPicture }.map { TextKit.normalizeKey($0.statement) })
         var knownPictures = Set(cards(ofProject: project.id).filter(\.isPicture).compactMap(\.pageId))
         for (i, bl) in build.lessons.enumerated() {
             let lesson: Lesson
-            if let ex = existing[bl.title.lowercased()], !ex.isQuotes { lesson = ex }
+            var title = bl.title, n = 2
+            while written.contains(title.lowercased()) { title = "\(bl.title) \(n)"; n += 1 }
+            if let ex = existing[title.lowercased()], !ex.isQuotes { lesson = ex }
             else {
-                lesson = Lesson(projectId: project.id, title: bl.title, summary: bl.summary, order: order)
+                lesson = Lesson(projectId: project.id, title: title, summary: bl.summary, order: order)
                 lessons.append(lesson); order += 1
             }
             for bc in bl.cards where !knownStatements.contains(TextKit.normalizeKey(bc.statement)) {
@@ -125,7 +144,15 @@ public extension Library {
         projects.removeAll { $0.id == id }
         let lessonIds = Set(lessons.filter { $0.projectId == id }.map(\.id))
         lessons.removeAll { $0.projectId == id }
-        cards.removeAll { $0.projectId == id || lessonIds.contains($0.lessonId) }
+        // A connection goes with either of its two sets (spec 54), and so does its question on the other one.
+        var cut = Set<String>()
+        for i in lessons.indices {
+            let gone = (lessons[i].links ?? []).filter { lessonIds.contains($0.lessonId) }
+            guard !gone.isEmpty else { continue }
+            cut.formUnion(gone.map(\.id))
+            lessons[i].links?.removeAll { lessonIds.contains($0.lessonId) }
+        }
+        cards.removeAll { $0.projectId == id || lessonIds.contains($0.lessonId) || ($0.linkId.map(cut.contains) ?? false) }
         pages.removeAll { $0.projectId == id }
     }
 
@@ -172,7 +199,13 @@ public extension Library {
 
     mutating func applyGrades(_ grades: [String: Grade], now: Date = Date()) {
         guard !grades.isEmpty else { return }
-        for i in cards.indices { if let g = grades[cards[i].id] { cards[i].srs = SRSEngine.review(cards[i].srs, grade: g, now: now) } }
+        for i in cards.indices {
+            guard let g = grades[cards[i].id] else { continue }
+            cards[i].srs = SRSEngine.review(cards[i].srs, grade: g, now: now)
+            // What an assistant's quiz can also ask (spec 54.4) keeps when it was last answered, so an older
+            // answer given in a chat and read later never counts on top of this one.
+            if cards[i].by != nil || RememberInbox.isFact(cards[i]) { cards[i].answered = ISO.string(now) }
+        }
     }
 
     struct WeekStats: Equatable { public var daysActive: Int; public var activeDays: [Bool]; public var sessions: Int; public var accuracy: Double?; public var due: Int }

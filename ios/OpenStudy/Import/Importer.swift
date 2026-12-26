@@ -126,14 +126,21 @@ final class Importer: ObservableObject {
     }
 
     private func begin(total: Int, stage: String = "Reading pages") {
+        added = []
         running = true; cancelled = false; done = 0; imported = 0; skipped = 0; files = 0; found = 0; notesAlready = 0; duplicates = 0; unopened = 0; message = nil
         dupIndex = DuplicateIndex(store?.library.pages ?? [])
         self.total = total; self.stage = stage
     }
 
+    /// The pages this import added.
+    private var added: [String] = []
+
     /// Ends an import and logs it (spec 12.3): `kind` is the source, `extra` adds category props such as file `types`.
-    private func finish(kind: String, extra: [String: JSONValue] = [:]) {
-        running = false
+    /// Then the books that name themselves are filed, and the app opens their lesson (spec 54.8).
+    private func finish(kind: String, extra: [String: JSONValue] = [:]) async {
+        sweeping = false
+        stage = "Making your lessons"
+        defer { running = false }
         let props: [String: JSONValue] = ["kind": .string(kind), "count": .number(Double(imported)), "skipped": .number(Double(skipped)), "duplicates": .number(Double(duplicates))]
         store?.library.log("import", props.merging(extra) { $1 })
         var m = "Added \(imported) \(imported == 1 ? "page" : "pages")"
@@ -144,6 +151,20 @@ final class Importer: ObservableObject {
         if notesAlready > 0 { m += " \(notesAlready) \(notesAlready == 1 ? "note was" : "notes were") already here." }
         if cancelled { m += " Stopped early." }
         message = m
+        await file(added)
+    }
+
+    /// Books whose name is certain go into their sets, and the app opens the one it made or added to; with several,
+    /// Home. What is left waits on Sort.
+    func file(_ ids: [String]) async {
+        guard let store, !ids.isEmpty else { return }
+        let sets = await store.fileBooks(ids)
+        guard let first = sets.first else { return }
+        store.showImport = false
+        if sets.count == 1 { store.path = [.project(first.id)] } else {
+            store.path = []
+            store.toast = "\(sets.count) sets are ready"
+        }
     }
 
     /// Adds a page unless it duplicates one in the library or earlier in this import (spec 10.3).
@@ -152,6 +173,7 @@ final class Importer: ObservableObject {
         let page = Folders.titled(page, fileSet)
         if dupIndex.isDuplicate(page) { duplicates += 1; return false }
         store?.library.pages.append(page)
+        added.append(page.id)
         imported += 1
         return true
     }
@@ -228,6 +250,7 @@ final class Importer: ObservableObject {
         if dupIndex.isDuplicate(page) { duplicates += 1; return false }
         page.image = store.saveImage(r.image, id: page.id)
         store.library.pages.append(page)
+        added.append(page.id)
         imported += 1
         return true
     }
@@ -274,7 +297,7 @@ final class Importer: ObservableObject {
         let fresh = inputs.filter { $0.assetId.map { !known.contains($0) } ?? true }
         begin(total: fresh.count)
         await readAll(fresh) { $0 }
-        finish(kind: kind)
+        await finish(kind: kind)
     }
 
     /// PhotosPicker results (any photo or screenshot). The progress screen shows right away;
@@ -291,7 +314,7 @@ final class Importer: ObservableObject {
             }
             return ImageInput(image: img, assetId: item.itemIdentifier, date: Self.exifDate(data))
         }
-        finish(kind: "photo")
+        await finish(kind: "photo")
     }
 
     private func noteUnreadable() { skipped += 1 }
@@ -348,7 +371,7 @@ final class Importer: ObservableObject {
             return ImageInput(image: img, assetId: item.asset.localIdentifier, date: item.asset.creationDate,
                               isScreenshotAsset: item.asset.mediaSubtypes.contains(.photoScreenshot), setTitle: item.set, setFrom: "album")
         }
-        finish(kind: "album", extra: ["albums": .number(Double(albums.count))])
+        await finish(kind: "album", extra: ["albums": .number(Double(albums.count))])
     }
 
     /// The photos of the chosen albums, in each album's order, with the set each takes; photos already
@@ -407,7 +430,7 @@ final class Importer: ObservableObject {
         store.saveScannedAssetIds(checked)
         store.library.log("library_scan", ["source": "photos", "checked": .number(Double(done)), "found": .number(Double(found))])
         let summary = sweepText
-        finish(kind: "photo", extra: ["source": .string("sweep")])
+        await finish(kind: "photo", extra: ["source": .string("sweep")])
         message = summary + (cancelled ? " Stopped early. Run it again to pick up where you left off." : "")
     }
 
@@ -465,8 +488,8 @@ final class Importer: ObservableObject {
         // Only what was found is logged: nothing about the other photos, not even how many there were.
         store.library.log("library_scan", ["source": "books", "found": .number(Double(found))])
         let summary = sweepText
-        finish(kind: "photo", extra: ["source": .string("books")])
-        message = summary + (cancelled ? " Stopped early. Run it again to pick up where you left off." : found > 0 ? " Sort makes a set for each book." : "")
+        await finish(kind: "photo", extra: ["source": .string("books")])
+        message = summary + (cancelled ? " Stopped early. Run it again to pick up where you left off." : store.inboxCount > 0 ? " Sort the pages whose book is not clear." : "")
     }
 
     /// Photos Find books could not load this run (spec 48).
@@ -500,9 +523,13 @@ final class Importer: ObservableObject {
         guard let store else { return 0 }
         if AppleNotes.hasBridgeMarker(text) { return importNotes(AppleNotes.parseBridgeText(text), kind: "notes_app") }
         let pages = NotesParser.pages(from: text)
+        let before = Set(store.library.pages.map(\.id))
         let added = store.addPages(pages, kind: pages.contains { $0.words != nil } ? "words" : kind, skipped: 0)
         let dup = pages.count - added
         message = "Added \(added) \(added == 1 ? "page" : "pages")." + (dup > 0 ? " \(dup) \(dup == 1 ? "was a duplicate" : "were duplicates")." : "")
+        // Excerpts that name their book go into its set (spec 54.8).
+        let new = store.library.pages.filter { !before.contains($0.id) && $0.suggestedTitle != nil }.map(\.id)
+        if !new.isEmpty { Task { await file(new) } }
         return added
     }
 
@@ -630,7 +657,7 @@ final class Importer: ObservableObject {
             if imported > before { files += 1 } else if !unsupported.contains(name) && !Self.imageExts.contains(ext) && ext != "json" { skipped += 1 }
             done += 1
         }
-        finish(kind: kind, extra: ["types": .string(Usage.types(urls.map(\.pathExtension)))].merging(extra) { $1 })
+        await finish(kind: kind, extra: ["types": .string(Usage.types(urls.map(\.pathExtension)))].merging(extra) { $1 })
         if !unsupported.isEmpty {
             message = (message ?? "") + " Not supported: \(unsupported.joined(separator: ", ")). Export Keynote or Google Slides to .pptx or .pdf."
         }

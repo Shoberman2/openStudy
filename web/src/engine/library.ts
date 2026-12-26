@@ -408,6 +408,16 @@ export function unlockedIds(lessons: Lesson[]): Set<string> {
   return new Set(lessons.map((l) => l.id));
 }
 
+/**
+ * The topics with something left to ask: a written theme (spec 54) whose every question was turned down is
+ * there to read, not to drill. Topics the app built stay as they are.
+ */
+export function openTopics(lib: Pick<Library, "cards">, lessons: Lesson[]): Lesson[] {
+  if (!lessons.some((l) => l.by)) return lessons;
+  const live = new Set(lib.cards.filter((c) => !c.bad).map((c) => c.lessonId));
+  return lessons.filter((l) => !l.by || live.has(l.id));
+}
+
 /** Next up: first new theme, then any new lesson, then the lowest level. */
 export function currentLesson(lessons: Lesson[]): Lesson | undefined {
   return lessons.find((l) => l.level === 0 && l.kind === "theme") ?? lessons.find((l) => l.level === 0) ?? lessons.slice().sort((a, b) => a.level - b.level || a.order - b.order)[0];
@@ -422,7 +432,7 @@ export function continueTarget(lib: Library): { project: Project; lesson: Lesson
     lib.projects.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const order = [recent, ...lib.projects.filter((p) => p.id !== recent.id)];
   for (const p of order) {
-    const lesson = currentLesson(projectLessons(lib, p.id));
+    const lesson = currentLesson(openTopics(lib, projectLessons(lib, p.id)));
     if (lesson) return { project: p, lesson };
   }
   return null;
@@ -435,7 +445,8 @@ export function weekStats(lib: Library, now: Date = new Date()) {
   const since = new Date(now.getTime() - 7 * 86400000).toISOString();
   const done = lib.events.filter((e) => (e.name === "session_done" || e.name === "review_done") && e.t >= since);
   const accs = done.map((e) => e.props?.accuracy).filter((x): x is number => typeof x === "number");
-  const due = lib.cards.filter((c) => c.srs.state !== "new" && new Date(c.srs.due) <= now).length;
+  // A question the learner turned down is never due (spec 54).
+  const due = lib.cards.filter((c) => !c.bad && c.srs.state !== "new" && new Date(c.srs.due) <= now).length;
   return {
     daysActive: days.size,
     sessions: done.length,

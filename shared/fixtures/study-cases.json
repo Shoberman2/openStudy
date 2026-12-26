@@ -1,0 +1,2462 @@
+{
+ "now": "2026-12-22T12:00:00.000Z",
+ "before": {
+  "version": 1,
+  "profile": {
+   "onboarded": true,
+   "bringing": [
+    "books"
+   ],
+   "goals": [
+    "ideas"
+   ],
+   "practice": [
+    "tap"
+   ],
+   "dailyGoalXP": 20
+  },
+  "stats": {
+   "xp": 0,
+   "streak": 0,
+   "longestStreak": 0,
+   "freezes": 0,
+   "dayXP": {}
+  },
+  "projects": [
+   {
+    "id": "liberty",
+    "title": "On Liberty",
+    "author": "John Stuart Mill",
+    "color": "blue",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "focus": "ideas+quotes",
+    "quotesAsked": true,
+    "type": "book",
+    "category": "Philosophy"
+   },
+   {
+    "id": "morals",
+    "title": "The Genealogy of Morals",
+    "author": "Friedrich Nietzsche",
+    "color": "red",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "focus": "ideas",
+    "quotesAsked": true,
+    "type": "book",
+    "category": "Philosophy"
+   },
+   {
+    "id": "econ",
+    "title": "Intro Economics",
+    "color": "green",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "focus": "ideas",
+    "quotesAsked": true,
+    "type": "class",
+    "category": "Economics"
+   }
+  ],
+  "pages": [
+   {
+    "id": "lp1",
+    "projectId": "liberty",
+    "kind": "screenshot",
+    "text": "But the peculiar evil of silencing the expression of an opinion is, that it is robbing the human race; posterity as well as the existing generation; those who dissent from the opinion, still more than those who hold it. If the opinion is right, they are deprived of the opportunity of exchanging error for truth: if wrong, they lose, what is almost as great a benefit, the clearer perception and livelier impression of truth, produced by its collision with error.",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "pageNumber": 33
+   },
+   {
+    "id": "lp2",
+    "projectId": "liberty",
+    "kind": "screenshot",
+    "text": "He who knows only his own side of the case, knows little of that. His reasons may be good, and no one may have been able to refute them. But if he is equally unable to refute the reasons on the opposite side; if he does not so much as know what they are, he has no ground for preferring either opinion.",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "pageNumber": 67
+   },
+   {
+    "id": "lp3",
+    "projectId": "liberty",
+    "kind": "screenshot",
+    "text": "Protection, therefore, against the tyranny of the magistrate is not enough; there needs protection also against the tyranny of the prevailing opinion and feeling.",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "pageNumber": 12
+   },
+   {
+    "id": "mp1",
+    "projectId": "morals",
+    "kind": "screenshot",
+    "text": "The revolt of the slaves in morals begins in the very principle of resentment becoming creative and giving birth to values. While every aristocratic morality springs from a triumphant affirmation of its own demands, the slave morality says no from the very outset to what is outside itself.",
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "pageNumber": 34
+   },
+   {
+    "id": "ep1",
+    "projectId": "econ",
+    "kind": "photo",
+    "text": "Elasticity\nPED = % change in quantity demanded / % change in price\nTax burden falls on the less elastic side",
+    "createdAt": "2026-12-01T12:00:00.000Z"
+   }
+  ],
+  "lessons": [
+   {
+    "id": "lOld",
+    "projectId": "liberty",
+    "title": "Opinion & Silencing",
+    "summary": "He who knows only his own side of the case, knows little of that.",
+    "kind": "theme",
+    "order": 0,
+    "level": 0,
+    "sessions": 0
+   },
+   {
+    "id": "lQuotes",
+    "projectId": "liberty",
+    "title": "Quotes",
+    "summary": "The lines worth knowing word for word.",
+    "kind": "quotes",
+    "order": 1,
+    "level": 0,
+    "sessions": 0
+   },
+   {
+    "id": "lDone",
+    "projectId": "liberty",
+    "title": "Prevailing Opinion",
+    "summary": "Protection against the tyranny of the magistrate is not enough.",
+    "kind": "theme",
+    "order": 2,
+    "level": 1,
+    "sessions": 1
+   },
+   {
+    "id": "mOld",
+    "projectId": "morals",
+    "title": "Slave & Revolt",
+    "summary": "The revolt of the slaves in morals begins in resentment.",
+    "kind": "theme",
+    "order": 0,
+    "level": 0,
+    "sessions": 0
+   },
+   {
+    "id": "eOld",
+    "projectId": "econ",
+    "title": "Elasticity & Price",
+    "summary": "Elasticity",
+    "kind": "theme",
+    "order": 0,
+    "level": 0,
+    "sessions": 0
+   }
+  ],
+  "cards": [
+   {
+    "id": "c1",
+    "lessonId": "lOld",
+    "projectId": "liberty",
+    "pageId": "lp1",
+    "kind": "fact",
+    "statement": "If the opinion is right, they are deprived of the opportunity of exchanging error for truth.",
+    "cloze": "opinion",
+    "question": "If the ____ is right, they are deprived of the opportunity of exchanging error for truth.",
+    "answer": "opinion",
+    "distractors": [
+     "custom",
+     "power",
+     "law"
+    ],
+    "srs": {
+     "state": "new",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "c2",
+    "lessonId": "lOld",
+    "projectId": "liberty",
+    "pageId": "lp2",
+    "kind": "fact",
+    "statement": "He has no ground for preferring either opinion.",
+    "cloze": "opinion",
+    "question": "He has no ground for preferring either ____.",
+    "answer": "opinion",
+    "distractors": [
+     "custom",
+     "power",
+     "law"
+    ],
+    "srs": {
+     "state": "learning",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "cq",
+    "lessonId": "lQuotes",
+    "projectId": "liberty",
+    "pageId": "lp2",
+    "kind": "quote",
+    "statement": "He who knows only his own side of the case, knows little of that.",
+    "attribution": "John Stuart Mill",
+    "srs": {
+     "state": "new",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "c3",
+    "lessonId": "lDone",
+    "projectId": "liberty",
+    "pageId": "lp3",
+    "kind": "fact",
+    "statement": "There needs protection also against the tyranny of the prevailing opinion.",
+    "cloze": "opinion",
+    "question": "There needs protection also against the tyranny of the prevailing ____.",
+    "answer": "opinion",
+    "distractors": [
+     "custom",
+     "power",
+     "law"
+    ],
+    "srs": {
+     "state": "review",
+     "ease": 2.5,
+     "interval": 3,
+     "due": "2026-12-04T05:00:00.000Z",
+     "reps": 2,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "c4",
+    "lessonId": "mOld",
+    "projectId": "morals",
+    "pageId": "mp1",
+    "kind": "fact",
+    "statement": "The slave morality says no from the very outset to an outside opinion.",
+    "cloze": "opinion",
+    "question": "The slave morality says no from the very outset to an outside ____.",
+    "answer": "opinion",
+    "distractors": [
+     "custom",
+     "power",
+     "law"
+    ],
+    "srs": {
+     "state": "new",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "c5",
+    "lessonId": "eOld",
+    "projectId": "econ",
+    "pageId": "ep1",
+    "kind": "fact",
+    "statement": "Elasticity is the percent change in quantity demanded over the percent change in price.",
+    "term": "Elasticity",
+    "definition": "The percent change in quantity demanded over the percent change in price",
+    "srs": {
+     "state": "new",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "c6",
+    "lessonId": "eOld",
+    "projectId": "econ",
+    "pageId": "ep1",
+    "kind": "picture",
+    "statement": "Elasticity",
+    "question": "Recall what this page shows about Elasticity.",
+    "srs": {
+     "state": "new",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   },
+   {
+    "id": "c7",
+    "lessonId": "eOld",
+    "projectId": "econ",
+    "pageId": "ep1",
+    "kind": "fact",
+    "statement": "Tax burden falls on the less elastic opinion.",
+    "cloze": "opinion",
+    "question": "Tax burden falls on the less elastic ____.",
+    "answer": "opinion",
+    "distractors": [
+     "custom",
+     "power",
+     "law"
+    ],
+    "srs": {
+     "state": "new",
+     "ease": 2.5,
+     "interval": 0,
+     "due": "2026-12-01T12:00:00.000Z",
+     "reps": 0,
+     "lapses": 0
+    }
+   }
+  ],
+  "events": []
+ },
+ "rows": [
+  {
+   "id": "11111111-2222-4333-8444-555555555555",
+   "kind": "lessons",
+   "created_at": "2026-12-20T10:00:00.000000+00:00",
+   "body": {
+    "setId": "liberty",
+    "pageIds": [
+     "lp1",
+     "lp2",
+     "lp3"
+    ],
+    "about": {
+     "text": "An 1859 essay on how much power society may have over the individual.",
+     "sources": [
+      {
+       "title": "On Liberty",
+       "url": "https://en.wikipedia.org/wiki/On_Liberty"
+      }
+     ]
+    },
+    "themes": [
+     {
+      "title": "Silencing an Opinion",
+      "idea": "Silencing an opinion harms everyone, because we lose either the truth or a clearer grasp of it.",
+      "teach": "John Stuart Mill asks who is hurt when one opinion is banned. If the banned opinion is right, everybody loses the chance to swap a mistake for the truth. If it is wrong, we still lose something nearly as good: seeing the truth collide with a mistake, which keeps our own beliefs sharp and alive.",
+      "quote": {
+       "text": "if wrong, they lose, what is almost as great a benefit, the clearer perception and livelier impression of truth, produced by its collision with error.",
+       "pageId": "lp1"
+      },
+      "pageIds": [
+       "lp1"
+      ],
+      "questions": [
+       {
+        "form": "why",
+        "concept": "Losing the truth",
+        "question": "In On Liberty, why does Mill say that banning a false opinion still does harm?",
+        "answer": "We lose the clearer grasp of truth that comes from facing error",
+        "wrong": [
+         "The people who hold it will turn to violence against the state",
+         "False opinions usually turn out to be true a generation later",
+         "The government wastes money and effort on policing what people say"
+        ],
+        "why": "Mill thinks a true belief stays sharp only when it is tested. Whether the banned view later proves right is a separate case.",
+        "hint": "Think about what happens to a belief nobody argues with.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "effect",
+        "concept": "Who is robbed",
+        "question": "According to John Stuart Mill, who loses the most when an opinion is silenced?",
+        "answer": "The people who disagree with it",
+        "wrong": [
+         "The person who wanted to say it",
+         "The officials who banned it",
+         "The friends of the person silenced"
+        ],
+        "why": "Mill says dissenters lose even more than believers, since they miss the chance to correct or strengthen their own view.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "example",
+        "concept": "Collision with error",
+        "question": "Which case shows Mill's idea that truth needs to collide with error?",
+        "answer": "A doctor defends vaccines against a skeptic and understands them better",
+        "wrong": [
+         "A school removes a wrong fact from a textbook so nobody reads it",
+         "A judge refuses to hear a witness who is known to be a liar",
+         "A teacher repeats the right answer until the whole class knows it"
+        ],
+        "why": "The doctor's belief gets clearer because it was challenged. The other three protect the truth by keeping the mistake out of sight.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "recall",
+        "concept": "Silencing an opinion",
+        "question": "Explain Mill's argument that silencing an opinion robs everyone, whether the opinion is right or wrong.",
+        "answer": "If the opinion is right, people lose the chance to trade a mistake for the truth. If it is wrong, they lose the sharper understanding that comes from seeing truth meet error.",
+        "points": [
+         "If it is right, we lose the chance to correct ourselves",
+         "If it is wrong, we lose a clearer grasp of the truth",
+         "Those who disagree lose even more than those who agree"
+        ],
+        "hint": "Take the two cases one at a time: it is right, or it is wrong.",
+        "pageId": "lp1"
+       }
+      ],
+      "more": [
+       {
+        "title": "Marketplace of ideas",
+        "text": "The view that the truth wins out when ideas compete in open discussion. It is often traced to Mill and to John Milton's Areopagitica of 1644.",
+        "url": "https://en.wikipedia.org/wiki/Marketplace_of_ideas",
+        "source": "Wikipedia"
+       }
+      ]
+     },
+     {
+      "title": "Knowing the Other Side",
+      "idea": "You do not really know your own view until you can state and answer the best case against it.",
+      "teach": "Mill warns that good reasons are not enough. Someone who has never met the strongest argument on the other side has no real ground for choosing between the two. He is holding a belief, but he has not earned it.",
+      "quote": {
+       "text": "He who knows only his own side of the case, knows little of that.",
+       "pageId": "lp2"
+      },
+      "pageIds": [
+       "lp2"
+      ],
+      "questions": [
+       {
+        "form": "why",
+        "concept": "Earned belief",
+        "question": "Why would Mill say a person with good reasons may still have no ground for his view?",
+        "answer": "He cannot answer, or even name, the reasons against it",
+        "wrong": [
+         "He has not yet persuaded anyone else to agree with it",
+         "He has never written his reasons down for others to check",
+         "He learned the view from his parents and not from books"
+        ],
+        "why": "What is missing is the comparison. Reasons on one side cannot settle a choice between two sides.",
+        "pageId": "lp2"
+       },
+       {
+        "form": "apply",
+        "concept": "Steelmanning",
+        "question": "Following Mill, what should you do before arguing for a new law?",
+        "answer": "State the strongest case against it and see if you can answer it",
+        "wrong": [
+         "Collect as many people as possible who already support it",
+         "Find the weakest argument against it and take that apart",
+         "Repeat your best reason until you can say it without notes"
+        ],
+        "why": "Mill wants the opposing case at its best. Beating the weakest version teaches you nothing about your own.",
+        "pageId": "lp2"
+       },
+       {
+        "form": "effect",
+        "concept": "Dead belief",
+        "question": "What happens to a belief whose holder never hears the other side, in Mill's view?",
+        "answer": "He holds it without knowing why it beats the alternative",
+        "wrong": [
+         "He slowly comes to believe the opposite of it",
+         "He becomes better at explaining it to children",
+         "He starts to doubt it more than other people do"
+        ],
+        "why": "Mill's point is not that the belief changes. It stays, with nothing under it.",
+        "pageId": "lp2"
+       },
+       {
+        "form": "recall",
+        "concept": "Knowing the other side",
+        "question": "What does Mill think you must do before you can say you know your own side of an argument?",
+        "answer": "You must know the reasons on the other side, in their strongest form, and be able to answer them. Otherwise you have no ground for preferring your view.",
+        "points": [
+         "Know the other side's reasons",
+         "Be able to answer them",
+         "Otherwise you have no ground to prefer your own"
+        ],
+        "pageId": "lp2"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "22222222-2222-4333-8444-555555555555",
+   "kind": "lessons",
+   "created_at": "2026-12-20T10:01:00.000000+00:00",
+   "body": {
+    "setId": "morals",
+    "pageIds": [
+     "mp1"
+    ],
+    "themes": [
+     {
+      "title": "Resentment Creates Values",
+      "idea": "People who cannot act on their anger may take revenge by inventing a morality that condemns the strong.",
+      "teach": "Nietzsche thinks one kind of morality was born from weakness. People with no power to strike back turned their resentment into something creative: they renamed the strong as evil and themselves as good. The noble person starts from yes to himself. This morality starts from no to somebody else.",
+      "pageIds": [
+       "mp1"
+      ],
+      "questions": [
+       {
+        "form": "why",
+        "concept": "Resentment",
+        "question": "Why does Nietzsche say resentment became creative among the powerless?",
+        "answer": "They could not act, so they took revenge by redefining good and evil",
+        "wrong": [
+         "They wanted to become as rich and admired as the nobles were",
+         "They were taught new values by priests who had once been kings",
+         "They needed common rules to stop fighting among themselves"
+        ],
+        "why": "The revenge is imaginary: it happens in values, because the way to real action is closed.",
+        "pageId": "mp1"
+       },
+       {
+        "form": "compare",
+        "concept": "Yes and no",
+        "question": "How do noble morality and slave morality begin differently, for Nietzsche?",
+        "answer": "One starts by affirming itself, the other by rejecting outsiders",
+        "wrong": [
+         "One starts from religion, the other from the laws of the state",
+         "One starts from pity for the weak, the other from fear of death",
+         "One starts from reason, the other from habit and old customs"
+        ],
+        "why": "Noble morality says yes to itself first. Slave morality needs an enemy before it can call itself good.",
+        "pageId": "mp1"
+       },
+       {
+        "form": "example",
+        "concept": "Imaginary revenge",
+        "question": "Which case is closest to what Nietzsche means by resentment creating values?",
+        "answer": "A passed-over worker decides that ambition itself is shameful",
+        "wrong": [
+         "A losing team trains harder and wins the next season",
+         "A tired nurse quits her job and opens a small bakery",
+         "A strict father forgives his son after a long argument"
+        ],
+        "why": "The worker cannot get what he wants, so he changes what counts as good. The others act on the world, not on the values.",
+        "pageId": "mp1"
+       },
+       {
+        "form": "recall",
+        "concept": "Resentment creates values",
+        "question": "How does Nietzsche explain where slave morality comes from?",
+        "answer": "It comes from the resentment of people who cannot act against the strong. They take an imaginary revenge by calling the strong evil and themselves good.",
+        "points": [
+         "It starts from people who cannot act",
+         "Resentment turns into revenge through values",
+         "The strong become evil, the weak become good"
+        ],
+        "pageId": "mp1"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "33333333-2222-4333-8444-555555555555",
+   "kind": "links",
+   "created_at": "2026-12-20T10:02:00.000000+00:00",
+   "body": {
+    "links": [
+     {
+      "from": "st333333332222-0",
+      "to": "st222222222222-0",
+      "how": "No such theme, so this one is skipped on every device."
+     },
+     {
+      "from": "st111111112222-0",
+      "to": "st222222222222-0",
+      "kind": "contrast",
+      "how": "Mill thinks truth gets sharper when it meets its opposite. Nietzsche describes a morality that needs an opposite only to condemn it.",
+      "question": {
+       "form": "connect",
+       "concept": "Needing an opposite",
+       "question": "Mill and Nietzsche both write about beliefs that meet an opposite. How do they differ?",
+       "answer": "For Mill the clash tests a belief, for Nietzsche it creates one",
+       "wrong": [
+        "For Mill the clash is dangerous, for Nietzsche it is harmless",
+        "For Mill the clash needs a judge, for Nietzsche it needs a king",
+        "For Mill the clash is private, for Nietzsche it is in the press"
+       ],
+       "why": "Mill wants opponents so that a view is understood. Nietzsche's slave morality only exists because it has somebody to reject."
+      }
+     },
+     {
+      "from": "st111111112222-0",
+      "to": "st111111112222-1",
+      "how": "Both are in the same book, so this is not a connection between sets."
+     }
+    ]
+   }
+  },
+  {
+   "id": "44444444-2222-4333-8444-555555555555",
+   "kind": "more",
+   "created_at": "2026-12-20T10:03:00.000000+00:00",
+   "body": {
+    "lessonId": "st222222222222-0",
+    "items": [
+     {
+      "title": "Ressentiment",
+      "text": "The word philosophers use for a lasting anger at somebody you blame for your own frustration, which can turn into a set of values.",
+      "url": "https://en.wikipedia.org/wiki/Ressentiment",
+      "source": "Wikipedia"
+     },
+     {
+      "title": "No address",
+      "text": "Left out, since nobody could check it.",
+      "url": "http://example.com",
+      "source": "Nowhere"
+     }
+    ]
+   }
+  },
+  {
+   "id": "55555555-2222-4333-8444-555555555555",
+   "kind": "answer",
+   "created_at": "2026-12-21T09:00:00.000000+00:00",
+   "body": {
+    "cardId": "st111111112222-0-0",
+    "grade": "good"
+   }
+  },
+  {
+   "id": "66666666-2222-4333-8444-555555555555",
+   "kind": "lessons",
+   "created_at": "2026-12-21T10:00:00.000000+00:00",
+   "body": {
+    "setId": "liberty",
+    "pageIds": [
+     "lp3"
+    ],
+    "themes": [
+     {
+      "addTo": "st111111112222-1",
+      "title": "",
+      "idea": "",
+      "teach": "",
+      "pageIds": [
+       "lp3"
+      ],
+      "questions": [
+       {
+        "form": "why",
+        "concept": "Losing the truth",
+        "question": "In On Liberty, why does Mill say that banning a false opinion still does harm?",
+        "answer": "We lose the clearer grasp of truth that comes from facing error",
+        "wrong": [
+         "The people who hold it will turn to violence against the state",
+         "False opinions usually turn out to be true a generation later",
+         "The government wastes money and effort on policing what people say"
+        ],
+        "why": "Mill thinks a true belief stays sharp only when it is tested. Whether the banned view later proves right is a separate case.",
+        "hint": "Think about what happens to a belief nobody argues with.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "compare",
+        "concept": "Two tyrannies",
+        "question": "Which two kinds of tyranny does Mill say people need protection from?",
+        "answer": "The government's, and that of common opinion and feeling",
+        "wrong": [
+         "The church's, and that of wealthy landowners",
+         "The army's, and that of foreign governments",
+         "The family's, and that of schools and teachers"
+        ],
+        "why": "Mill's warning is that society can press on a person without passing a single law.",
+        "pageId": "lp3"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "77777777-2222-4333-8444-555555555555",
+   "kind": "lessons",
+   "by": "device",
+   "created_at": "2026-12-21T11:00:00.000000+00:00",
+   "body": {
+    "setId": "econ",
+    "pageIds": [
+     "ep1"
+    ],
+    "themes": [
+     {
+      "title": "Price Elasticity",
+      "idea": "Elasticity measures how strongly buyers react when a price changes.",
+      "teach": "It compares two percentages.",
+      "pageIds": [
+       "ep1"
+      ],
+      "questions": [
+       {
+        "form": "recall",
+        "question": "What does price elasticity of demand measure, and who pays more of a tax?",
+        "answer": "It measures how strongly buyers react to a price change. The less elastic side carries more of a tax.",
+        "points": [
+         "How strongly buyers react to price",
+         "The less elastic side pays more of a tax"
+        ],
+        "pageId": "ep1"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "88888888-2222-4333-8444-555555555555",
+   "kind": "lessons",
+   "created_at": "2026-12-21T12:00:00.000000+00:00",
+   "body": {
+    "setId": "gone",
+    "pageIds": [
+     "x"
+    ],
+    "themes": [
+     {
+      "title": "Silencing an Opinion",
+      "idea": "Silencing an opinion harms everyone, because we lose either the truth or a clearer grasp of it.",
+      "teach": "John Stuart Mill asks who is hurt when one opinion is banned. If the banned opinion is right, everybody loses the chance to swap a mistake for the truth. If it is wrong, we still lose something nearly as good: seeing the truth collide with a mistake, which keeps our own beliefs sharp and alive.",
+      "quote": {
+       "text": "if wrong, they lose, what is almost as great a benefit, the clearer perception and livelier impression of truth, produced by its collision with error.",
+       "pageId": "lp1"
+      },
+      "pageIds": [
+       "lp1"
+      ],
+      "questions": [
+       {
+        "form": "why",
+        "concept": "Losing the truth",
+        "question": "In On Liberty, why does Mill say that banning a false opinion still does harm?",
+        "answer": "We lose the clearer grasp of truth that comes from facing error",
+        "wrong": [
+         "The people who hold it will turn to violence against the state",
+         "False opinions usually turn out to be true a generation later",
+         "The government wastes money and effort on policing what people say"
+        ],
+        "why": "Mill thinks a true belief stays sharp only when it is tested. Whether the banned view later proves right is a separate case.",
+        "hint": "Think about what happens to a belief nobody argues with.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "effect",
+        "concept": "Who is robbed",
+        "question": "According to John Stuart Mill, who loses the most when an opinion is silenced?",
+        "answer": "The people who disagree with it",
+        "wrong": [
+         "The person who wanted to say it",
+         "The officials who banned it",
+         "The friends of the person silenced"
+        ],
+        "why": "Mill says dissenters lose even more than believers, since they miss the chance to correct or strengthen their own view.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "example",
+        "concept": "Collision with error",
+        "question": "Which case shows Mill's idea that truth needs to collide with error?",
+        "answer": "A doctor defends vaccines against a skeptic and understands them better",
+        "wrong": [
+         "A school removes a wrong fact from a textbook so nobody reads it",
+         "A judge refuses to hear a witness who is known to be a liar",
+         "A teacher repeats the right answer until the whole class knows it"
+        ],
+        "why": "The doctor's belief gets clearer because it was challenged. The other three protect the truth by keeping the mistake out of sight.",
+        "pageId": "lp1"
+       },
+       {
+        "form": "recall",
+        "concept": "Silencing an opinion",
+        "question": "Explain Mill's argument that silencing an opinion robs everyone, whether the opinion is right or wrong.",
+        "answer": "If the opinion is right, people lose the chance to trade a mistake for the truth. If it is wrong, they lose the sharper understanding that comes from seeing truth meet error.",
+        "points": [
+         "If it is right, we lose the chance to correct ourselves",
+         "If it is wrong, we lose a clearer grasp of the truth",
+         "Those who disagree lose even more than those who agree"
+        ],
+        "hint": "Take the two cases one at a time: it is right, or it is wrong.",
+        "pageId": "lp1"
+       }
+      ],
+      "more": [
+       {
+        "title": "Marketplace of ideas",
+        "text": "The view that the truth wins out when ideas compete in open discussion. It is often traced to Mill and to John Milton's Areopagitica of 1644.",
+        "url": "https://en.wikipedia.org/wiki/Marketplace_of_ideas",
+        "source": "Wikipedia"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "aaaaaaaa-2222-4333-8444-555555555555",
+   "kind": "answer",
+   "created_at": "2026-12-21T12:30:00.000000+00:00",
+   "body": {
+    "cardId": "st777777772222-0-0",
+    "grade": "good"
+   }
+  },
+  {
+   "id": "bbbbbbbb-2222-4333-8444-555555555555",
+   "kind": "lessons",
+   "created_at": "2026-12-21T12:40:00.000000+00:00",
+   "body": {
+    "setId": "econ",
+    "pageIds": [
+     "ep1"
+    ],
+    "themes": [
+     {
+      "title": "Buyers Who Can Leave",
+      "idea": "Buyers react more to a price rise when they have other ways to get what they need.",
+      "teach": "Elasticity compares two percentages: how much sales fall and how much the price rose. When close substitutes exist, buyers leave and sales fall by more. When they have nowhere to go, they pay.",
+      "pageIds": [
+       "ep1"
+      ],
+      "questions": [
+       {
+        "form": "recall",
+        "concept": "Elasticity",
+        "question": "Explain what makes buyers react strongly to a price rise.",
+        "answer": "They react strongly when they can switch to something else, wait, or do without it.",
+        "points": [
+         "Close substitutes to switch to",
+         "Time to wait or adjust",
+         "Not a necessity"
+        ],
+        "pageId": "ep1"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "99999999-2222-4333-8444-555555555555",
+   "kind": "something-newer",
+   "created_at": "2026-12-21T13:00:00.000000+00:00",
+   "body": {}
+  }
+ ],
+ "blank": [
+  {
+   "projectId": "liberty",
+   "text": "",
+   "themes": []
+  },
+  {
+   "projectId": "liberty",
+   "text": "When an opinion is silenced everybody loses, because even a wrong one makes the truth clearer when they collide.",
+   "themes": [
+    "st111111112222-0"
+   ]
+  },
+  {
+   "projectId": "liberty",
+   "text": "Mill says you only know your own side once you can answer the reasons on the other side. And silencing people robs us of the truth.",
+   "themes": [
+    "st111111112222-0",
+    "st111111112222-1"
+   ]
+  },
+  {
+   "projectId": "morals",
+   "text": "Weak people were angry at the strong and took revenge with new values that call the strong evil.",
+   "themes": [
+    "st222222222222-0"
+   ]
+  },
+  {
+   "projectId": "morals",
+   "text": "I only remember that it was about history and religion.",
+   "themes": []
+  }
+ ],
+ "covered": [
+  {
+   "question": "Explain Mill's argument that silencing an opinion robs everyone, whether the opinion is right or wrong.",
+   "points": [
+    "If it is right, we lose the chance to correct ourselves",
+    "If it is wrong, we lose a clearer grasp of the truth",
+    "Those who disagree lose even more than those who agree"
+   ],
+   "text": "If it is right nobody gets the chance to correct a mistake. If it is wrong we lose a clearer grasp of what is true.",
+   "covered": [
+    true,
+    true,
+    false
+   ]
+  },
+  {
+   "question": "Explain Mill's argument that silencing an opinion robs everyone, whether the opinion is right or wrong.",
+   "points": [
+    "If it is right, we lose the chance to correct ourselves",
+    "If it is wrong, we lose a clearer grasp of the truth",
+    "Those who disagree lose even more than those who agree"
+   ],
+   "text": "Silencing an opinion robs everyone.",
+   "covered": [
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "question": "How does Nietzsche explain where slave morality comes from?",
+   "points": [
+    "It starts from people who cannot act",
+    "Resentment turns into revenge through values",
+    "The strong become evil, the weak become good"
+   ],
+   "text": "People who could not act felt resentment. The strong were called evil and the weak good.",
+   "covered": [
+    true,
+    false,
+    true
+   ]
+  },
+  {
+   "question": "What does Mill think you must do before you can say you know your own side of an argument?",
+   "points": [
+    "Know the other side's reasons",
+    "Be able to answer them",
+    "Otherwise you have no ground to prefer your own"
+   ],
+   "text": "",
+   "covered": [
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "question": "When did the First World War begin, and when did it end?",
+   "points": [
+    "1914",
+    "1918"
+   ],
+   "text": "It began in 1914 and went on until 1918.",
+   "covered": [
+    true,
+    true
+   ]
+  },
+  {
+   "question": "How did the war in Europe begin, and how did it end?",
+   "points": [
+    "Germany invaded Poland in 1939",
+    "Berlin fell in 1945"
+   ],
+   "text": "Germany invaded Poland in 1945, and then Berlin fell.",
+   "covered": [
+    false,
+    true
+   ]
+  },
+  {
+   "question": "What did the famine do to the villages?",
+   "points": [
+    "More than 3 million people left them"
+   ],
+   "text": "three million people had to leave",
+   "covered": [
+    true
+   ]
+  },
+  {
+   "question": "What happened in September 1939?",
+   "points": [
+    "Germany invaded Poland in 1939"
+   ],
+   "text": "Germany invaded Poland in 1945.",
+   "covered": [
+    false
+   ]
+  },
+  {
+   "question": "What happened in September 1939?",
+   "points": [
+    "Germany invaded Poland in 1939"
+   ],
+   "text": "Germany invaded Poland.",
+   "covered": [
+    true
+   ]
+  }
+ ],
+ "after": {
+  "projects": [
+   {
+    "id": "liberty",
+    "written": [
+     "lp1",
+     "lp2",
+     "lp3"
+    ],
+    "about": true,
+    "focusAsked": true
+   },
+   {
+    "id": "morals",
+    "written": [
+     "mp1"
+    ],
+    "about": false,
+    "focusAsked": true
+   },
+   {
+    "id": "econ",
+    "written": [
+     "ep1"
+    ],
+    "about": false,
+    "focusAsked": true
+   }
+  ],
+  "lessons": [
+   {
+    "id": "stbbbbbbbb2222-0",
+    "title": "Buyers Who Can Leave",
+    "order": 0,
+    "by": "assistant",
+    "pages": [
+     "ep1"
+    ],
+    "more": [],
+    "links": []
+   },
+   {
+    "id": "eOld",
+    "title": "Elasticity & Price",
+    "order": 1,
+    "by": "",
+    "pages": [],
+    "more": [],
+    "links": []
+   },
+   {
+    "id": "st111111112222-0",
+    "title": "Silencing an Opinion",
+    "order": 0,
+    "by": "assistant",
+    "pages": [
+     "lp1"
+    ],
+    "more": [
+     "st111111112222-0-m0"
+    ],
+    "links": [
+     "st333333332222-l1>st222222222222-0"
+    ]
+   },
+   {
+    "id": "lQuotes",
+    "title": "Quotes",
+    "order": 1,
+    "by": "",
+    "pages": [],
+    "more": [],
+    "links": []
+   },
+   {
+    "id": "st111111112222-1",
+    "title": "Knowing the Other Side",
+    "order": 2,
+    "by": "assistant",
+    "pages": [
+     "lp2",
+     "lp3",
+     "lp1"
+    ],
+    "more": [],
+    "links": []
+   },
+   {
+    "id": "lDone",
+    "title": "Prevailing Opinion",
+    "order": 3,
+    "by": "",
+    "pages": [],
+    "more": [],
+    "links": []
+   },
+   {
+    "id": "st222222222222-0",
+    "title": "Resentment Creates Values",
+    "order": 0,
+    "by": "assistant",
+    "pages": [
+     "mp1"
+    ],
+    "more": [
+     "st444444442222-m0"
+    ],
+    "links": []
+   }
+  ],
+  "cards": [
+   {
+    "id": "c3",
+    "lessonId": "lDone",
+    "form": "",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "review",
+    "reps": 2,
+    "due": "2026-12-04T05:00:00.000Z"
+   },
+   {
+    "id": "c5",
+    "lessonId": "eOld",
+    "form": "",
+    "wrong": 0,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-01T12:00:00.000Z"
+   },
+   {
+    "id": "c6",
+    "lessonId": "stbbbbbbbb2222-0",
+    "form": "",
+    "wrong": 0,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-01T12:00:00.000Z"
+   },
+   {
+    "id": "cq",
+    "lessonId": "lQuotes",
+    "form": "",
+    "wrong": 0,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-01T12:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-0-0",
+    "lessonId": "st111111112222-0",
+    "form": "why",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "review",
+    "reps": 1,
+    "due": "2026-12-22T05:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-0-1",
+    "lessonId": "st111111112222-0",
+    "form": "effect",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-0-2",
+    "lessonId": "st111111112222-0",
+    "form": "example",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-0-3",
+    "lessonId": "st111111112222-0",
+    "form": "recall",
+    "wrong": 0,
+    "points": 3,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-1-0",
+    "lessonId": "st111111112222-1",
+    "form": "why",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-1-1",
+    "lessonId": "st111111112222-1",
+    "form": "apply",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-1-2",
+    "lessonId": "st111111112222-1",
+    "form": "effect",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st111111112222-1-3",
+    "lessonId": "st111111112222-1",
+    "form": "recall",
+    "wrong": 0,
+    "points": 3,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:00:00.000Z"
+   },
+   {
+    "id": "st222222222222-0-0",
+    "lessonId": "st222222222222-0",
+    "form": "why",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:01:00.000Z"
+   },
+   {
+    "id": "st222222222222-0-1",
+    "lessonId": "st222222222222-0",
+    "form": "compare",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:01:00.000Z"
+   },
+   {
+    "id": "st222222222222-0-2",
+    "lessonId": "st222222222222-0",
+    "form": "example",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:01:00.000Z"
+   },
+   {
+    "id": "st222222222222-0-3",
+    "lessonId": "st222222222222-0",
+    "form": "recall",
+    "wrong": 0,
+    "points": 3,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:01:00.000Z"
+   },
+   {
+    "id": "st333333332222-l1-q",
+    "lessonId": "st111111112222-0",
+    "form": "connect",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "st333333332222-l1",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-20T10:02:00.000Z"
+   },
+   {
+    "id": "st666666662222-0-0",
+    "lessonId": "st111111112222-1",
+    "form": "why",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-21T10:00:00.000Z"
+   },
+   {
+    "id": "st666666662222-0-1",
+    "lessonId": "st111111112222-1",
+    "form": "compare",
+    "wrong": 3,
+    "points": 0,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-21T10:00:00.000Z"
+   },
+   {
+    "id": "st777777772222-0-0",
+    "lessonId": "stbbbbbbbb2222-0",
+    "form": "recall",
+    "wrong": 0,
+    "points": 2,
+    "linkId": "",
+    "state": "review",
+    "reps": 1,
+    "due": "2026-12-22T05:00:00.000Z"
+   },
+   {
+    "id": "stbbbbbbbb2222-0-0",
+    "lessonId": "stbbbbbbbb2222-0",
+    "form": "recall",
+    "wrong": 0,
+    "points": 3,
+    "linkId": "",
+    "state": "new",
+    "reps": 0,
+    "due": "2026-12-21T12:40:00.000Z"
+   }
+  ],
+  "drills": [
+   {
+    "id": "st111111112222-0",
+    "steps": [
+     "teach:st111111112222-0",
+     "choice:st111111112222-0-0",
+     "choice:st111111112222-0-1",
+     "choice:st111111112222-0-2",
+     "choice:st333333332222-l1-q",
+     "recall:st111111112222-0-3"
+    ]
+   },
+   {
+    "id": "st111111112222-1",
+    "steps": [
+     "teach:st111111112222-1",
+     "choice:st111111112222-1-0",
+     "choice:st111111112222-1-1",
+     "choice:st111111112222-1-2",
+     "choice:st666666662222-0-0",
+     "choice:st666666662222-0-1",
+     "recall:st111111112222-1-3"
+    ]
+   },
+   {
+    "id": "st222222222222-0",
+    "steps": [
+     "teach:st222222222222-0",
+     "choice:st222222222222-0-0",
+     "choice:st222222222222-0-1",
+     "choice:st222222222222-0-2",
+     "recall:st222222222222-0-3"
+    ]
+   },
+   {
+    "id": "stbbbbbbbb2222-0",
+    "steps": [
+     "teach:stbbbbbbbb2222-0",
+     "recall:st777777772222-0-0",
+     "recall:stbbbbbbbb2222-0-0"
+    ]
+   }
+  ]
+ },
+ "schedule": [
+  {
+   "srs": {
+    "state": "new",
+    "ease": 2.5,
+    "interval": 0,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 0,
+    "lapses": 0
+   },
+   "grades": [
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good",
+    "good"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 3650,
+    "reps": 25,
+    "lapses": 0,
+    "ease": 2.5
+   }
+  },
+  {
+   "srs": {
+    "state": "new",
+    "ease": 2.5,
+    "interval": 0,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 0,
+    "lapses": 0
+   },
+   "grades": [
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy",
+    "easy"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 3650,
+    "reps": 30,
+    "lapses": 0,
+    "ease": 3
+   }
+  },
+  {
+   "srs": {
+    "state": "review",
+    "ease": 2.5,
+    "interval": 100000000,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 24,
+    "lapses": 0
+   },
+   "grades": [
+    "hard"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 3650,
+    "reps": 25,
+    "lapses": 0,
+    "ease": 2.35
+   }
+  },
+  {
+   "srs": {
+    "state": "review",
+    "ease": 2.5,
+    "interval": 100000000,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 24,
+    "lapses": 0
+   },
+   "grades": [
+    "again"
+   ],
+   "after": {
+    "state": "learning",
+    "interval": 0,
+    "reps": 0,
+    "lapses": 1,
+    "ease": 2.3
+   }
+  },
+  {
+   "srs": {
+    "state": "review",
+    "ease": 1.3,
+    "interval": 3000,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 9,
+    "lapses": 0
+   },
+   "grades": [
+    "hard"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 3120,
+    "reps": 10,
+    "lapses": 0,
+    "ease": 1.3
+   }
+  },
+  {
+   "srs": {
+    "state": "review",
+    "ease": 2.5,
+    "interval": 0,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 5,
+    "lapses": 0
+   },
+   "grades": [
+    "good"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 3,
+    "reps": 6,
+    "lapses": 0,
+    "ease": 2.5
+   }
+  },
+  {
+   "srs": {
+    "state": "new",
+    "ease": 2.5,
+    "interval": 0,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 0,
+    "lapses": 0
+   },
+   "grades": [
+    "good",
+    "good",
+    "good",
+    "again",
+    "good",
+    "good",
+    "good"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 7,
+    "reps": 3,
+    "lapses": 1,
+    "ease": 2.3
+   }
+  },
+  {
+   "srs": {
+    "state": "new",
+    "ease": 2.5,
+    "interval": 0,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 0,
+    "lapses": 0
+   },
+   "grades": [
+    "hard",
+    "hard",
+    "hard",
+    "hard",
+    "hard",
+    "easy",
+    "hard",
+    "easy",
+    "easy",
+    "good"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 471,
+    "reps": 10,
+    "lapses": 0,
+    "ease": 2.05
+   }
+  },
+  {
+   "srs": {
+    "state": "new",
+    "ease": 2.5,
+    "interval": 0,
+    "due": "2026-12-25T05:00:00.000Z",
+    "reps": 0,
+    "lapses": 0
+   },
+   "grades": [
+    "hard",
+    "hard",
+    "hard",
+    "hard",
+    "hard",
+    "easy",
+    "hard",
+    "easy",
+    "easy",
+    "good",
+    "good"
+   ],
+   "after": {
+    "state": "review",
+    "interval": 966,
+    "reps": 11,
+    "lapses": 0,
+    "ease": 2.05
+   }
+  }
+ ],
+ "merge": {
+  "local": {
+   "version": 1,
+   "profile": {
+    "onboarded": true,
+    "bringing": [
+     "books"
+    ],
+    "goals": [
+     "ideas"
+    ],
+    "practice": [
+     "tap"
+    ],
+    "dailyGoalXP": 20
+   },
+   "stats": {
+    "xp": 0,
+    "streak": 0,
+    "longestStreak": 0,
+    "freezes": 0,
+    "dayXP": {}
+   },
+   "projects": [
+    {
+     "id": "m1",
+     "title": "Book m1",
+     "color": "blue",
+     "createdAt": "2026-12-01T12:00:00.000Z",
+     "focus": "ideas",
+     "quotesAsked": true,
+     "type": "book",
+     "written": [
+      "a"
+     ],
+     "about": {
+      "text": "The older line.",
+      "at": "2026-12-20T10:00:00.000000+00:00"
+     }
+    },
+    {
+     "id": "m2",
+     "title": "Book m2",
+     "color": "blue",
+     "createdAt": "2026-12-01T12:00:00.000Z",
+     "focus": "ideas",
+     "quotesAsked": true,
+     "type": "book"
+    }
+   ],
+   "pages": [],
+   "lessons": [
+    {
+     "id": "t1",
+     "projectId": "m1",
+     "title": "Theme t1",
+     "summary": "One idea.",
+     "kind": "theme",
+     "order": 0,
+     "level": 0,
+     "sessions": 0,
+     "conceptsWritten": true,
+     "by": "assistant",
+     "idea": "One idea.",
+     "teach": "One text.",
+     "pageIds": [
+      "a"
+     ],
+     "more": [
+      {
+       "id": "lk-1",
+       "title": "Item 1",
+       "text": "Looked up.",
+       "url": "https://example.org/1",
+       "source": "Wikipedia",
+       "at": "2026-12-01T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-2",
+       "title": "Item 2",
+       "text": "Looked up.",
+       "url": "https://example.org/2",
+       "source": "Wikipedia",
+       "at": "2026-12-02T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-3",
+       "title": "Item 3",
+       "text": "Looked up.",
+       "url": "https://example.org/3",
+       "source": "Wikipedia",
+       "at": "2026-12-03T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-4",
+       "title": "Item 4",
+       "text": "Looked up.",
+       "url": "https://example.org/4",
+       "source": "Wikipedia",
+       "at": "2026-12-04T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-5",
+       "title": "Item 5",
+       "text": "Looked up.",
+       "url": "https://example.org/5",
+       "source": "Wikipedia",
+       "at": "2026-12-05T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-6",
+       "title": "Item 6",
+       "text": "Looked up.",
+       "url": "https://example.org/6",
+       "source": "Wikipedia",
+       "at": "2026-12-06T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-7",
+       "title": "Item 7",
+       "text": "Looked up.",
+       "url": "https://example.org/7",
+       "source": "Wikipedia",
+       "at": "2026-12-07T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-8",
+       "title": "Item 8",
+       "text": "Looked up.",
+       "url": "https://example.org/8",
+       "source": "Wikipedia",
+       "at": "2026-12-08T10:00:00.000000+00:00"
+      }
+     ],
+     "links": [
+      {
+       "id": "x",
+       "lessonId": "elsewhere",
+       "how": "They meet."
+      }
+     ]
+    },
+    {
+     "id": "t2",
+     "projectId": "m1",
+     "title": "Theme t2",
+     "summary": "Two.",
+     "kind": "theme",
+     "order": 1,
+     "level": 0,
+     "sessions": 0,
+     "conceptsWritten": true,
+     "by": "assistant",
+     "idea": "Two.",
+     "teach": "Two.",
+     "more": [
+      {
+       "id": "o1",
+       "title": "Item u",
+       "text": "Looked up.",
+       "url": "https://example.org/u",
+       "source": "Wikipedia",
+       "at": "2026-12-05T10:00:00.000000+00:00"
+      },
+      {
+       "id": "o2",
+       "title": "Item v",
+       "text": "Looked up.",
+       "url": "https://example.org/v",
+       "source": "Wikipedia",
+       "at": "2026-12-06T10:00:00.000000+00:00"
+      }
+     ]
+    },
+    {
+     "id": "t3",
+     "projectId": "m1",
+     "title": "Theme t3",
+     "summary": "The first claim.",
+     "kind": "theme",
+     "order": 2,
+     "level": 0,
+     "sessions": 0,
+     "conceptsWritten": true,
+     "by": "assistant",
+     "idea": "The first claim.",
+     "teach": "The first text.",
+     "pageIds": [
+      "a"
+     ]
+    }
+   ],
+   "cards": [
+    {
+     "id": "missed-here",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why missed-here? Because.",
+     "question": "Why missed-here?",
+     "answer": "Because.",
+     "concept": "missed-here",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "learning",
+      "ease": 2.3,
+      "interval": 0,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 0,
+      "lapses": 1
+     },
+     "answered": "2026-12-22T09:00:00.000Z"
+    },
+    {
+     "id": "missed-there",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why missed-there? Because.",
+     "question": "Why missed-there?",
+     "answer": "Because.",
+     "concept": "missed-there",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 9,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 3,
+      "lapses": 0
+     },
+     "answered": "2026-12-10T10:00:00.000000+00:00"
+    },
+    {
+     "id": "uncounted",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why uncounted? Because.",
+     "question": "Why uncounted?",
+     "answer": "Because.",
+     "concept": "uncounted",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 3,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 1,
+      "lapses": 0
+     }
+    },
+    {
+     "id": "same-answer",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why same-answer? Because.",
+     "question": "Why same-answer?",
+     "answer": "Because.",
+     "concept": "same-answer",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 6,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 2,
+      "lapses": 0
+     },
+     "answered": "2026-12-12T10:00:00.000000+00:00"
+    },
+    {
+     "id": "turned-down",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why turned-down? Because.",
+     "question": "Why turned-down?",
+     "answer": "Because.",
+     "concept": "turned-down",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 3,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 1,
+      "lapses": 0
+     }
+    },
+    {
+     "id": "same-ms",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "same-ms? Yes.",
+     "question": "same-ms?",
+     "answer": "Yes.",
+     "by": "assistant",
+     "form": "why",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 3,
+      "due": "2026-12-29T05:00:00.000Z",
+      "reps": 2,
+      "lapses": 0
+     },
+     "answered": "2026-12-26T09:00:00.123Z"
+    },
+    {
+     "id": "same-moment",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "same-moment? Yes.",
+     "question": "same-moment?",
+     "answer": "Yes.",
+     "by": "assistant",
+     "form": "why",
+     "srs": {
+      "state": "learning",
+      "ease": 2.3,
+      "interval": 0,
+      "due": "2026-12-26T09:10:00.000Z",
+      "reps": 0,
+      "lapses": 1
+     },
+     "answered": "2026-12-26T09:00:00.120Z"
+    }
+   ]
+  },
+  "copy": {
+   "version": 1,
+   "profile": {
+    "onboarded": true,
+    "bringing": [
+     "books"
+    ],
+    "goals": [
+     "ideas"
+    ],
+    "practice": [
+     "tap"
+    ],
+    "dailyGoalXP": 20
+   },
+   "stats": {
+    "xp": 0,
+    "streak": 0,
+    "longestStreak": 0,
+    "freezes": 0,
+    "dayXP": {}
+   },
+   "projects": [
+    {
+     "id": "m1",
+     "title": "Book m1",
+     "color": "blue",
+     "createdAt": "2026-12-01T12:00:00.000Z",
+     "focus": "ideas",
+     "quotesAsked": true,
+     "type": "book",
+     "written": [
+      "b",
+      "a"
+     ],
+     "about": {
+      "text": "The newer line.",
+      "sources": [
+       {
+        "title": "A page",
+        "url": "https://example.org/about"
+       }
+      ],
+      "at": "2026-12-21T10:00:00.000000+00:00"
+     }
+    },
+    {
+     "id": "m2",
+     "title": "Book m2",
+     "color": "blue",
+     "createdAt": "2026-12-01T12:00:00.000Z",
+     "focus": "ideas",
+     "quotesAsked": true,
+     "type": "book",
+     "written": [
+      "c"
+     ],
+     "about": {
+      "text": "Only there.",
+      "at": "2026-12-19T10:00:00.000000+00:00"
+     },
+     "focusAsked": true
+    }
+   ],
+   "pages": [],
+   "lessons": [
+    {
+     "id": "t1",
+     "projectId": "m1",
+     "title": "Theme t1",
+     "summary": "One idea.",
+     "kind": "theme",
+     "order": 0,
+     "level": 0,
+     "sessions": 0,
+     "conceptsWritten": true,
+     "by": "assistant",
+     "idea": "One idea.",
+     "teach": "One text.",
+     "pageIds": [
+      "a"
+     ],
+     "more": [
+      {
+       "id": "lk-2",
+       "title": "Item 2",
+       "text": "Looked up.",
+       "url": "https://example.org/2",
+       "source": "Wikipedia",
+       "at": "2026-12-02T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-3",
+       "title": "Item 3",
+       "text": "Looked up.",
+       "url": "https://example.org/3",
+       "source": "Wikipedia",
+       "at": "2026-12-03T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-4",
+       "title": "Item 4",
+       "text": "Looked up.",
+       "url": "https://example.org/4",
+       "source": "Wikipedia",
+       "at": "2026-12-04T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-5",
+       "title": "Item 5",
+       "text": "Looked up.",
+       "url": "https://example.org/5",
+       "source": "Wikipedia",
+       "at": "2026-12-05T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-6",
+       "title": "Item 6",
+       "text": "Looked up.",
+       "url": "https://example.org/6",
+       "source": "Wikipedia",
+       "at": "2026-12-06T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-7",
+       "title": "Item 7",
+       "text": "Looked up.",
+       "url": "https://example.org/7",
+       "source": "Wikipedia",
+       "at": "2026-12-07T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-8",
+       "title": "Item 8",
+       "text": "Looked up.",
+       "url": "https://example.org/8",
+       "source": "Wikipedia",
+       "at": "2026-12-08T10:00:00.000000+00:00"
+      },
+      {
+       "id": "lk-9",
+       "title": "Item 9",
+       "text": "Looked up.",
+       "url": "https://example.org/9",
+       "source": "Wikipedia",
+       "at": "2026-12-09T10:00:00.000000+00:00"
+      }
+     ],
+     "links": [
+      {
+       "id": "y",
+       "lessonId": "elsewhere",
+       "how": "They meet."
+      }
+     ]
+    },
+    {
+     "id": "t2",
+     "projectId": "m1",
+     "title": "Theme t2",
+     "summary": "Two.",
+     "kind": "theme",
+     "order": 1,
+     "level": 0,
+     "sessions": 0,
+     "conceptsWritten": true,
+     "by": "assistant",
+     "idea": "Two.",
+     "teach": "Two.",
+     "more": [
+      {
+       "id": "n1",
+       "title": "Item u",
+       "text": "Looked up.",
+       "url": "https://example.org/u",
+       "source": "Wikipedia",
+       "at": "2026-12-07T10:00:00.000000+00:00"
+      }
+     ]
+    },
+    {
+     "id": "t3",
+     "projectId": "m1",
+     "title": "Theme t3",
+     "summary": "The second claim.",
+     "kind": "theme",
+     "order": 2,
+     "level": 0,
+     "sessions": 0,
+     "conceptsWritten": true,
+     "by": "assistant",
+     "idea": "The second claim.",
+     "teach": "The second text.",
+     "pageIds": [
+      "a",
+      "b"
+     ],
+     "textAt": "2026-12-21T10:00:00.000000+00:00"
+    }
+   ],
+   "cards": [
+    {
+     "id": "missed-here",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why missed-here? Because.",
+     "question": "Why missed-here?",
+     "answer": "Because.",
+     "concept": "missed-here",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 9,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 3,
+      "lapses": 0
+     }
+    },
+    {
+     "id": "missed-there",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why missed-there? Because.",
+     "question": "Why missed-there?",
+     "answer": "Because.",
+     "concept": "missed-there",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "learning",
+      "ease": 2.3,
+      "interval": 0,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 0,
+      "lapses": 1
+     },
+     "answered": "2026-12-21T10:00:00.000000+00:00"
+    },
+    {
+     "id": "uncounted",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why uncounted? Because.",
+     "question": "Why uncounted?",
+     "answer": "Because.",
+     "concept": "uncounted",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 12,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 4,
+      "lapses": 0
+     }
+    },
+    {
+     "id": "same-answer",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why same-answer? Because.",
+     "question": "Why same-answer?",
+     "answer": "Because.",
+     "concept": "same-answer",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 9,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 3,
+      "lapses": 0
+     },
+     "answered": "2026-12-12T10:00:00.000000+00:00"
+    },
+    {
+     "id": "turned-down",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "Why turned-down? Because.",
+     "question": "Why turned-down?",
+     "answer": "Because.",
+     "concept": "turned-down",
+     "by": "assistant",
+     "form": "recall",
+     "srs": {
+      "state": "new",
+      "ease": 2.5,
+      "interval": 0,
+      "due": "2026-12-25T05:00:00.000Z",
+      "reps": 0,
+      "lapses": 0
+     },
+     "bad": true
+    },
+    {
+     "id": "same-ms",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "same-ms? Yes.",
+     "question": "same-ms?",
+     "answer": "Yes.",
+     "by": "assistant",
+     "form": "why",
+     "srs": {
+      "state": "learning",
+      "ease": 2.3,
+      "interval": 0,
+      "due": "2026-12-26T09:10:00.000Z",
+      "reps": 0,
+      "lapses": 1
+     },
+     "answered": "2026-12-26T09:00:00.1234+00:00"
+    },
+    {
+     "id": "same-moment",
+     "lessonId": "t1",
+     "projectId": "m1",
+     "kind": "fact",
+     "statement": "same-moment? Yes.",
+     "question": "same-moment?",
+     "answer": "Yes.",
+     "by": "assistant",
+     "form": "why",
+     "srs": {
+      "state": "review",
+      "ease": 2.5,
+      "interval": 3,
+      "due": "2026-12-29T05:00:00.000Z",
+      "reps": 2,
+      "lapses": 0
+     },
+     "answered": "2026-12-26T09:00:00.12+00:00"
+    }
+   ]
+  },
+  "after": {
+   "projects": [
+    {
+     "id": "m1",
+     "written": [
+      "a",
+      "b"
+     ],
+     "about": "The newer line.",
+     "focusAsked": false
+    },
+    {
+     "id": "m2",
+     "written": [
+      "c"
+     ],
+     "about": "Only there.",
+     "focusAsked": true
+    }
+   ],
+   "lessons": [
+    {
+     "id": "t1",
+     "idea": "One idea.",
+     "teach": "One text.",
+     "pages": [
+      "a"
+     ],
+     "more": [
+      "lk-2",
+      "lk-3",
+      "lk-4",
+      "lk-5",
+      "lk-6",
+      "lk-7",
+      "lk-8",
+      "lk-9"
+     ],
+     "links": [
+      "x",
+      "y"
+     ]
+    },
+    {
+     "id": "t2",
+     "idea": "Two.",
+     "teach": "Two.",
+     "pages": [],
+     "more": [
+      "o2",
+      "n1"
+     ],
+     "links": []
+    },
+    {
+     "id": "t3",
+     "idea": "The second claim.",
+     "teach": "The second text.",
+     "pages": [
+      "a",
+      "b"
+     ],
+     "more": [],
+     "links": []
+    }
+   ],
+   "cards": [
+    {
+     "id": "missed-here",
+     "state": "learning",
+     "reps": 0,
+     "lapses": 1,
+     "answered": "2026-12-22T09:00:00.000Z",
+     "bad": false
+    },
+    {
+     "id": "missed-there",
+     "state": "learning",
+     "reps": 0,
+     "lapses": 1,
+     "answered": "2026-12-21T10:00:00.000000+00:00",
+     "bad": false
+    },
+    {
+     "id": "uncounted",
+     "state": "review",
+     "reps": 4,
+     "lapses": 0,
+     "answered": "",
+     "bad": false
+    },
+    {
+     "id": "same-answer",
+     "state": "review",
+     "reps": 3,
+     "lapses": 0,
+     "answered": "2026-12-12T10:00:00.000000+00:00",
+     "bad": false
+    },
+    {
+     "id": "turned-down",
+     "state": "review",
+     "reps": 1,
+     "lapses": 0,
+     "answered": "",
+     "bad": true
+    },
+    {
+     "id": "same-ms",
+     "state": "learning",
+     "reps": 0,
+     "lapses": 1,
+     "answered": "2026-12-26T09:00:00.1234+00:00",
+     "bad": false
+    },
+    {
+     "id": "same-moment",
+     "state": "review",
+     "reps": 2,
+     "lapses": 0,
+     "answered": "2026-12-26T09:00:00.12+00:00",
+     "bad": false
+    }
+   ]
+  }
+ }
+}

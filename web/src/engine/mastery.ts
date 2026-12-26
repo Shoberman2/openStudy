@@ -140,7 +140,10 @@ export type TopicEvidence = {
   reviewDue: number;
 };
 
-/** A topic's evidence: only cards that have been studied in the proof lane count (spec 26). */
+/**
+ * A topic's evidence: only cards that have been studied in the proof lane count (spec 26). A written
+ * question is marked by the learner, so it proves nothing and holds no topic back (spec 54).
+ */
 export function topicEvidence(lib: Library, lessonId: string, now: Date = new Date()): TopicEvidence {
   const grouped = attemptsByCard(lib, now);
   const exposures = web(lib).exposures ?? {};
@@ -149,7 +152,7 @@ export function topicEvidence(lib: Library, lessonId: string, now: Date = new Da
   let lowest: number | null = Infinity;
   let reviewDue = 0;
   for (const c of lib.cards) {
-    if (c.lessonId !== lessonId || !own(exposures, c.id)) continue;
+    if (c.lessonId !== lessonId || c.by || !own(exposures, c.id)) continue;
     studied++;
     const s = cardStatus(lib, c, now, grouped);
     if (s.reviewDue) reviewDue++;
