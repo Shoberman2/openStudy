@@ -20,6 +20,8 @@ struct ExerciseView: View {
         case .match: MatchView(ex: exercise, locked: locked, onDone: onAutoSubmit)
         case .flash: FlashView(ex: exercise, onGrade: { onAutoSubmit(.flash($0)) })
         case .picture: PictureExerciseView(ex: exercise, onRate: { onAutoSubmit(.flash($0)) })
+        // Shown by the session itself, which holds their steps (spec 54).
+        case .teach, .ask: EmptyView()
         }
     }
 }

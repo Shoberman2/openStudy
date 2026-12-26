@@ -96,9 +96,77 @@ final class StayingSignedInTests: XCTestCase {
     }
 }
 
+/// What Apple's first sign-in to an account with a password says (spec 54.8), with Supabase's answers replaced.
+@MainActor
+final class WelcomeBackTests: XCTestCase {
+    private var before: AuthSession?
+    private let key = "offerPasswordFor"
+
+    override func setUp() async throws {
+        before = Keychain.session
+        Keychain.session = nil
+        UserDefaults.standard.removeObject(forKey: key)
+        URLProtocol.registerClass(Answers.self)
+        Answers.of = { r in
+            switch r.url?.path {
+            case "/api/config": return (200, #"{"billing":false,"accounts":true,"supabaseUrl":"https://supabase.test","supabaseKey":"key"}"#)
+            case "/auth/v1/token": return (200, #"{"access_token":"a","refresh_token":"r","expires_in":3600,"user":{"id":"u1","email":"me@x.com","created_at":"2026-10-20T09:00:00.1Z","last_sign_in_at":"2026-12-26T12:00:01.2Z","identities":[{"provider":"email","created_at":"2026-10-20T09:00:00.1Z"},{"provider":"apple","created_at":"2026-12-26T12:00:01.1Z"}]}}"#)
+            case "/auth/v1/user": return (200, "{}")
+            case "/api/me": return (200, #"{"user":{"id":"u1","email":"me@x.com"},"entitlement":{"active":true,"status":"comp"}}"#)
+            default: return (404, "{}")
+            }
+        }
+    }
+
+    override func tearDown() async throws {
+        URLProtocol.unregisterClass(Answers.self)
+        Answers.of = { _ in nil }
+        UserDefaults.standard.removeObject(forKey: key)
+        Keychain.session = before
+    }
+
+    func testItStaysUntilItIsAnswered() async {
+        let account = AccountController()
+        let problem = await account.signInWithApple(idToken: "t", nonce: "n")
+        XCTAssertNil(problem)
+        XCTAssertTrue(account.offerPassword)
+        XCTAssertFalse(account.asksPasswordAgain(), "It is on the screen already")
+        // The app was closed on it: Home asks again the next time it starts, once.
+        let next = AccountController()
+        XCTAssertTrue(next.offerPassword)
+        XCTAssertTrue(next.asksPasswordAgain())
+        XCTAssertFalse(next.asksPasswordAgain())
+        // Not for anyone else who signs in here.
+        let session = Keychain.session
+        Keychain.session?.userId = "u2"
+        XCTAssertFalse(AccountController().offerPassword)
+        Keychain.session = session
+        // Keeping the old password answers it, and so does setting a new one.
+        next.passwordAnswered()
+        XCTAssertFalse(next.offerPassword)
+        XCTAssertFalse(AccountController().offerPassword)
+        _ = await account.signInWithApple(idToken: "t", nonce: "n")
+        XCTAssertTrue(account.offerPassword)
+        let refused = await account.setPassword("a new password")
+        XCTAssertNil(refused)
+        XCTAssertFalse(account.offerPassword)
+        XCTAssertFalse(AccountController().offerPassword)
+    }
+}
+
 /// Answers every request itself, so nothing leaves the simulator.
-private final class Answers: URLProtocol {
+final class Answers: URLProtocol {
     nonisolated(unsafe) static var of: (URLRequest) -> (Int, String)? = { _ in nil }
+
+    /// What a request carries: on its way out a body is a stream.
+    static func body(of request: URLRequest) -> String {
+        guard let stream = request.httpBodyStream else { return request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        stream.open()
+        defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+        while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { data.append(contentsOf: buffer[..<n]) }
+        return String(decoding: data, as: UTF8.self)
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

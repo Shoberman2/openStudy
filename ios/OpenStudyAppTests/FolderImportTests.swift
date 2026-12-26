@@ -38,9 +38,12 @@ final class FolderImportTests: XCTestCase {
         let pages = store.library.pages
         XCTAssertEqual(pages.filter { $0.suggestedTitle == "Atomic Habits" }.compactMap(\.pageNumber), [12, 13], "read in the folder's order")
         XCTAssertTrue(pages.allSatisfy { $0.setFrom == "folder" }, "each page is marked as named by its folder")
-        let groups = Grouper.group(store.library.inbox)
-        XCTAssertEqual(groups.map(\.title).sorted(), ["Atomic Habits", "Biology"])
-        XCTAssertEqual(groups.first { $0.title == "Atomic Habits" }?.pageIds.count, 2)
+        // Each folder names its set, so nothing waits on Sort (spec 54.8).
+        XCTAssertTrue(store.library.inbox.isEmpty)
+        XCTAssertEqual(store.library.projects.map(\.title).sorted(), ["Atomic Habits", "Biology"])
+        let habits = try XCTUnwrap(store.library.projects.first { $0.title == "Atomic Habits" })
+        XCTAssertEqual(store.library.pages(of: habits.id).count, 2)
+        XCTAssertEqual(store.toast, "2 sets are ready")
         let event = try XCTUnwrap(store.library.events.last { $0.name == "import" })
         XCTAssertEqual(event.props?["kind"], .string("folder"))
         XCTAssertEqual(event.props?["sets"], .number(2))

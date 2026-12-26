@@ -48,7 +48,8 @@ final class ImportFlowUITests: XCTestCase {
     private func allowSystemAlert(_ labels: [String], timeout: TimeInterval = 3) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in labels {
-            let b = springboard.buttons[label]
+            // iOS 27 lists a button of these dialogs more than once.
+            let b = springboard.buttons[label].firstMatch
             if b.waitForExistence(timeout: timeout) { b.tap(); return }
         }
     }
@@ -77,17 +78,15 @@ final class ImportFlowUITests: XCTestCase {
         shot("import-sheet")
         tap(app, "Find notes in Photos")
         allowSystemAlert(["Allow Full Access", "Allow Access to All Photos", "Allow"])
-        let result = text(app, "Found ")
-        XCTAssertTrue(result.waitForExistence(timeout: 180), "Photos sweep never finished: \(labels(app))")
-        XCTAssertTrue(result.label.hasPrefix("Checked "), result.label)
-        shot("photos-sweep-done")
+        // The book names itself on its pages: its set is made and opens, with nothing asked (spec 54.8).
+        XCTAssertTrue(text(app, "Atomic Habits").waitForExistence(timeout: 180), "Photos sweep never finished: \(labels(app))")
+        XCTAssertTrue(button(app, "Start").waitForExistence(timeout: 60), labels(app))
+        shot("book-opens")
 
-        let sort = button(app, "Sort ")
-        XCTAssertTrue(sort.waitForExistence(timeout: 5))
-        tap(app, "Sort ")
+        tap(app, "Back")
+        tap(app, "New pages to sort")
         let summary = text(app, "Looks like")
         XCTAssertTrue(summary.waitForExistence(timeout: 10))
-        XCTAssertTrue(summary.label.contains("1 book"), summary.label)
         XCTAssertTrue(summary.label.contains("1 word list"), summary.label)
         shot("sort")
 

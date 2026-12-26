@@ -14,9 +14,9 @@ const VALUE_KEYS = new Set([
   "offered", "chosen", "concepts", "reps",
 ]);
 /** Keys that may hold only a number (spec 33: the streak a drill reached). */
-const NUMBER_KEYS = new Set(["streak", "exposed_days"]);
+const NUMBER_KEYS = new Set(["streak", "exposed_days", "asked", "fromMemory", "themes", "recalled"]);
 /** Keys that may hold only true or false (spec 36: the iPhone's `proof_attempted`). */
-const BOOL_KEYS = new Set(["assisted"]);
+const BOOL_KEYS = new Set(["assisted", "tried"]);
 /** Keys that may hold only one of a few words (spec 33: the iPhone's `celebration_shown`). */
 const WORD_KEYS: Record<string, readonly string[]> = {
   celebration: ["remembered", "streak", "topic"],
@@ -24,6 +24,10 @@ const WORD_KEYS: Record<string, readonly string[]> = {
   mode: ["type", "term-type"],
   due: ["new", "due", "early"],
   verdict: ["correct", "close", "wrong"],
+  // Written lessons (spec 54): who wrote a turned-down question and what it asked for, and the help used.
+  by: ["assistant", "device"],
+  form: ["meaning", "why", "effect", "compare", "example", "apply", "connect", "recall"],
+  step: ["hint", "choices"],
 };
 const DAY = 86_400_000;
 

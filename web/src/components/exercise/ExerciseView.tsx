@@ -1,11 +1,13 @@
 "use client";
 
 import { RotateCcw } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isCode } from "@/engine/code";
 import type { Answer, CheckResult, Exercise, Segment } from "@/engine/exercises";
 import { wordCount } from "@/engine/text";
 import { PictureFrame, SourceThumb } from "@/components/app/SourceImage";
+import { Choices, KeyHint } from "./Choices";
+import { useStepFocus } from "./Written";
 
 export type ViewProps = {
   ex: Exercise;
@@ -54,6 +56,10 @@ export function instructionFor(ex: Exercise): string {
       return "Type the quote from memory";
     case "picture":
       return "Recall what this page shows";
+    // A written theme's own steps say what they ask themselves (spec 54.6).
+    case "teach":
+    case "ask":
+      return "";
   }
 }
 
@@ -81,7 +87,7 @@ export function ExerciseView(props: ViewProps) {
       {(() => {
         switch (ex.type) {
           case "mc":
-            return <MultipleChoice {...props} ex={ex} />;
+            return ex.form === "written" ? <WrittenChoice {...props} ex={ex} /> : <MultipleChoice {...props} ex={ex} />;
           case "tf":
             return <TrueFalse {...props} ex={ex} />;
           case "bank":
@@ -109,6 +115,10 @@ export function ExerciseView(props: ViewProps) {
             return <TypeQuote {...props} ex={ex} />;
           case "picture":
             return <Picture {...props} ex={ex} />;
+          // The session player shows these itself (Written.tsx): each brings its own button.
+          case "teach":
+          case "ask":
+            return null;
         }
       })()}
     </div>
@@ -170,11 +180,24 @@ function MultipleChoice({ ex, result, onAnswer, compact }: P<"mc">) {
   );
 }
 
-function KeyHint({ n }: { n: number }) {
+/** A written question with its choices (spec 54.6): the number keys pick one, and the question takes the focus when it opens. */
+function WrittenChoice({ ex, result, onAnswer, compact }: P<"mc">) {
+  const [sel, setSel] = useState<string | null>(null);
+  const question = useStepFocus<HTMLHeadingElement>(ex.id, !compact);
+  const pick = useCallback(
+    (value: string) => {
+      setSel(value);
+      onAnswer({ kind: "choice", value });
+    },
+    [onAnswer],
+  );
   return (
-    <span className="hidden sm:inline-flex h-7 w-7 flex-none items-center justify-center rounded-lg border-2 border-current text-[13px] font-extrabold opacity-40" aria-hidden>
-      {n}
-    </span>
+    <div className="space-y-6">
+      <h1 ref={question} tabIndex={-1} className={`${compact ? "text-[19px] sm:text-[21px]" : "text-[22px] sm:text-[24px]"} font-extrabold leading-snug text-ink outline-none`}>
+        {ex.prompt}
+      </h1>
+      <Choices options={ex.options} answer={ex.answer} picked={sel} verdict={result ? (result.verdict === "wrong" ? "wrong" : "right") : null} onPick={pick} />
+    </div>
   );
 }
 

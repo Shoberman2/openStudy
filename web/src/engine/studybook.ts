@@ -4,6 +4,7 @@ import { isCode } from "./code";
 import { factAnswer, factQuestion, isConcept } from "./exercises";
 import { sentenceWeight } from "./importance";
 import { projectLessons } from "./library";
+import { hasChoices, isWritten, isWrittenLesson } from "./study";
 import { normalizeForDedupe, truncate } from "./text";
 import type { Card, Lesson, Library, ProjectType } from "./types";
 
@@ -25,7 +26,11 @@ export type BookChapter = {
   check: BookQuestion[];
   /** "Before you move on": what the reader should be able to do. */
   canYou: string[];
+  /** A theme written from the pages (spec 54.6): its explanation, a line from a page, and each question's answer as a point. */
+  written?: WrittenChapter;
 };
+export type WrittenPoint = { about: string; text: string };
+export type WrittenChapter = { teach: string; quote?: { text: string; page?: number }; points: WrittenPoint[] };
 export type StudyBook = {
   title: string;
   author?: string;
@@ -43,8 +48,9 @@ export const QUIZ_QUESTIONS = 10;
 const CAN_YOU = 4;
 
 const isTerm = (c: Card) => !!(c.term && c.definition);
-// An idea to read: a fact's statement, concepts included (the reader meets the idea before it is asked).
-const isIdea = (c: Card) => c.kind === "fact" && !isTerm(c) && !!c.statement.trim();
+// An idea to read: a fact's statement, concepts included (the reader meets the idea before it is asked). A
+// written question has none: its statement is its question and answer run together (spec 54).
+const isIdea = (c: Card) => c.kind === "fact" && !c.by && !isTerm(c) && !!c.statement.trim();
 
 // A stable order for the choices of a question, from the card's id, so the answer is not always first.
 function shuffled<T>(xs: T[], seed: string): T[] {
@@ -62,6 +68,12 @@ function shuffled<T>(xs: T[], seed: string): T[] {
 /** A card as a question with its answer, or null when it would not read as one. */
 export function bookQuestion(card: Card, chapter: number): BookQuestion | null {
   if (card.kind !== "fact") return null;
+  // A written question is printed with its own choices. An open one is a whole explanation: the chapter
+  // ends on it ("Before You Move On") instead of asking for a line.
+  if (card.by) {
+    if (!isWritten(card) || !hasChoices(card)) return null;
+    return { id: card.id, prompt: card.question!, answer: card.answer!, choices: shuffled([card.answer!, ...card.distractors!.slice(0, 3)], card.id), chapter };
+  }
   const prompt = factQuestion(card).trim();
   const answer = factAnswer(card).trim();
   // A card that is only its statement has no question to ask.
@@ -94,7 +106,18 @@ function questionsOf(cards: Card[]): Map<string, BookQuestion> {
   return out;
 }
 
-function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string, string>, questions: Map<string, BookQuestion>): BookChapter {
+/**
+ * A chapter's written part. Each question's answer is a point under what it is about; without a concept of
+ * its own the question itself leads. The open question's answer is the whole chapter again, so it is left out.
+ */
+function writtenPart(lesson: Lesson, cards: Card[], pageNumbers: Map<string, number>): WrittenChapter | undefined {
+  const points = cards.filter((c) => isWritten(c) && hasChoices(c)).map((c) => ({ about: c.concept?.trim() || c.question!, text: c.answer! }));
+  if (!isWrittenLesson(lesson)) return points.length ? { teach: "", points } : undefined;
+  const quote = lesson.quote ? { text: lesson.quote.text, page: pageNumbers.get(lesson.quote.pageId ?? "") } : undefined;
+  return { teach: lesson.teach ?? "", ...(quote ? { quote } : {}), points };
+}
+
+function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string, string>, questions: Map<string, BookQuestion>, pageNumbers: Map<string, number>): BookChapter {
   const seen = new Set<string>();
   const ideas = cards.filter(isIdea).filter((c) => {
     const k = normalizeForDedupe(c.statement);
@@ -162,9 +185,12 @@ function chapterOf(lesson: Lesson, n: number, cards: Card[], images: Map<string,
   const canYou: string[] = [];
   const named = terms.slice(0, 3).map((t) => t.term);
   if (named.length) canYou.push(`Say what ${listOf(named)} ${named.length === 1 ? "means" : "mean"} without looking.`);
+  // A written theme's open questions, as they were written: answering one without looking is the test.
+  for (const c of cards) if (canYou.length < CAN_YOU && isWritten(c) && !hasChoices(c) && c.form !== "connect") canYou.push(c.question!);
   // Only what the cards name: a term to define or an idea to explain. Without either there is no list.
-  for (const c of cards.filter(isConcept)) if (canYou.length < CAN_YOU) canYou.push(`Explain ${c.concept!.trim().replace(/[.!?]+$/, "")} in your own words.`);
-  return { lessonId: lesson.id, n, title: lesson.title, summary, keyIdeas: key.map((c) => c.statement.trim()), more, terms, figures, check, canYou: [...new Set(canYou)] };
+  for (const c of cards.filter((x) => !x.by && isConcept(x))) if (canYou.length < CAN_YOU) canYou.push(`Explain ${c.concept!.trim().replace(/[.!?]+$/, "")} in your own words.`);
+  const written = writtenPart(lesson, cards, pageNumbers);
+  return { lessonId: lesson.id, n, title: lesson.title, summary, keyIdeas: key.map((c) => c.statement.trim()), more, terms, figures, check, canYou: [...new Set(canYou)], ...(written ? { written } : {}) };
 }
 
 const listOf = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
@@ -174,6 +200,7 @@ export function studyBook(lib: Library, projectId: string): StudyBook | null {
   const project = lib.projects.find((p) => p.id === projectId);
   if (!project) return null;
   const images = new Map(lib.pages.filter((p) => p.projectId === projectId && p.image).map((p) => [p.id, p.image!]));
+  const pageNumbers = new Map(lib.pages.flatMap((p) => (p.projectId === projectId && p.pageNumber ? [[p.id, p.pageNumber] as const] : [])));
   const byLesson = new Map<string, Card[]>();
   for (const c of lib.cards) if (c.projectId === projectId) byLesson.set(c.lessonId, [...(byLesson.get(c.lessonId) ?? []), c]);
   const lessons = projectLessons(lib, projectId);
@@ -182,8 +209,8 @@ export function studyBook(lib: Library, projectId: string): StudyBook | null {
   // Questions are read across the whole set, so no question is asked twice in the book.
   const questions = questionsOf(themes.flatMap((l) => byLesson.get(l.id) ?? []));
   for (const l of themes) {
-    const ch = chapterOf(l, chapters.length + 1, byLesson.get(l.id) ?? [], images, questions);
-    if (ch.keyIdeas.length || ch.terms.length || ch.figures.length) chapters.push(ch);
+    const ch = chapterOf(l, chapters.length + 1, byLesson.get(l.id) ?? [], images, questions, pageNumbers);
+    if (ch.keyIdeas.length || ch.terms.length || ch.figures.length || ch.written) chapters.push(ch);
   }
   if (!chapters.length) return null;
   // The final quiz: questions not asked in a chapter, taken a chapter at a time so every topic is in it.
@@ -203,7 +230,7 @@ export function studyBook(lib: Library, projectId: string): StudyBook | null {
     .filter((t, i, all) => all.findIndex((x) => x.term.toLowerCase() === t.term.toLowerCase()) === i)
     .sort((a, b) => a.term.localeCompare(b.term, undefined, { sensitivity: "base" }));
   // Lines worth knowing word for word, unless a chapter already prints the line.
-  const printed = new Set(chapters.flatMap((ch) => [ch.summary, ...ch.keyIdeas, ...ch.more.flat()]).map(normalizeForDedupe));
+  const printed = new Set(chapters.flatMap((ch) => [ch.summary, ...ch.keyIdeas, ...ch.more.flat(), ch.written?.quote?.text ?? ""]).map(normalizeForDedupe));
   const quotes = lessons
     .filter((l) => l.kind === "quotes")
     .flatMap((l) => byLesson.get(l.id) ?? [])
@@ -225,14 +252,17 @@ export type Slide =
   | { kind: "title"; title: string; author?: string; line: string }
   | { kind: "chapter"; n: number; title: string; summary: string }
   | { kind: "idea"; chapter: number; text: string }
+  | { kind: "teach"; chapter: number; text: string }
+  | { kind: "points"; chapter: number; points: WrittenPoint[] }
   | { kind: "terms"; chapter: number; terms: BookTerm[] }
   | { kind: "figure"; chapter: number; figure: BookFigure }
   | { kind: "question"; chapter: number; question: BookQuestion }
-  | { kind: "quote"; quote: BookQuote }
+  | { kind: "quote"; chapter?: number; quote: BookQuote }
   | { kind: "recap"; lines: string[] };
 
 const SLIDE_IDEAS = 2;
 const SLIDE_TERMS = 4;
+const SLIDE_POINTS = 3;
 const SLIDE_QUOTES = 3;
 
 /** The book as slides: one idea per slide, a chapter at a time, a question to close each chapter. */
@@ -247,15 +277,21 @@ export function bookSlides(book: StudyBook): Slide[] {
   ];
   for (const ch of book.chapters) {
     slides.push({ kind: "chapter", n: ch.n, title: ch.title, summary: ch.summary });
+    if (ch.written) {
+      const { teach, quote, points } = ch.written;
+      if (teach) slides.push({ kind: "teach", chapter: ch.n, text: teach });
+      if (quote) slides.push({ kind: "quote", chapter: ch.n, quote: { text: quote.text, by: quote.page ? `Page ${quote.page}` : undefined } });
+      for (let i = 0; i < points.length; i += SLIDE_POINTS) slides.push({ kind: "points", chapter: ch.n, points: points.slice(i, i + SLIDE_POINTS) });
+    }
     for (const text of ch.keyIdeas.slice(0, SLIDE_IDEAS)) slides.push({ kind: "idea", chapter: ch.n, text });
     for (let i = 0; i < ch.terms.length; i += SLIDE_TERMS) slides.push({ kind: "terms", chapter: ch.n, terms: ch.terms.slice(i, i + SLIDE_TERMS) });
     if (ch.figures[0]) slides.push({ kind: "figure", chapter: ch.n, figure: ch.figures[0] });
     if (ch.check[0]) slides.push({ kind: "question", chapter: ch.n, question: ch.check[0] });
   }
   for (const quote of book.quotes.slice(0, SLIDE_QUOTES)) slides.push({ kind: "quote", quote });
-  // A line per chapter: its first idea, else its first term, else what its picture shows, else its title.
+  // A line per chapter: a written theme's idea, else its first idea, its first term, what its picture shows, or its title.
   const recap = book.chapters.map(
-    (ch) => ch.keyIdeas[0] ?? (ch.terms[0] ? `${ch.terms[0].term}: ${ch.terms[0].definition}` : ch.figures.find((f) => f.caption)?.caption || ch.title),
+    (ch) => (ch.written && ch.summary ? ch.summary : ch.keyIdeas[0]) ?? (ch.terms[0] ? `${ch.terms[0].term}: ${ch.terms[0].definition}` : ch.figures.find((f) => f.caption)?.caption || ch.title),
   );
   slides.push({ kind: "recap", lines: recap });
   return slides;

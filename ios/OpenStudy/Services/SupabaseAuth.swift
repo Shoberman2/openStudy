@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -117,6 +118,40 @@ struct SupabaseAuth {
                                                   body: ["email": email, "password": password])))
     }
 
+    /// Signs in, or creates the account, with the identity token Apple gave this app (spec 54.8). `nonce` is the one
+    /// whose SHA-256 went to Apple with the request, so a token made for another request is refused. The email
+    /// in the token decides the account: one that exists with that address is opened.
+    func signInWithApple(idToken: String, nonce: String) async throws -> (session: AuthSession, isNew: Bool, hadPassword: Bool) {
+        let data = try await send(request("token", query: [URLQueryItem(name: "grant_type", value: "id_token")],
+                                          body: ["provider": "apple", "id_token": idToken, "nonce": nonce]))
+        let first = Self.firstApple(data)
+        return (try decodeSession(data), first.isNew, first.hadPassword)
+    }
+
+    /// Whether Apple just made this account, or just opened one that was made with a password before. An account
+    /// with a password has an email identity of its own, however old it is. "Just" goes by Supabase's own times: this
+    /// sign-in's and the one Apple was added at.
+    static func firstApple(_ data: Data, now: Date = Date()) -> (isNew: Bool, hadPassword: Bool) {
+        struct Identity: Decodable { var provider: String?; var created_at: String? }
+        struct User: Decodable { var created_at: String?; var last_sign_in_at: String?; var identities: [Identity]? }
+        struct Made: Decodable { var user: User }
+        guard let user = (try? JSONDecoder().decode(Made.self, from: data))?.user else { return (false, false) }
+        let signedIn = user.last_sign_in_at.flatMap(date) ?? now
+        func justNow(_ s: String?) -> Bool { s.flatMap(date).map { signedIn.timeIntervalSince($0) < 120 } ?? false }
+        let ids = user.identities ?? [], hasPassword = ids.contains { $0.provider == "email" }
+        return (justNow(user.created_at) && !hasPassword, hasPassword && ids.contains { $0.provider == "apple" && justNow($0.created_at) })
+    }
+
+    /// Supabase writes times with microseconds, which the app's own reader does not take.
+    static func date(_ s: String) -> Date? { ISO.date(s.replacingOccurrences(of: #"(\.\d{3})\d+"#, with: "$1", options: .regularExpression)) }
+
+    /// Sets the account's password, for signing in on the website (spec 54.8).
+    func setPassword(_ password: String, session s: AuthSession) async throws {
+        var r = request("user", body: ["password": password], token: s.accessToken)
+        r.httpMethod = "PUT"
+        _ = try await send(r)
+    }
+
     func refresh(_ s: AuthSession) async throws -> AuthSession {
         try decodeSession(try await send(request("token", query: [URLQueryItem(name: "grant_type", value: "refresh_token")],
                                                   body: ["refresh_token": s.refreshToken]), failure: Self.renewalError(status:body:)))
@@ -133,6 +168,17 @@ struct SupabaseAuth {
         return AuthSession(accessToken: t.access_token, refreshToken: t.refresh_token,
                            expiresAt: Date().addingTimeInterval(t.expires_in), userId: t.user.id, email: t.user.email)
     }
+}
+
+/// One use only: a random value and the hash of it that goes to Apple.
+enum AppleNonce {
+    static func make() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        // Never fails in practice; a system that has no randomness must not sign anyone in with a guessable value.
+        precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+    static func hash(_ nonce: String) -> String { SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined() }
 }
 
 /// Keychain storage for the session.

@@ -190,7 +190,7 @@ try {
   check("project created without a dead-end paywall", !paywalled);
   check("creating a study set opens its first drill", /\/app\/learn\//.test(new URL(page.url()).pathname));
 
-  // 5. Project screen: answer the focus sheet, open the first lesson.
+  // 5. Project screen: open the first lesson.
   await page.goto(`${BASE}/app`);
   await page.locator('a[href^="/app/p/"]').first().waitFor();
   const projectHref = await page.locator('a[href^="/app/p/"]').first().getAttribute("href");
@@ -208,9 +208,7 @@ try {
   else await page.goto(`${BASE}${projectHref}`);
   await page.locator('ul[aria-label="Topics"] button').first().waitFor();
   await page.waitForTimeout(500);
-  await shot("focus-sheet");
-  const everything = page.getByRole("button", { name: "Everything", exact: true });
-  if (await everything.isVisible().catch(() => false)) await everything.click();
+  check("a new set never asks what to focus on (spec 54)", (await page.getByRole("dialog").count()) === 0);
   const [, secondLessonId] = await fixture(projectId);
   await page.goto(`${BASE}/app/learn/${secondLessonId}`);
   // No locks (spec 17): any topic opens straight into a drill.
@@ -366,23 +364,17 @@ try {
   await page.getByRole("button", { name: "Check", exact: true }).waitFor();
   check("practice opens a due review", true);
   await page.goto(`${BASE}${projectHref}`);
-  // After the first drill the focus question appears once (17.2); answer it like a person would.
-  const focusSheet = page.getByRole("dialog", { name: "Choose a focus" });
-  await focusSheet.waitFor({ timeout: 3000 }).catch(() => undefined);
-  if (await focusSheet.isVisible()) {
-    check("focus is asked after the first drill", true);
-    await focusSheet.getByRole("button", { name: "Everything", exact: true }).click();
-  }
+  // After the first drill the set opens on its topics too: nothing asks what to focus on (spec 54).
+  await page.getByTestId("open-book").waitFor();
+  await page.waitForTimeout(500);
+  check("nor after its first drill (spec 54)", (await page.getByRole("dialog").count()) === 0);
   if (process.env.E2E_SHOTS) {
-    // The path with the focus question answered.
-    await focusSheet.waitFor({ state: "hidden" }).catch(() => undefined);
     await shot("path");
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
     await shot("path-dark");
     await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   }
-  // The set as a book and as slides (spec 45), with the focus question answered.
-  await focusSheet.waitFor({ state: "hidden" }).catch(() => undefined);
+  // The set as a book and as slides (spec 45).
   await page.getByTestId("open-book").click();
   await page.getByTestId("study-book").waitFor();
   {
@@ -1300,10 +1292,6 @@ async function proofJourney() {
     lib = await stored();
     check("reviews of studied cards ask for answers typed from memory, recorded when due and unaided", typedInReviews > 0 && lib.proofs.some((a) => a.dueAt && !a.assisted && a.verdict === "correct"), `${reviews + 1} reviews, ${typedInReviews} typed`);
     await p.goto(`${BASE}/app/p/${projectId}`);
-    // A set's first visit asks what to focus on; closing it means everything.
-    const everything = p.getByRole("button", { name: "Everything", exact: true });
-    await everything.waitFor({ timeout: 5000 }).catch(() => undefined);
-    if (await everything.isVisible().catch(() => false)) await everything.click();
     await p.getByRole("button", { name: "View practice evidence" }).click();
     const sheet = p.getByRole("dialog", { name: "Practice evidence" });
     await sheet.waitFor();

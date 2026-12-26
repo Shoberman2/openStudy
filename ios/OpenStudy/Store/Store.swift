@@ -51,6 +51,9 @@ struct SessionSummary: Equatable {
     var isPractice: Bool
     var test: TestResult?
     var projectId: String?
+    /// Questions asked without choices, and those answered from memory (spec 54); 0 when none was asked.
+    var asked = 0
+    var fromMemory = 0
     /// The set whose exam date the end screen asks for (spec 17.2, 42): set after the first drill of a class
     /// or "other" set that has no exam date yet.
     var askExamFor: String? = nil
@@ -72,7 +75,7 @@ final class Store: ObservableObject {
     let accountSaver = AccountSaver()
     @Published var path: [Route] = []
     /// Back from a lesson, the lessons coming up change: write them ahead (spec 13.6).
-    @Published var session: SessionLaunch? { didSet { if session == nil && oldValue != nil { writeAhead() } } }
+    @Published var session: SessionLaunch? { didSet { if session == nil && oldValue != nil { writeAhead(); catchUp() } } }
     @Published var showImport = false
     @Published var toast: String?
     @Published var paywall: PaywallRequest?
@@ -521,9 +524,10 @@ final class Store: ObservableObject {
     func matchingProject(title: String, author: String?, named: Bool = false) -> Project? {
         let t = title.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty, t != Grouper.unsorted else { return nil }
-        if named { return library.projects.first { Folders.nameKey($0.title) == Folders.nameKey(t) } }
-        return library.projects.first { $0.title.lowercased() == t.lowercased() }
-            ?? library.projects.first { Identity.sameWork(title: $0.title, author: $0.author, title: t, author: author) }
+        let sets = library.pageSets
+        if named { return sets.first { Folders.nameKey($0.title) == Folders.nameKey(t) } }
+        return sets.first { $0.title.lowercased() == t.lowercased() }
+            ?? sets.first { Identity.sameWork(title: $0.title, author: $0.author, title: t, author: author) }
     }
 
     /// A Sort group named by a folder or album (spec 47).
@@ -537,6 +541,56 @@ final class Store: ObservableObject {
     /// Groups "Create all" builds: not Unsorted, not Loose notes (those stay on Sort for you to decide).
     static func bulkGroups(_ groups: [SuggestedGroup]) -> [SuggestedGroup] {
         groups.filter { $0.title != Grouper.unsorted && $0.title != looseNotes && !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// A set from a suggested group, with nothing asked first (spec 54.6): its lessons, and a Quotes lesson when a
+    /// book has three or more lines that read like quotes. This iPhone's model then writes from the pages.
+    @discardableResult
+    func createSet(from g: SuggestedGroup, pageIds: [String]? = nil) async -> Project {
+        let title = g.title.trimmingCharacters(in: .whitespaces), ids = pageIds ?? g.pageIds
+        let built = await buildLessons(title: title, author: g.author, type: g.type, pageIds: ids)
+        let quotes = g.type == "book" && built.quotes.count >= 3 ? built.quotes : nil
+        let p = createProject(title: title, author: g.author, pageIds: ids, build: built, focus: quotes == nil ? "ideas" : "ideas+quotes",
+                              quotes: quotes, asked: false, type: g.type, category: g.category)
+        PageWriter.shared.write(p.id)
+        return p
+    }
+
+    /// Pages just imported whose set is certain go straight into it (spec 54.8): a folder, an album or an excerpt
+    /// names it, a set of that name is here already, or it is a book whose reading app wrote its name on two pages
+    /// or more. The rest wait on Sort. The sets that got pages, most pages first.
+    func fileBooks(_ added: [String]) async -> [(id: String, pages: Int)] {
+        // Without Plus, Sort explains what it takes, as before.
+        guard !plusNeeded() else { return [] }
+        let new = Set(added)
+        var filed: [String: Int] = [:]
+        // A page whose header or title is the name of a set here.
+        var into: [String: [String]] = [:]
+        for p in library.inbox where new.contains(p.id) && (p.words ?? []).isEmpty {
+            guard let name = p.suggestedTitle ?? p.header, let set = matchingProject(title: name, author: p.suggestedAuthor, named: p.setFrom != nil), set.sample != true else { continue }
+            into[set.id, default: []].append(p.id)
+        }
+        for (id, pages) in into {
+            addPages(pages, toProject: id)
+            PageWriter.shared.write(id)
+            filed[id, default: 0] += pages.count
+        }
+        let rest = library.inbox.filter { new.contains($0.id) && ($0.words ?? []).isEmpty }
+        for g in Self.bulkGroups(Grouper.group(rest)) {
+            let pages = rest.filter { g.pageIds.contains($0.id) }
+            let named = pages.contains { $0.suggestedTitle != nil }
+            let key = Grouper.titleKey(g.title)
+            let headed = g.type == "book" && pages.filter { Grouper.titleKey($0.header ?? "") == key }.count >= 2
+            guard named || headed else { continue }
+            let set: String
+            if let match = matchingProject(title: g.title, author: g.author, named: isNamedGroup(g.pageIds)), match.sample != true {
+                addPages(g.pageIds, toProject: match.id)
+                PageWriter.shared.write(match.id)
+                set = match.id
+            } else { set = await createSet(from: g).id }
+            filed[set, default: 0] += pages.count
+        }
+        return filed.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { (id: $0.key, pages: $0.value) }
     }
 
     /// "Create all" on Sort (spec 9.6): every group but Unsorted and Loose notes, one at a time, no per-project questions.
@@ -557,10 +611,7 @@ final class Store: ObservableObject {
                 if let c = match.category { categories.insert(c) }
                 continue
             }
-            let built = await buildLessons(title: title, author: g.author, type: g.type, pageIds: ids)
-            let quotes = g.type == "book" && built.quotes.count >= 3 ? built.quotes : nil
-            let p = createProject(title: title, author: g.author, pageIds: ids, build: built, focus: quotes == nil ? "ideas" : "ideas+quotes",
-                                  quotes: quotes, asked: false, type: g.type, category: g.category)
+            let p = await createSet(from: g, pageIds: ids)
             if let c = p.category { categories.insert(c) }
             created += 1
         }
@@ -636,6 +687,14 @@ final class Store: ObservableObject {
     private var writingResets = 0
     /// Lessons tried ahead without an answer since the app started: not tried ahead again until it starts again.
     private var triedAhead: Set<String> = []
+
+    /// Right after a drill: what came for the account while it was on, which waited for it to be over (spec 54.4).
+    private func catchUp() {
+        Task {
+            await accountSaver.requestSync(poll: true).value
+            InboxReader.shared.check()
+        }
+    }
 
     /// Writes ahead the lessons coming up (Continue, then the plan), when a writer is on.
     func writeAhead(now: Date = Date()) {
@@ -730,6 +789,66 @@ final class Store: ObservableObject {
         library.log("connection_practice", [:])
         let names = c.projects.compactMap { library.project($0)?.title }
         session = SessionLaunch(lessonId: nil, projectId: nil, exercises: ex, title: names.joined(separator: " + "))
+    }
+
+    /// One written question on its own: a connection's (spec 54.6).
+    func startQuestion(_ card: Card, title: String) {
+        guard plusAllowed(sample: isFree(card.projectId), from: "connection", then: { [weak self] in self?.startQuestion(card, title: title) }) else { return }
+        var rng = SystemRandomNumberGenerator()
+        guard let ex = SessionBuilder.written(card, step: .recall(cardId: card.id), rng: &rng) else { return }
+        open([ex], kind: "connection", title: title)
+    }
+
+    /// "Bring back the rest" after a blank page: the open question of each theme that did not come back.
+    func startOpenQuestions(_ lessonIds: [String], projectId: String) {
+        guard plusAllowed(sample: isFree(projectId), from: "lesson", then: { [weak self] in self?.startOpenQuestions(lessonIds, projectId: projectId) }) else { return }
+        var rng = SystemRandomNumberGenerator()
+        open(SessionBuilder.openQuestions(lessonIds, cards: library.cards, rng: &rng), kind: "blank", title: library.project(projectId)?.title ?? "Practice")
+    }
+
+    /// Looked Up's own quiz: what is due first (spec 54.8). Free, as saving to it is.
+    func startFacts() { open(SessionBuilder.facts(library.cards), kind: "review", title: "Looked Up") }
+
+    private func open(_ ex: [Exercise], kind: String, title: String) {
+        guard !ex.isEmpty else { return }
+        library.log("session_start", ["lessonKind": .string(kind), "level": .number(0), "concepts": .number(Double(ex.count))])
+        session = SessionLaunch(lessonId: nil, projectId: nil, exercises: ex, title: title)
+    }
+
+    // MARK: Looked up (specs 19, 54.7, 54.8)
+
+    /// Keeps something looked up in a theme's More to Know.
+    func addLookedUp(_ item: MoreItem, to lessonId: String) {
+        guard let i = library.lessons.firstIndex(where: { $0.id == lessonId }) else { return }
+        var lib = library
+        lib.lessons[i].more = StudyEngine.addMore(lib.lessons[i].more, [item])
+        lib.log("more_added", ["source": "user", "count": .number(1)])
+        library = lib
+    }
+
+    /// Saves one fact by hand: quizzed from tomorrow.
+    func remember(question: String, answer: String) {
+        var lib = library
+        RememberInbox.remember(&lib, question: question, answer: answer, source: nil, id: IDGen.make(), now: Date())
+        guard lib != library else { return }
+        lib.log("fact_remembered", ["source": .bool(false), "quantity": .bool(false)])
+        library = lib
+    }
+
+    /// Deletes one fact. One an assistant saved leaves the account first: deleted only here, the next read of
+    /// the account would bring it back.
+    func forget(factId: String) async {
+        if let row = RememberInbox.rowId(ofCard: factId), await !AccountController.shared.forgetFact(rowId: row) {
+            toast = "Could not delete it. Check your connection."
+            return
+        }
+        guard let card = library.cards.first(where: { $0.id == factId && RememberInbox.isFact($0) }) else { return }
+        var lib = library
+        lib.cards.removeAll { $0.id == factId }
+        var props: [String: JSONValue] = ["reps": .number(Double(card.srs.reps))]
+        if RememberInbox.rowId(ofCard: factId) != nil { props["from"] = "assistant" }
+        lib.log("fact_deleted", props)
+        library = lib
     }
 
     // MARK: Ask your notes (spec 10.7)
@@ -834,6 +953,15 @@ final class Store: ObservableObject {
 
     func grade(_ grades: [String: Grade]) { library.applyGrades(grades) }
 
+    /// "Not a good question" (spec 54): never asked again, and counted by who wrote it.
+    func turnDown(cardId: String) {
+        guard let i = library.cards.firstIndex(where: { $0.id == cardId }), library.cards[i].bad != true else { return }
+        var lib = library
+        lib.cards[i].bad = true
+        lib.log("question_flagged", ["by": .string(lib.cards[i].by ?? ""), "form": .string(lib.cards[i].form ?? "")])
+        library = lib
+    }
+
     /// A finished drill (a lesson, a review, a Practice Test or its review of misses): its XP from memory is
     /// added and today is a streak day, whatever XP it earned (spec 27). One moment is read for all of it,
     /// so a drill finished at midnight makes one streak day.
@@ -857,6 +985,7 @@ final class Store: ObservableObject {
                                           "streak": .number(Double(streak.current))]
         if let lid = launch.lessonId { props["lessonId"] = .string(lid) }
         if let pid = launch.projectId { props["projectId"] = .string(pid) }
+        if state.asked > 0 { props["asked"] = .number(Double(state.asked)); props["fromMemory"] = .number(Double(state.fromMemory)) }
         lib.log("session_done", props, now: now)
         var test: TestResult?
         if launch.isTest, let pid = launch.projectId {
@@ -878,6 +1007,7 @@ final class Store: ObservableObject {
         let level = launch.lessonId.flatMap { lid in lib.lessons.first { $0.id == lid }?.level }
         return SessionSummary(xp: xp, accuracy: test?.accuracy ?? state.accuracy, seconds: seconds, streak: streak, level: level,
                               celebration: celebration, isPractice: launch.lessonId == nil, test: test, projectId: launch.projectId,
+                              asked: state.asked, fromMemory: state.fromMemory,
                               askExamFor: askExam ? examSet?.id : nil)
     }
 
@@ -913,6 +1043,7 @@ final class Store: ObservableObject {
             accountSaver.libraryDidReset()
         }
         resets += 1
+        PageWriter.shared.forget()
         writeQueue = []
         triedAhead = []
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
@@ -948,6 +1079,17 @@ final class Store: ObservableObject {
         applyingAccountSync = true
         library = lib
         applyingAccountSync = false
+        return true
+    }
+
+    /// Changes the library and writes it at once. False when the disk refused it: then nothing here says the
+    /// change was made, so it is made again later. A change that changes nothing writes nothing.
+    func change(_ edit: (inout Library) -> Void) -> Bool {
+        var lib = library
+        edit(&lib)
+        guard lib != library else { return true }
+        if persist { guard let data = try? lib.encoded(), writer.write(data, gen: writer.next()) else { return false } }
+        library = lib
         return true
     }
 

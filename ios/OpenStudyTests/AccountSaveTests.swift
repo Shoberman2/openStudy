@@ -229,6 +229,32 @@ final class AccountSaveTests: XCTestCase {
         XCTAssertEqual(unfinished.profile, remote.profile)
     }
 
+    /// Spec 54: what was turned down, looked up, connected or answered in a chat on either device is kept.
+    func testMergeKeepsWhatBothDevicesDidToAWrittenTheme() {
+        var phone = phoneLibrary()
+        phone.lessons[0].more = [MoreItem(id: "m1", title: "Mine", text: "x", url: "https://a.org/1", source: "A", at: "2026-12-01T10:00:00.000Z")]
+        phone.lessons[0].links = [IdeaLink(id: "k1", lessonId: "z", how: "x", kind: nil)]
+        phone.cards[0].answered = "2026-12-01T00:00:00.000Z"
+        var web = phone
+        web.lessons[0].more = [MoreItem(id: "m2", title: "Theirs", text: "x", url: "https://a.org/2", source: "A", at: "2026-12-02T10:00:00.000Z"), MoreItem(id: "m9", title: "Same page", text: "x", url: "https://a.org/1", source: "A", at: "2026-12-03T10:00:00.000Z")]
+        web.lessons[0].links = [IdeaLink(id: "k2", lessonId: "y", how: "x", kind: nil)]
+        web.cards[0].bad = true
+        web.cards[0].srs.reps = phone.cards[0].srs.reps + 2
+        web.cards[0].answered = "2026-12-05T00:00:00.000Z"
+
+        var merged = phone
+        merged.mergeAccountCopy(web)
+        XCTAssertEqual(merged.lessons[0].more?.map(\.id), ["m2", "m9"], "One per address, the one added last")
+        XCTAssertEqual(merged.lessons[0].links?.map(\.id), ["k1", "k2"])
+        XCTAssertEqual(merged.cards[0].bad, true)
+        XCTAssertEqual(merged.cards[0].answered, web.cards[0].answered, "It comes with the schedule it counted into")
+        var back = web
+        back.mergeAccountCopy(phone)
+        XCTAssertEqual(back.lessons[0].more, merged.lessons[0].more)
+        XCTAssertEqual(back.cards[0].bad, true)
+        XCTAssertEqual(back.cards[0].answered, web.cards[0].answered)
+    }
+
     func testExactCopyDropsDeletedRecordsAndKeepsPicturesAndUnreadFields() throws {
         var web = webCopy()
         let remotePicture = try XCTUnwrap(record(web, "cards", "c9"))

@@ -37,7 +37,11 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Your library, when you sign in:</strong> a copy of your projects, pages, lessons, cards, XP and the days you studied is saved to your account, with your
-          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Every browser, iPhone or device signed in to your account stays in step with it. We also keep its last 10 earlier versions, so one saved by mistake can be put back; only our server reads those. Your screenshots and photos are not in it, and neither is your usage history. Only you can read it, and deleting your account deletes it and its earlier versions.
+          profile: the name you entered, your study goals and practice choices, your daily goal and reminder time. Every browser, iPhone or device signed in to your account stays in step with it. We also keep its last 10 earlier versions, so one saved by mistake can be put back; only our server reads those. Your screenshots and photos are not in it, and neither is your usage history. Only you, and an assistant you allow, can read it, and deleting your account deletes it and its earlier versions.
+        </li>
+        <li>
+          <strong>An assistant you connect, only if you allow it:</strong> it reads the text of your pages, your lessons and your questions, and the company that runs it sees what it
+          reads. You can stop it in your profile at any time.
         </li>
         <li>
           <strong>Your subscription status:</strong> whether you are subscribed or in a trial and when it renews. App Store purchases are confirmed with Apple; web payments are processed by

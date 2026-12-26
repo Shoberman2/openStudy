@@ -97,13 +97,16 @@ public enum PlanEngine {
         // Projected SRS dues for cards already in review.
         var due: [String: Date] = [:]
         var srs: [String: Srs] = [:]
-        for c in lib.cards where c.srs.state != "new" { due[c.id] = c.srs.dueDate; srs[c.id] = c.srs }
+        for c in lib.cards where c.srs.state != "new" && c.bad != true { due[c.id] = c.srs.dueDate; srs[c.id] = c.srs }
 
-        let projects = lib.projects.sorted { a, b in
+        // Looked Up facts (spec 19) are only reviewed, never scheduled as a topic to learn.
+        let projects = lib.projects.filter { $0.id != Billing.lookedUpId }.sorted { a, b in
             let ga = a.goalDate ?? "9999", gb = b.goalDate ?? "9999"
             return ga != gb ? ga < gb : a.createdAt < b.createdAt
         }
         let weak = Dictionary(uniqueKeysWithValues: lib.projects.map { ($0.id, weakLessons(lib, projectId: $0.id)) })
+        // A theme with nothing left to ask is never planned (spec 54.6).
+        let topics = Dictionary(uniqueKeysWithValues: lib.projects.map { ($0.id, lib.openTopics(lib.lessons(of: $0.id))) })
         var testDone = Set(doneToday.filter { $0.kind == .test }.compactMap(\.projectId))
 
         var days: [PlanDay] = []
@@ -161,7 +164,7 @@ public enum PlanEngine {
                 for p in rotation where used < budget {
                     let g = p.goalDate.flatMap(dayIndex)
                     let closeToGoal = g.map { $0 - d <= 2 } ?? false
-                    let ls = lib.lessons(of: p.id)
+                    let ls = topics[p.id] ?? []
                     let candidates = ls.filter { l in
                         (level[l.id] ?? 0) < readyLevel && !usedLessons.contains(l.id) &&
                         (lastDay[l.id].map { closeToGoal ? d - $0 >= 1 : d - $0 >= 2 } ?? true)
@@ -185,7 +188,7 @@ public enum PlanEngine {
         var feas: [Feasibility] = []
         for p in goalProjects {
             guard let g = p.goalDate.flatMap(dayIndex) else { continue }
-            let ls = lib.lessons(of: p.id)
+            let ls = topics[p.id] ?? []
             let late = ls.filter { l in
                 guard let r = planReadyDay(days, lesson: l, base: l.level) else { return true }
                 return r > max(0, g - 1)
@@ -256,13 +259,13 @@ public enum PracticeTest {
     /// 20 questions (or all cards if fewer) across all lessons, recall heavy (type, term-type, tf, mc).
     public static func build<R: RandomNumberGenerator>(project: Project, lib: Library, rng: inout R) -> [Exercise] {
         let lessons = lib.lessons(of: project.id)
-        // Practice tests skip picture cards (spec 11.2).
-        var buckets = lessons.map { l in SessionBuilder.orderCards(lib.cards(of: l.id).filter { !$0.isPicture }, now: Date()) }
+        // Practice tests skip picture cards (spec 11.2), and take only written questions with choices (spec 54).
+        var buckets = lessons.map { l in SessionBuilder.orderCards(lib.cards(of: l.id).filter { !$0.isPicture && ($0.by == nil || ($0.isWritten && $0.hasChoices)) }, now: Date()) }
         var queue: [Card] = []
         while buckets.contains(where: { !$0.isEmpty }) {
             for i in buckets.indices where !buckets[i].isEmpty { queue.append(buckets[i].removeFirst()) }
         }
-        let projectCards = lib.cards(ofProject: project.id)
+        let projectCards = SessionBuilder.ruleCards(lib.cards(ofProject: project.id))
         let defs = projectCards.filter(\.isDefinition)
         let extra = projectCards.flatMap { SessionBuilder.longWords($0.statement) }
         let pool = projectCards.filter { !$0.isPicture }
@@ -272,6 +275,10 @@ public enum PracticeTest {
         // A class card with nothing of its own to ask is skipped and the next card takes its place (spec 38).
         for c in queue where out.count < 20 {
             let i = out.count
+            if c.by != nil {
+                if let e = SessionBuilder.written(c, step: .choice(cardId: c.id), rng: &rng) { out.append(e) }
+                continue
+            }
             // Quotes alternate as the web: a word bank in even slots, first letters in odd ones (spec 38).
             if c.isQuote { out.append(SessionBuilder.make(i % 2 == 1 ? .qLetters : .qBank3, card: c, extraWords: extra, rng: &rng)); continue }
             let e = c.isDefinition
