@@ -18,24 +18,26 @@ let trouble: "" | "full" | "blocked" = "";
 const need = (...fine: string[]) => {
   if (trouble && !fine.includes(trouble)) throw new DOMException("The operation is insecure.", "SecurityError");
 };
-type Change = { key: string; newValue: string | null };
-/** What a tab changed and the other one has not heard of yet. */
-const news: Change[] = [];
+/** The tabs' own channel. What one said waits here until the other one hears it. */
+const channels: { onmessage: (e: { data: unknown }) => void }[] = [];
+const said: { from: object; data: unknown }[] = [];
+vi.stubGlobal("BroadcastChannel", class {
+  onmessage = () => {};
+  constructor() {
+    channels.push(this);
+  }
+  postMessage(data: unknown) {
+    said.push({ from: this, data: structuredClone(data) });
+  }
+});
+vi.stubGlobal("window", {});
 vi.stubGlobal("localStorage", {
   getItem: (k: string) => (need("full"), storage.get(k) ?? null),
   setItem(k: string, v: string) {
     need();
-    if (storage.get(k) !== v) news.push({ key: k, newValue: v });
     storage.set(k, v);
   },
-  removeItem(k: string) {
-    need("full");
-    if (storage.delete(k)) news.push({ key: k, newValue: null });
-  },
 });
-/** What each open tab does when another one changed something. */
-const tabs: ((e: Change) => void)[] = [];
-vi.stubGlobal("window", { addEventListener: (type: string, listener: (typeof tabs)[number]) => void (type === "storage" && tabs.push(listener)) });
 const sent: { auth: string | null; names: string[] }[] = [];
 let hold: Promise<void> | null = null;
 vi.stubGlobal(
@@ -165,17 +167,17 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
   const now = (name: string): LibEvent => ({ t: new Date().toISOString(), name });
   const soon = () => new Promise((r) => setTimeout(r, 5));
   const sharing = () => [a, b].map((tab) => tab.sharingUsage());
-  /** The other tab hears of it at once, or later. */
-  const hear = (tab: Page) => news.splice(0).forEach((change) => tabs[tab === a ? 0 : 1](change));
-  const choose = (tab: Page, on: boolean) => {
-    news.length = 0;
+  /** Both tabs hear what the other one said, in this order. */
+  const hear = () => said.splice(0).forEach(({ from, data }) => channels.forEach((tab) => tab !== from && tab.onmessage({ data })));
+  const choose = async (tab: Page, on: boolean) => {
+    await soon();
     tab.setSharingUsage(on);
-    hear(tab === a ? b : a);
+    hear();
   };
   beforeEach(async () => {
     trouble = "";
     storage.clear();
-    sent.length = tabs.length = 0;
+    sent.length = channels.length = said.length = 0;
     token = "account-a";
     tokenWait = hold = null;
     a = await open();
@@ -185,17 +187,17 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
   it.each(["full", "blocked"] as const)("sends nothing while it is off in a %s storage, and loses nothing by it", async (what) => {
     trouble = what;
     const before = now("before");
-    choose(a, false);
+    await choose(a, false);
     expect(a.sharingUsage()).toBe(false);
     await a.sendEvents([before]);
     expect(names()).toEqual([]);
-    choose(a, true);
+    await choose(a, true);
     await a.sendEvents([before, now("after")]);
     expect(names()).toEqual(["before", "after"]);
   });
 
-  it("stays off when the browser no longer reads what it saved, or forgets it", () => {
-    choose(a, false);
+  it("stays off when the browser no longer reads what it saved, or forgets it", async () => {
+    await choose(a, false);
     trouble = "blocked";
     expect(sharing()).toEqual([false, false]);
     trouble = "";
@@ -203,52 +205,53 @@ describe("Share usage data (spec 12.3), whatever the browser stores", () => {
     expect(sharing()).toEqual([false, false]);
   });
 
-  describe.each(["full", "blocked"] as const)("after an off in a %s storage that works again", (what) => {
-    it.each(["on", "off", undefined])("goes by the last choice in any tab, with %s from before", (stored) => {
+  describe.each(["", "full", "blocked"] as const)("goes by the last choice in any tab (storage: %s)", (what) => {
+    it.each(["on", "off", undefined])("with %s from before, while that lasts and once the browser stores again", async (stored) => {
       if (stored) storage.set(KEY, stored);
+      a = await open();
+      b = await open();
       trouble = what;
-      choose(a, false);
-      choose(b, false);
-      trouble = "";
-      expect(sharing()).toEqual([false, false]);
-      for (const on of [true, false, true, false]) {
-        choose(b, on);
+      for (const [tab, on] of [[a, false], [b, true], [b, false], [a, false], [a, true], [b, false]] as const) {
+        await choose(tab, on);
         expect(sharing()).toEqual([on, on]);
       }
+      trouble = "";
+      expect(sharing()).toEqual([false, false]);
+      await choose(a, true);
+      expect(sharing()).toEqual([true, true]);
+      storage.clear();
+      expect(sharing()).toEqual([true, true]);
     });
   });
 
-  it("stays off when it hears of an older choice in another tab only afterwards", () => {
-    choose(b, false);
-    b.setSharingUsage(true);
-    trouble = "full";
-    a.setSharingUsage(false);
-    hear(a);
-    trouble = "";
-    expect(a.sharingUsage()).toBe(false);
-  });
-
-  it("goes on after another tab switched it on, also when the browser forgets that", () => {
-    choose(a, false);
-    choose(b, true);
+  it.each(["off", "on"])("minds the later choice when it hears of both only after the browser forgot them (%s)", async (lastOne) => {
+    const on = lastOne === "on";
+    b.setSharingUsage(!on);
+    await soon();
+    a.setSharingUsage(on);
     storage.clear();
-    expect(sharing()).toEqual([true, true]);
+    hear();
+    expect(sharing()).toEqual([on, on]);
   });
 
-  it("sends nothing after another tab saved an off, whatever this one tried to save before", async () => {
-    storage.set(KEY, "off");
+  it("sends nothing after another tab said off while this one waited", async () => {
     trouble = "full";
-    choose(a, true);
-    expect(a.sharingUsage()).toBe(true);
-    trouble = "";
-    choose(b, true);
     let release!: () => void;
     tokenWait = new Promise((r) => (release = r));
-    const run = a.sendEvents([{ t: new Date(Date.now() + 1000).toISOString(), name: "later" }]);
-    await soon();
-    choose(b, false);
+    const run = a.sendEvents([now("later")]);
+    await choose(b, false);
     release();
     await run;
     expect(sent).toEqual([]);
+  });
+
+  it("reads what another tab saved before it hears of it, and works without the channel", async () => {
+    a.setSharingUsage(false);
+    expect(b.sharingUsage()).toBe(false);
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const c = await open();
+    expect(c.sharingUsage()).toBe(false);
+    c.setSharingUsage(true);
+    expect(c.sharingUsage()).toBe(true);
   });
 });

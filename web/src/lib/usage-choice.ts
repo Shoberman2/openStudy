@@ -2,39 +2,38 @@
 
 // "Share usage data" in Settings (spec 12.3), for the library's events and the visits to the website.
 const KEY = "openstudy.shareUsage";
+const inBrowser = typeof window !== "undefined";
 
-/** The last choice this page made or read. A browser can refuse to save it, forget it or stop giving it back. */
-let last = "on";
-/** Whether what the browser holds can be older than that. */
-let outdated = false;
+/** The last choice this page knows of, when it was made, and whether the browser saved it. */
+let last = { choice: "on", at: 0, saved: true };
+
+// A browser can refuse to save a choice, forget it or stop giving it back. So the open tabs tell each other, too.
+const tabs = inBrowser && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(KEY) : null;
+if (tabs) {
+  tabs.onmessage = ({ data }: MessageEvent<typeof last>) => {
+    if (data.at > last.at) last = data;
+  };
+}
 
 export function sharingUsage(): boolean {
   try {
-    if (!outdated) last = localStorage.getItem(KEY) ?? last;
+    // A choice that was not saved is newer than what the browser holds.
+    if (last.saved) last.choice = localStorage.getItem(KEY) ?? last.choice;
   } catch {
     /* storage blocked */
   }
-  return last !== "off";
+  return last.choice !== "off";
 }
 
 export function chooseSharing(on: boolean) {
-  last = on ? "on" : "off";
-  outdated = true;
+  last = { choice: on ? "on" : "off", at: Date.now(), saved: false };
   try {
-    // The choice before goes first. That works in a full storage too, and what is there later is a later choice.
-    localStorage.removeItem(KEY);
-    outdated = false;
-    localStorage.setItem(KEY, last);
+    localStorage.setItem(KEY, last.choice);
+    last.saved = true;
   } catch {
-    /* this page remembers it */
+    /* the open tabs remember it */
   }
+  tabs?.postMessage(last);
 }
 
-if (typeof window !== "undefined") {
-  sharingUsage();
-  // A choice in another tab counts here too, also when the browser cannot give it back later.
-  window.addEventListener("storage", (e) => {
-    if (e.key === KEY) outdated = false;
-    sharingUsage();
-  });
-}
+if (inBrowser) sharingUsage();

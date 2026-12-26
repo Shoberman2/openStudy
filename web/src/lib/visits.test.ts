@@ -23,11 +23,12 @@ async function visit(address = "/", page: { referrer: string } = { referrer: "" 
     setItem: () => storage(shared !== "blocked" && shared !== "full"),
     removeItem: () => {},
   });
+  // What another tab says is tested in events.test.ts.
+  vi.stubGlobal("BroadcastChannel", undefined);
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", {
     location: { href: site + address },
-    // What another tab saves is tested in events.test.ts.
-    addEventListener: (type: string, listener: (event: object) => void) => type !== "storage" && listeners.set(type, listener),
+    addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
     removeEventListener: (type: string) => listeners.delete(type),
   });
   vercel.inject.mockImplementation(() => void Object.assign(window, { va: () => {} }));
