@@ -72,4 +72,12 @@ describe("What Apple reads and a person can open", () => {
   it("links the privacy page from the iPhone profile", () => {
     expect(read("ios/OpenStudy/Views/ProfileView.swift")).toMatch(/Link\("Privacy policy", destination: privacy\)/);
   });
+
+  it("says on the iPhone how to make the notes file on a Mac, with the exporter that is there", () => {
+    const sheet = read("ios/OpenStudy/Views/ImportViews.swift").split("struct AppleNotesSheet")[1].split("struct PasteNotesSheet")[0];
+    expect(sheet).toContain('Text("How to export on a Mac")');
+    const exporter = sheet.match(/:\\nnode (\S+\.mjs)"/)?.[1] ?? "no exporter named";
+    expect(read(exporter)).toContain('"apple-notes.json"');
+    expect(sheet).toMatch(/apple-notes\.json, in iCloud Drive/);
+  });
 });
