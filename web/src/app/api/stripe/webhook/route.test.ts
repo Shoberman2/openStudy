@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntitlementRow } from "@/engine/billing";
 
 // A made-up Stripe and a made-up entitlements table. No account, no key, no network.
-type Sub = { id: string; status: string; customer: string; created: number; cancel_at_period_end: boolean; metadata: { user_id?: string }; items: { data: { current_period_end: number }[] } };
+type Sub = { id: string; status: string; customer: string; created: number; cancel_at_period_end: boolean; cancel_at?: number | null; metadata: { user_id?: string }; items: { data: { current_period_end: number }[] } };
 type Message = { type: string; data: { object: unknown } };
 const inJanuary = 1_800_000_000;
 const sub = (over: Partial<Sub> = {}): Sub => ({
@@ -76,6 +76,24 @@ describe("the Stripe webhook (spec 11.5)", () => {
     expect(table.get("user-1")?.status).toBe("canceled");
     expect((await send("customer.subscription.updated", before)).status).toBe(200);
     expect(table.get("user-1")?.status).toBe("canceled");
+  });
+
+  // On the plans Checkout makes, the billing portal leaves `cancel_at_period_end` false and sets `cancel_at`.
+  it("keeps a plan canceled in the billing portal canceled when an older message arrives later", async () => {
+    for (const status of ["active", "trialing"]) {
+      table = new Map();
+      atStripe = [sub({ status, cancel_at: inJanuary })];
+      await send("customer.subscription.updated", atStripe[0]);
+      expect(table.get("user-1")?.status).toBe("canceled");
+      expect((await send("customer.subscription.updated", sub({ status }))).status).toBe(200);
+      expect(table.get("user-1")?.status).toBe("canceled");
+    }
+  });
+
+  it("goes by the plan that still renews when a newer one was canceled in the billing portal", async () => {
+    atStripe = [sub(), sub({ id: "sub_new", created: 2, cancel_at: inJanuary })];
+    await send("customer.subscription.updated", atStripe[1]);
+    expect(table.get("user-1")?.status).toBe("active");
   });
 
   it("keeps an ended plan ended when an older message arrives later", async () => {

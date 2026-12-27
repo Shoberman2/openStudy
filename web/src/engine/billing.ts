@@ -111,12 +111,22 @@ export function appleRow(userId: string, tx: AppleTx, renewal: AppleRenewal | nu
 export type StripeSubLike = {
   status: string;
   cancel_at_period_end?: boolean | null;
+  cancel_at?: number | null;
   trial_end?: number | null;
   current_period_end?: number | null;
   items?: { data?: { current_period_end?: number | null }[] };
   customer: string | { id: string };
   created?: number;
 };
+
+const stripePeriodEnd = (sub: StripeSubLike) => sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null;
+
+/**
+ * Canceled, so it does not renew again. The billing portal sets `cancel_at_period_end` only on plans in
+ * Stripe's classic billing mode. On flexible ones, which Checkout makes since API version 2025-09-30, it
+ * leaves that false and sets `cancel_at`. A plan that ends after the period already paid for still renews.
+ */
+const endsWithPeriod = (sub: StripeSubLike) => !!sub.cancel_at_period_end || (!!sub.cancel_at && sub.cancel_at <= (stripePeriodEnd(sub) ?? 0));
 
 /**
  * The subscription that decides what a customer has, out of all they ever had. Someone whose card
@@ -125,7 +135,7 @@ export type StripeSubLike = {
  */
 export function currentSubscription<T extends StripeSubLike>(subs: T[]): T | null {
   const rank = (s: T) => {
-    if (s.status === "active" || s.status === "trialing") return s.cancel_at_period_end ? 2 : 3;
+    if (s.status === "active" || s.status === "trialing") return endsWithPeriod(s) ? 2 : 3;
     return s.status === "past_due" || s.status === "unpaid" ? 1 : 0;
   };
   return subs.reduce<T | null>((best, s) => {
@@ -137,15 +147,15 @@ export function currentSubscription<T extends StripeSubLike>(subs: T[]): T | nul
 
 /** Entitlement row from a Stripe subscription (period end lives on the items in newer API versions). */
 export function stripeRow(userId: string, sub: StripeSubLike): EntitlementRow {
-  const end = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null;
+  const end = stripePeriodEnd(sub);
   const at = (s?: number | null) => (s ? new Date(s * 1000).toISOString() : null);
   const customer = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const base = { user_id: userId, source: "stripe" as const, product: STRIPE_LOOKUP_KEY, stripe_customer_id: customer };
   switch (sub.status) {
     case "trialing":
-      return { ...base, status: sub.cancel_at_period_end ? "canceled" : "trialing", trial_ends_at: at(sub.trial_end), renews_at: at(sub.trial_end ?? end) };
+      return { ...base, status: endsWithPeriod(sub) ? "canceled" : "trialing", trial_ends_at: at(sub.trial_end), renews_at: at(sub.trial_end ?? end) };
     case "active":
-      return { ...base, status: sub.cancel_at_period_end ? "canceled" : "active", renews_at: at(end), trial_ends_at: null };
+      return { ...base, status: endsWithPeriod(sub) ? "canceled" : "active", renews_at: at(end), trial_ends_at: null };
     case "past_due":
     case "unpaid":
       return { ...base, status: "past_due", renews_at: at(end), trial_ends_at: null };
