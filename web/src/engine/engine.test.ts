@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import sample from "../data/sample-library.json";
 import { buildOffline, quoteCandidates } from "./builder";
@@ -10,7 +11,7 @@ import { cleanOcr, joinLines } from "./ocr-clean";
 import { answerCurrent, buildPractice, buildSession, current, isFinished, progress, startSession } from "./session";
 import { review, newSrs } from "./srs";
 import { splitSentences, stem } from "./text";
-import type { Profile, Stats } from "./types";
+import type { Page, Profile, Stats } from "./types";
 import { seeded } from "./util";
 import { addXP, touchStreak } from "./xp";
 
@@ -112,7 +113,8 @@ describe("ocr cleaning", () => {
 });
 
 describe("offline builder", () => {
-  const pages = lib.pages.filter((p) => p.projectId === "smpcarnegi").map((p) => ({ id: p.id, text: p.text, header: p.header, verbatim: p.kind === "note" }));
+  const sets = JSON.parse(readFileSync(new URL("../../../ios/OpenStudyTests/Fixtures/build-parity.json", import.meta.url), "utf8")) as { name: string; pages: Page[] }[];
+  const pages = sets.find((s) => s.name === "sample How to Win Friends and Influence People")!.pages.map((p) => ({ id: p.id, text: p.text, header: p.header, verbatim: p.kind === "note" }));
   const res = buildOffline({ title: "How to Win Friends", author: "Dale Carnegie" }, pages);
 
   it("produces lessons with fact cards", () => {

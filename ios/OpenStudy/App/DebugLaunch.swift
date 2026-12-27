@@ -7,7 +7,7 @@ import UIKit
 ///   -screen home|path|pages|lesson|practice|welcome|onboarding|sort|settings|profile|complete|deweycard|dewey|import|albums
 ///   -ask <question>       with -screen dewey, asks Dewey this at once
 ///   -exercise <kind>      first exercise of the lesson is this kind (mc, tf, bank, type, match, flash, apply, q-bank1, picture ...)
-///   -lessonId <id>        lesson to open for -screen lesson (default lc1)
+///   -lessonId <id>        lesson to open for -screen lesson (default lc1-2)
 ///   -autoanswer correct|wrong   answer the first exercise and show the feedback panel
 ///   -milestone            the demo studied the 6 days before today but not today, so finishing a drill makes 7 (spec 33)
 ///   -codeDemo             adds an R class set built from code notes (spec 37), in memory like -demo; -screen lesson
@@ -81,9 +81,9 @@ enum DebugLaunch {
         func setLevel(_ id: String, _ level: Int) {
             if let i = lib.lessons.firstIndex(where: { $0.id == id }) { lib.lessons[i].level = level; lib.lessons[i].sessions = level }
         }
-        setLevel("lc1", 3); setLevel("lcq", 1); setLevel("lc2", 1); setLevel("la1", 1); setLevel("lb1", 3); setLevel("lb2", 1)
+        setLevel("lc1-2", 3); setLevel("lcq-2", 1); setLevel("lc2-2", 1); setLevel("la1-2", 1); setLevel("lb1", 3); setLevel("lb2", 1)
         // Some cards reviewed before and due now, so Practice has work.
-        for i in lib.cards.indices where ["lc1", "lcq", "la1", "lb1"].contains(lib.cards[i].lessonId) {
+        for i in lib.cards.indices where ["lc1-2", "lcq-2", "la1-2", "lb1"].contains(lib.cards[i].lessonId) {
             lib.cards[i].srs = Srs(state: "review", ease: 2.5, interval: 1, due: ISO.string(now.addingTimeInterval(-3600)), reps: 1, lapses: 0)
         }
         let cal = Calendar.current
@@ -98,7 +98,7 @@ enum DebugLaunch {
         lib.stats.lastActiveDay = DayKey.of(cal.date(byAdding: .day, value: -1, to: now)!)
         lib.stats.freezes = 1
         if !milestone { ProgressEngine.award(12, to: &lib.stats, now: now) }
-        lib.log("session_start", ["lessonKind": "theme", "level": 2, "projectId": "smpcarnegi"], now: now)
+        lib.log("session_start", ["lessonKind": "theme", "level": 2, "projectId": "smpcarnegi-2"], now: now)
         return lib
     }
 
@@ -135,10 +135,10 @@ enum DebugLaunch {
             }
             return
         }
-        let lessonId = value("-lessonId") ?? codeCard?.lessonId ?? (exerciseKind?.isQuote == true ? "lcq" : "lc1")
+        let lessonId = value("-lessonId") ?? codeCard?.lessonId ?? (exerciseKind?.isQuote == true ? "lcq-2" : "lc1-2")
         switch screen {
-        case "path": store.path = [.project("smpcarnegi")]
-        case "pages": store.path = [.project("smpcarnegi")]; UserDefaults.standard.set(1, forKey: "debug.projectTab")
+        case "path": store.path = [.project("smpcarnegi-2")]
+        case "pages": store.path = [.project("smpcarnegi-2")]; UserDefaults.standard.set(1, forKey: "debug.projectTab")
         case "sort": store.path = [.sort]
         case "import", "albums": store.showImport = true
         case "settings": store.path = [.settings]

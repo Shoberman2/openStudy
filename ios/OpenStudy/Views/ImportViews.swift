@@ -402,10 +402,10 @@ struct AppleNotesSheet: View {
                         .buttonStyle(.chunky(.secondary, height: 48))
                     Text("Run the shortcut whenever you want. Notes you already added are skipped.")
                         .font(Typo.small).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Text("On a Mac").font(Typo.headline).foregroundStyle(Palette.ink).padding(.top, 6)
-                    Text("In the OpenStudy folder, run node web/scripts/export-notes.mjs. It saves apple-notes.json. Put it in iCloud Drive, then open it here.")
+                    Text("From a notes file").font(Typo.headline).foregroundStyle(Palette.ink).padding(.top, 6)
+                    Text("Already have your notes in a file called apple-notes.json? Save it to iCloud Drive or this iPhone, then open it here.")
                         .font(Typo.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                    Button("Open apple-notes.json", action: onOpenFile).buttonStyle(.chunky)
+                    Button("Open notes file", action: onOpenFile).buttonStyle(.chunky)
                 }
             }
         }

@@ -55,7 +55,7 @@ type Card = { id: string; lessonId: string; projectId: string; pageId?: string;
   answer?: string;                // fact: short answer to question (1-6 words)
   distractors?: string[];         // 3 wrong-but-plausible short answers
   falseStatement?: string;        // fact: statement with one detail changed to be false
-  attribution?: string;           // quote: "Dale Carnegie"
+  attribution?: string;           // quote: "Marcus Aurelius"
   srs: Srs };
 type Srs = { state: "new" | "learning" | "review"; ease: number; interval: number /*days*/;
   due: string /*ISO*/; reps: number; lapses: number };
@@ -64,7 +64,7 @@ type Srs = { state: "new" | "learning" | "review"; ease: number; interval: numbe
 New cards: `{state:"new", ease:2.5, interval:0, due:<now>, reps:0, lapses:0}`.
 IDs: random 10 char base36. Project colors cycle blue, red, yellow, green, ink.
 
-`shared/sample-library.json` contains two demo projects (cards without `srs`; initialize on load).
+`shared/sample-library.json` contains two demo projects (cards without `srs`; initialize on load). They quote only books that are free to use, and `SAMPLE-SOURCES.md` names the edition and place of every page. The books changed in December 2026: in a library the new ones get ids of their own, so a library with the earlier ones keeps them.
 Offer "Try a sample book" in onboarding and use it for the landing page demo.
 
 ## 3. Import
@@ -844,7 +844,7 @@ Built by Claude (2026-12-04), the sixth step of bringing the iPhone app up to th
 - **Recording**: when a lesson, Practice or a connection opens, each of your own ideas in it gets its first exposure (kept even if the drill is left). Each first answer is recorded before its grade moves the card's schedule, with the due date the drill read; a retry after a miss adds nothing. An answer is helped when the idea was already answered in this drill, its source page was shown (opened, a picture question of that page, or "Compare with my notes"), or the answer is on screen in the question, by the web's rule (`Shown.answerShown`, checked case for case against the web's own verdicts in `OpenStudyTests/Fixtures/shown-parity.json`). XP from memory (spec 32) uses the same rule.
 - **Kept on this iPhone only**, like the web's: in `proofs.json` beside the library, never in the export or the account's copy. Reset everything clears it. Attempts older than 400 days decide nothing.
 - **Practice**: an idea studied since this version is asked from memory where a typed form exists: a definition as "Type the term", a fact as its key word typed into the blank, and a fact without a key word as a multiple choice question (web parity).
-- **Practice evidence**: a study set with studied ideas shows "View practice evidence" under its path. The sheet "Practice Evidence" explains the rule, then lists each topic with its stage (the lowest among its studied ideas) and each idea with "Remembered Dec 1", "From memory on 2 days" or "Not yet from memory", plus "Review due" when it is due, and ends "Application practice unavailable".
+- **Practice evidence**: a study set with studied ideas shows "View practice evidence" under its path. The sheet "Practice Evidence" explains the rule, then lists each topic with its stage (the lowest among its studied ideas) and each idea with "Remembered Dec 1", "From memory on 2 days" or "Not yet from memory", plus "Review due" when it is due, and ends "This page shows what you remember, not whether you can use an idea somewhere new."
 - **The moment**: a drill whose own answers make ideas Remembered ends with "1 Idea Remembered" (or "2 Ideas Remembered") and "Typed from memory on two days, a week or more after you first saw it." It comes before a streak milestone or a topic's level; an idea already Remembered is not celebrated again.
 - **Usage data**: `celebration_shown` (`celebration: "remembered"`, `count`), and `proof_attempted` for each typed first answer of your own ideas: `mode` (`type`, `term-type`), `due` (`new`, `due`, `early`), `assisted`, `verdict` (`correct`, `close`, `wrong`) and `exposed_days`. The server keeps only these words and numbers.
 - **Usage data on the server**: `assisted` is kept only as true or false.

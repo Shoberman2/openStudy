@@ -185,8 +185,21 @@ export function logEvent(lib: Library, name: string, props?: LibEvent["props"], 
 /** Add the sample projects (ids are fixed, so adding twice is a no-op). */
 export const SAMPLE_CLASS_ID = "smpbio101";
 
+/**
+ * The sample books changed in December 2026, and the file kept its ids. In a library the new ones get ids of
+ * their own, so whoever has the earlier books keeps them with their progress, on every device.
+ */
+function renewed<T extends { id: string }>(x: T): T {
+  const ids = x as { id: string; projectId?: string; lessonId?: string; pageId?: string };
+  if ((ids.projectId ?? ids.id) === SAMPLE_CLASS_ID) return x;
+  const out = { ...ids };
+  for (const k of ["id", "projectId", "lessonId", "pageId"] as const) if (out[k]) out[k] = `${out[k]}-2`;
+  return out as unknown as T;
+}
+
 export function addSample(lib: Library, sample: RawLibrary, now: Date = new Date()): Library {
-  const s = normalizeLibrary(sample, now);
+  const file = normalizeLibrary(sample, now);
+  const s: Library = { ...file, projects: file.projects.map(renewed), pages: file.pages.map(renewed), lessons: file.lessons.map(renewed), cards: file.cards.map(renewed) };
   // The sample class gets an exam 10 days out so the plan and practice test are visible (spec 8.7).
   const goal = localDay(addDays(now, 10));
   s.projects = s.projects

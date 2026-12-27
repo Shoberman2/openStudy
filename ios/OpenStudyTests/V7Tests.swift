@@ -52,10 +52,8 @@ final class V7Tests: XCTestCase {
     }
 
     func testSampleBookParity() throws {
-        let url = try XCTUnwrap(Bundle(for: V7Tests.self).url(forResource: "sample-library", withExtension: "json"))
-        let lib = try Library.decode(Data(contentsOf: url))
-        let p = try XCTUnwrap(lib.project("smpcarnegi"))
-        let r = LessonFactory.build(pages: lib.pages.filter { $0.projectId == p.id }, title: p.title, author: p.author, type: p.kind)
+        let set = try XCTUnwrap(BuildParityTests().cases().first { $0.name == "sample How to Win Friends and Influence People" })
+        let r = LessonFactory.build(pages: set.pages, title: set.project.title, author: set.project.author, type: set.project.type)
         let concepts = r.lessons.flatMap(\.cards).filter { $0.concept != nil }
         XCTAssertEqual(concepts.count, 7, "\(concepts.map { [$0.question, $0.answer] })")
         XCTAssertTrue(concepts.contains { $0.question == "What is the deepest urge in human nature?" && $0.answer == "The desire to be important" })

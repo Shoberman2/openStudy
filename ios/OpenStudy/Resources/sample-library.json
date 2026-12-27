@@ -3,15 +3,15 @@
  "projects": [
   {
    "id": "smpcarnegi",
-   "title": "How to Win Friends and Influence People",
-   "author": "Dale Carnegie",
+   "title": "Walden",
+   "author": "Henry David Thoreau",
    "color": "blue",
    "createdAt": "2026-10-01T09:00:00.000Z",
    "focus": "ideas+quotes",
    "quotesAsked": true,
    "sample": true,
    "type": "book",
-   "category": "Self-improvement"
+   "category": "Philosophy"
   },
   {
    "id": "smpaurelis",
@@ -43,51 +43,51 @@
    "id": "pgc1",
    "projectId": "smpcarnegi",
    "kind": "screenshot",
-   "header": "Fundamental Techniques in Handling People",
+   "header": "Where I Lived, and What I Lived For",
    "createdAt": "2026-10-01T09:00:00.000Z",
-   "text": "Criticism is futile because it puts a person on the defensive and usually makes him strive to justify himself. Criticism is dangerous, because it wounds a person's precious pride, hurts his sense of importance, and arouses resentment. Any fool can criticize, condemn and complain, and most fools do. Instead of condemning people, let's try to understand them. Let's try to figure out why they do what they do."
+   "text": "To be awake is to be alive. We must learn to reawaken and keep ourselves awake, not by mechanical aids, but by an infinite expectation of the dawn, which does not forsake us in our soundest sleep. I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived."
   },
   {
    "id": "pgc2",
    "projectId": "smpcarnegi",
    "kind": "screenshot",
-   "header": "Fundamental Techniques in Handling People",
+   "header": "Where I Lived, and What I Lived For",
    "createdAt": "2026-10-01T09:01:00.000Z",
-   "text": "The deepest urge in human nature is the desire to be important. Give honest, sincere appreciation. Flattery is counterfeit; appreciation is sincere. The only way on earth to influence other people is to talk about what they want and show them how to get it. Arouse in the other person an eager want."
+   "text": "Our life is frittered away by detail. Simplicity, simplicity, simplicity! I say, let your affairs be as two or three, and not a hundred or a thousand; instead of a million count half a dozen, and keep your accounts on your thumb nail. Time is but the stream I go a-fishing in. I drink at it; but while I drink I see the sandy bottom and detect how shallow it is. Its thin current slides away, but eternity remains."
   },
   {
    "id": "pgc3",
    "projectId": "smpcarnegi",
    "kind": "screenshot",
-   "header": "Six Ways to Make People Like You",
+   "header": "Conclusion",
    "createdAt": "2026-10-01T09:02:00.000Z",
-   "text": "You can make more friends in two months by becoming interested in other people than you can in two years by trying to get other people interested in you. Smile. Remember that a person's name is to that person the sweetest and most important sound in any language. Be a good listener and encourage others to talk about themselves."
+   "text": "The universe is wider than our views of it. I learned this, at least, by my experiment; that if one advances confidently in the direction of his dreams, and endeavors to live the life which he has imagined, he will meet with a success unexpected in common hours. In proportion as he simplifies his life, the laws of the universe will appear less complex, and solitude will not be solitude, nor poverty poverty, nor weakness weakness. If you have built castles in the air, your work need not be lost; that is where they should be. Now put the foundations under them."
   },
   {
    "id": "pgc4",
    "projectId": "smpcarnegi",
    "kind": "screenshot",
-   "header": "Six Ways to Make People Like You",
+   "header": "Conclusion",
    "createdAt": "2026-10-01T09:03:00.000Z",
-   "text": "Talk in terms of the other person's interests. The royal road to a person's heart is to talk about the things he or she treasures most. Make the other person feel important, and do it sincerely."
+   "text": "If a man does not keep pace with his companions, perhaps it is because he hears a different drummer. Let him step to the music which he hears, however measured or far away. However mean your life is, meet it and live it; do not shun it and call it hard names. Love your life, poor as it is. Rather than love, than money, than fame, give me truth."
   },
   {
    "id": "pgc5",
    "projectId": "smpcarnegi",
    "kind": "note",
-   "suggestedTitle": "How to Win Friends and Influence People",
-   "suggestedAuthor": "Dale Carnegie",
+   "suggestedTitle": "Walden",
+   "suggestedAuthor": "Henry David Thoreau",
    "createdAt": "2026-10-01T09:04:00.000Z",
-   "text": "The only way to get the best of an argument is to avoid it. Show respect for the other person's opinions. Never say, \"You're wrong.\" If you are wrong, admit it quickly and emphatically. Begin in a friendly way. Get the other person saying \"yes, yes\" immediately."
+   "text": "The mass of men lead lives of quiet desperation. But it is a characteristic of wisdom not to do desperate things. Most of the luxuries, and many of the so called comforts of life, are not only not indispensable, but positive hindrances to the elevation of mankind. I say, beware of all enterprises that require new clothes, and not rather a new wearer of clothes. Our inventions are wont to be pretty toys, which distract our attention from serious things."
   },
   {
    "id": "pgc6",
    "projectId": "smpcarnegi",
    "kind": "note",
-   "suggestedTitle": "How to Win Friends and Influence People",
-   "suggestedAuthor": "Dale Carnegie",
+   "suggestedTitle": "Walden",
+   "suggestedAuthor": "Henry David Thoreau",
    "createdAt": "2026-10-01T09:05:00.000Z",
-   "text": "Begin with praise and honest appreciation. Call attention to people's mistakes indirectly. Talk about your own mistakes before criticizing the other person. Ask questions instead of giving direct orders. Let the other person save face. Praise the slightest improvement and praise every improvement. Be hearty in your approbation and lavish in your praise."
+   "text": "I find it wholesome to be alone the greater part of the time. I never found the companion that was so companionable as solitude. We are for the most part more lonely when we go abroad among men than when we stay in our chambers. A man thinking or working is always alone, let him be where he will. Society is commonly too cheap. We meet at very short intervals, not having had time to acquire any new value for each other. I had three chairs in my house; one for solitude, two for friendship, three for society."
   },
   {
    "id": "pga1",
@@ -96,7 +96,7 @@
    "suggestedTitle": "Meditations",
    "suggestedAuthor": "Marcus Aurelius",
    "createdAt": "2026-10-02T09:00:00.000Z",
-   "text": "You have power over your mind, not outside events. Realize this, and you will find strength. If you are distressed by anything external, the pain is not due to the thing itself, but to your estimate of it; and this you have the power to revoke at any moment."
+   "text": "If thou art pained by any external thing, it is not this thing that disturbs thee, but thy own judgment about it. And it is in thy power to wipe out this judgment now. It is in our power to have no opinion about a thing, and not to be disturbed in our soul; for things themselves have no natural power to form our judgments."
   },
   {
    "id": "pga2",
@@ -105,7 +105,7 @@
    "suggestedTitle": "Meditations",
    "suggestedAuthor": "Marcus Aurelius",
    "createdAt": "2026-10-02T09:01:00.000Z",
-   "text": "Waste no more time arguing about what a good man should be. Be one. The impediment to action advances action. What stands in the way becomes the way. Very little is needed to make a happy life; it is all within yourself, in your way of thinking."
+   "text": "No longer talk at all about the kind of man that a good man ought to be, but be such. Such as are thy habitual thoughts, such also will be the character of thy mind; for the soul is dyed by the thoughts. Now it is true that these may impede my action, but they are no impediments to my affects and disposition, which have the power of acting conditionally and changing: for the mind converts and changes every hindrance to its activity into an aid; and so that which is a hindrance is made a furtherance to an act; and that which is an obstacle on the road helps us on this road. Always bear this in mind; and another thing too, that very little indeed is necessary for living a happy life."
   },
   {
    "id": "pga3",
@@ -114,7 +114,7 @@
    "suggestedTitle": "Meditations",
    "suggestedAuthor": "Marcus Aurelius",
    "createdAt": "2026-10-02T09:02:00.000Z",
-   "text": "Loss is nothing else but change, and change is Nature's delight. Time is a sort of river of passing events, and strong is its current. Think of yourself as dead; you have lived your life. Now take what's left and live it properly."
+   "text": "The universe is transformation: life is opinion. Time is like a river made up of the events which happen, and a violent stream; for as soon as a thing has been seen, it is carried away, and another comes in its place, and this will be carried away too. Loss is nothing else than change. Consider thyself to be dead, and to have completed thy life up to the present time; and live according to nature the remainder which is allowed thee."
   },
   {
    "id": "pgb1",
@@ -171,8 +171,8 @@
   {
    "id": "lc1",
    "projectId": "smpcarnegi",
-   "title": "Handling People",
-   "summary": "Criticism backfires. Appreciation and the other person's wants move people.",
+   "title": "Living Deliberately",
+   "summary": "Stay awake, keep your affairs few, and face what matters.",
    "kind": "theme",
    "order": 0,
    "level": 0,
@@ -191,8 +191,8 @@
   {
    "id": "lc2",
    "projectId": "smpcarnegi",
-   "title": "Being Liked",
-   "summary": "Interest, smiles, names, listening, and making people feel important.",
+   "title": "Your Own Path",
+   "summary": "Follow your dreams at your own pace, and live the life you have.",
    "kind": "theme",
    "order": 2,
    "level": 0,
@@ -201,8 +201,8 @@
   {
    "id": "lc3",
    "projectId": "smpcarnegi",
-   "title": "Winning Agreement",
-   "summary": "Avoid arguments, respect opinions, admit mistakes, start friendly.",
+   "title": "What You Can Do Without",
+   "summary": "Luxuries, new clothes and clever inventions rarely help.",
    "kind": "theme",
    "order": 3,
    "level": 0,
@@ -211,8 +211,8 @@
   {
    "id": "lc4",
    "projectId": "smpcarnegi",
-   "title": "Leading Without Resentment",
-   "summary": "Change behavior with praise, questions, and saved face.",
+   "title": "Solitude & Company",
+   "summary": "Being alone can be better company than a crowd.",
    "kind": "theme",
    "order": 4,
    "level": 0,
@@ -242,7 +242,7 @@
    "id": "la2",
    "projectId": "smpaurelis",
    "title": "Change & Action",
-   "summary": "Obstacles become the path, and change is natural.",
+   "summary": "Obstacles can help you along, and change is natural.",
    "kind": "theme",
    "order": 2,
    "level": 0,
@@ -276,16 +276,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc1",
    "kind": "fact",
-   "statement": "Criticism is futile because it puts a person on the defensive.",
-   "cloze": "defensive",
-   "question": "Why is criticism futile, according to Carnegie?",
-   "answer": "It puts people on the defensive",
+   "statement": "Thoreau went to the woods because he wished to live deliberately.",
+   "cloze": "deliberately",
+   "question": "Why did Thoreau go to the woods?",
+   "answer": "To live deliberately",
    "distractors": [
-    "It is usually inaccurate",
-    "People forget it quickly",
-    "It costs you authority"
+    "To escape his debts",
+    "To study birds",
+    "To learn farming"
    ],
-   "falseStatement": "Criticism works because it puts a person on the defensive."
+   "falseStatement": "Thoreau went to the woods because he wished to escape his debts."
   },
   {
    "id": "c02",
@@ -293,16 +293,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc1",
    "kind": "fact",
-   "statement": "Criticism wounds a person's pride and arouses resentment.",
-   "cloze": "resentment",
-   "question": "What does criticism arouse in people?",
-   "answer": "Resentment",
+   "statement": "To be awake is to be alive.",
+   "cloze": "awake",
+   "question": "What is it to be awake, according to Thoreau?",
+   "answer": "To be alive",
    "distractors": [
-    "Motivation",
-    "Gratitude",
-    "Curiosity"
+    "To be busy",
+    "To be rich",
+    "To be alone"
    ],
-   "falseStatement": "Criticism wounds a person's pride and arouses gratitude."
+   "falseStatement": "To be awake is to be busy."
   },
   {
    "id": "c03",
@@ -310,16 +310,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc1",
    "kind": "fact",
-   "statement": "Instead of condemning people, try to understand why they do what they do.",
-   "cloze": "understand",
-   "question": "What should you do instead of condemning people?",
-   "answer": "Try to understand them",
+   "statement": "We must keep ourselves awake by an infinite expectation of the dawn, not by mechanical aids.",
+   "cloze": "dawn",
+   "question": "What should keep us awake, if not mechanical aids?",
+   "answer": "Expectation of the dawn",
    "distractors": [
-    "Ignore them",
-    "Correct them in private",
-    "Set clear rules"
+    "Fear of failure",
+    "Hard work",
+    "The company of others"
    ],
-   "falseStatement": "Instead of condemning people, try to correct them in public."
+   "falseStatement": "We must keep ourselves awake by mechanical aids, not by expecting the dawn."
   },
   {
    "id": "c04",
@@ -327,16 +327,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc2",
    "kind": "fact",
-   "statement": "The deepest urge in human nature is the desire to be important.",
-   "cloze": "important",
-   "question": "What is the deepest urge in human nature?",
-   "answer": "The desire to be important",
+   "statement": "Our life is frittered away by detail.",
+   "cloze": "detail",
+   "question": "What is our life frittered away by, according to Thoreau?",
+   "answer": "Detail",
    "distractors": [
-    "The desire to be safe",
-    "The desire to be rich",
-    "The desire to be right"
+    "Sleep",
+    "Worry",
+    "Travel"
    ],
-   "falseStatement": "The deepest urge in human nature is the desire to be rich."
+   "falseStatement": "Our life is frittered away by sleep."
   },
   {
    "id": "c05",
@@ -344,16 +344,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc2",
    "kind": "fact",
-   "statement": "Flattery is counterfeit; appreciation is sincere.",
-   "cloze": "counterfeit",
-   "question": "How does Carnegie describe flattery?",
-   "answer": "Counterfeit",
+   "statement": "Let your affairs be as two or three, and not a hundred or a thousand.",
+   "cloze": "affairs",
+   "question": "How many affairs should you have?",
+   "answer": "Two or three",
    "distractors": [
-    "Harmless",
-    "Necessary",
-    "Sincere"
+    "As many as you can",
+    "About a hundred",
+    "None at all"
    ],
-   "falseStatement": "Flattery is sincere; appreciation is counterfeit."
+   "falseStatement": "Let your affairs be as a hundred or a thousand, and not two or three."
   },
   {
    "id": "c06",
@@ -361,16 +361,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc2",
    "kind": "fact",
-   "statement": "To influence people, talk about what they want and show them how to get it.",
-   "cloze": "want",
-   "question": "What is the only way to influence other people?",
-   "answer": "Talk about what they want",
+   "statement": "The thin current of time slides away, but eternity remains.",
+   "cloze": "eternity",
+   "question": "What remains when the current of time slides away?",
+   "answer": "Eternity",
    "distractors": [
-    "Talk about what you need",
-    "Offer them money",
-    "Appeal to logic"
+    "Memory",
+    "Regret",
+    "Nothing"
    ],
-   "falseStatement": "To influence people, talk about what you need and show them why."
+   "falseStatement": "The thin current of time slides away, and nothing remains."
   },
   {
    "id": "c07",
@@ -378,16 +378,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc3",
    "kind": "fact",
-   "statement": "You make more friends by becoming interested in other people than by trying to get them interested in you.",
-   "cloze": "interested",
-   "question": "What makes more friends: being interesting or being interested?",
-   "answer": "Being interested",
+   "statement": "Advance confidently in the direction of your dreams, and you will meet with unexpected success.",
+   "cloze": "confidently",
+   "question": "How should you advance in the direction of your dreams?",
+   "answer": "Confidently",
    "distractors": [
-    "Being interesting",
-    "Being funny",
-    "Being available"
+    "Cautiously",
+    "Quickly",
+    "Secretly"
    ],
-   "falseStatement": "You make more friends by trying to get people interested in you."
+   "falseStatement": "Advance cautiously in the direction of your dreams, and expect no success."
   },
   {
    "id": "c08",
@@ -395,16 +395,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc3",
    "kind": "fact",
-   "statement": "A person's name is to that person the sweetest sound in any language.",
-   "cloze": "name",
-   "question": "What is the sweetest sound to any person?",
-   "answer": "Their own name",
+   "statement": "As you simplify your life, the laws of the universe will appear less complex.",
+   "cloze": "simplify",
+   "question": "What makes the laws of the universe appear less complex?",
+   "answer": "Simplifying your life",
    "distractors": [
-    "A compliment",
-    "Laughter",
-    "Their native language"
+    "Studying harder",
+    "Seeing the world",
+    "Living in a city"
    ],
-   "falseStatement": "A compliment is to a person the sweetest sound in any language."
+   "falseStatement": "As you simplify your life, the laws of the universe will appear more complex."
   },
   {
    "id": "c09",
@@ -412,16 +412,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc3",
    "kind": "fact",
-   "statement": "Be a good listener and encourage others to talk about themselves.",
-   "cloze": "listener",
-   "question": "What kind of conversation partner should you be?",
-   "answer": "A good listener",
+   "statement": "If you have built castles in the air, now put the foundations under them.",
+   "cloze": "foundations",
+   "question": "What should you put under castles in the air?",
+   "answer": "Foundations",
    "distractors": [
-    "A good storyteller",
-    "A fast talker",
-    "A careful debater"
+    "Ladders",
+    "Water",
+    "Nothing"
    ],
-   "falseStatement": "Be a good storyteller and encourage others to listen to you."
+   "falseStatement": "If you have built castles in the air, tear them down."
   },
   {
    "id": "c10",
@@ -429,16 +429,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc4",
    "kind": "fact",
-   "statement": "The royal road to a person's heart is to talk about the things they treasure most.",
-   "cloze": "treasure",
-   "question": "What is the royal road to a person's heart?",
-   "answer": "Talking about what they treasure",
+   "statement": "Step to the music you hear, however measured or far away.",
+   "cloze": "music",
+   "question": "Whose music should you step to?",
+   "answer": "The music you hear yourself",
    "distractors": [
-    "Giving them gifts",
-    "Agreeing with them",
-    "Asking for advice"
+    "Your companions' music",
+    "Your teacher's music",
+    "The loudest music"
    ],
-   "falseStatement": "The royal road to a person's heart is to give them gifts."
+   "falseStatement": "Step to the music your companions hear, however far away."
   },
   {
    "id": "c11",
@@ -446,16 +446,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc4",
    "kind": "fact",
-   "statement": "Make the other person feel important, and do it sincerely.",
-   "cloze": "sincerely",
-   "question": "How should you make people feel important?",
-   "answer": "Sincerely",
+   "statement": "However mean your life is, meet it and live it.",
+   "cloze": "meet",
+   "question": "What should you do with your life, however mean it is?",
+   "answer": "Meet it and live it",
    "distractors": [
-    "Quickly",
-    "Publicly",
-    "Often"
+    "Shun it",
+    "Complain about it",
+    "Trade it for another"
    ],
-   "falseStatement": "Make the other person feel important, even if you do it insincerely."
+   "falseStatement": "However mean your life is, shun it and call it hard names."
   },
   {
    "id": "c12",
@@ -463,16 +463,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc5",
    "kind": "fact",
-   "statement": "The only way to get the best of an argument is to avoid it.",
-   "cloze": "avoid",
-   "question": "What is the only way to win an argument?",
-   "answer": "Avoid it",
+   "statement": "It is a characteristic of wisdom not to do desperate things.",
+   "cloze": "desperate",
+   "question": "What does wisdom not do?",
+   "answer": "Desperate things",
    "distractors": [
-    "Prepare better",
-    "Stay calm",
-    "Use facts"
+    "Simple things",
+    "New things",
+    "Slow things"
    ],
-   "falseStatement": "The only way to get the best of an argument is to prepare for it."
+   "falseStatement": "It is a characteristic of wisdom to do desperate things."
   },
   {
    "id": "c13",
@@ -480,16 +480,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc5",
    "kind": "fact",
-   "statement": "Never tell someone \"You're wrong.\" Show respect for their opinions.",
-   "cloze": "respect",
-   "question": "What should you show for the other person's opinions?",
-   "answer": "Respect",
+   "statement": "Most luxuries are positive hindrances to the elevation of mankind.",
+   "cloze": "hindrances",
+   "question": "What are most luxuries, according to Thoreau?",
+   "answer": "Hindrances",
    "distractors": [
-    "Curiosity",
-    "Patience",
-    "Doubt"
+    "Rewards",
+    "Necessities",
+    "Investments"
    ],
-   "falseStatement": "Tell someone \"You're wrong\" early so the discussion moves faster."
+   "falseStatement": "Most luxuries are a great help to the elevation of mankind."
   },
   {
    "id": "c14",
@@ -497,16 +497,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc5",
    "kind": "fact",
-   "statement": "If you are wrong, admit it quickly and emphatically.",
-   "cloze": "quickly",
-   "question": "How should you admit when you are wrong?",
-   "answer": "Quickly and emphatically",
+   "statement": "Beware of all enterprises that require new clothes.",
+   "cloze": "clothes",
+   "question": "Which enterprises should you beware of?",
+   "answer": "Those that require new clothes",
    "distractors": [
-    "Privately and briefly",
-    "Only when asked",
-    "After explaining yourself"
+    "Those that take a long time",
+    "Those that pay badly",
+    "Those you start alone"
    ],
-   "falseStatement": "If you are wrong, admit it only when someone asks."
+   "falseStatement": "Welcome all enterprises that require new clothes."
   },
   {
    "id": "c15",
@@ -514,16 +514,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc5",
    "kind": "fact",
-   "statement": "Get the other person saying \"yes, yes\" immediately.",
-   "cloze": "yes",
-   "question": "What should you get the other person saying right away?",
-   "answer": "Yes, yes",
+   "statement": "Our inventions are pretty toys that distract our attention from serious things.",
+   "cloze": "toys",
+   "question": "What does Thoreau call our inventions?",
+   "answer": "Pretty toys",
    "distractors": [
-    "Maybe",
-    "Tell me more",
-    "I agree with you"
+    "Great works",
+    "Useful tools",
+    "Necessary evils"
    ],
-   "falseStatement": "Get the other person saying \"no\" early so objections come out."
+   "falseStatement": "Our inventions are serious things that keep us from pretty toys."
   },
   {
    "id": "c16",
@@ -531,16 +531,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc6",
    "kind": "fact",
-   "statement": "Call attention to people's mistakes indirectly.",
-   "cloze": "indirectly",
-   "question": "How should you point out someone's mistakes?",
-   "answer": "Indirectly",
+   "statement": "It is wholesome to be alone the greater part of the time.",
+   "cloze": "alone",
+   "question": "How much of the time is it wholesome to be alone?",
+   "answer": "The greater part",
    "distractors": [
-    "Immediately",
-    "In writing",
-    "In front of the team"
+    "An hour a day",
+    "Almost none",
+    "Only the evenings"
    ],
-   "falseStatement": "Call attention to people's mistakes directly and in public."
+   "falseStatement": "It is unhealthy to be alone the greater part of the time."
   },
   {
    "id": "c17",
@@ -548,16 +548,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc6",
    "kind": "fact",
-   "statement": "Talk about your own mistakes before criticizing the other person.",
-   "cloze": "own",
-   "question": "What should you talk about before criticizing someone?",
-   "answer": "Your own mistakes",
+   "statement": "No companion is so companionable as solitude.",
+   "cloze": "solitude",
+   "question": "What did Thoreau find the most companionable?",
+   "answer": "Solitude",
    "distractors": [
-    "Their strengths",
-    "The deadline",
-    "The rules"
+    "A good book",
+    "An old friend",
+    "A faithful dog"
    ],
-   "falseStatement": "Talk about their past mistakes before criticizing the other person."
+   "falseStatement": "No companion is less companionable than solitude."
   },
   {
    "id": "c18",
@@ -565,16 +565,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc6",
    "kind": "fact",
-   "statement": "Ask questions instead of giving direct orders.",
-   "cloze": "questions",
-   "question": "What should you use instead of direct orders?",
-   "answer": "Questions",
+   "statement": "We are for the most part more lonely among men than in our own chambers.",
+   "cloze": "lonely",
+   "question": "Where are we for the most part more lonely?",
+   "answer": "Among other people",
    "distractors": [
-    "Deadlines",
-    "Rewards",
-    "Examples"
+    "In our own rooms",
+    "In the woods",
+    "On the road"
    ],
-   "falseStatement": "Give direct orders instead of asking questions."
+   "falseStatement": "We are for the most part more lonely in our own chambers than among men."
   },
   {
    "id": "c19",
@@ -582,16 +582,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc6",
    "kind": "fact",
-   "statement": "Let the other person save face.",
-   "cloze": "face",
-   "question": "What should you always let the other person save?",
-   "answer": "Face",
+   "statement": "A man thinking or working is always alone, wherever he is.",
+   "cloze": "thinking",
+   "question": "Who is always alone, wherever they are?",
+   "answer": "Someone thinking or working",
    "distractors": [
-    "Time",
-    "Money",
-    "Energy"
+    "Someone travelling",
+    "Someone sleeping",
+    "Someone waiting"
    ],
-   "falseStatement": "Make sure the other person admits they lost face."
+   "falseStatement": "A man thinking or working is never alone, wherever he is."
   },
   {
    "id": "c20",
@@ -599,16 +599,16 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc6",
    "kind": "fact",
-   "statement": "Praise the slightest improvement and praise every improvement.",
-   "cloze": "improvement",
-   "question": "Which improvements deserve praise?",
-   "answer": "Every improvement",
+   "statement": "Society is commonly too cheap, because we meet too often to gain new value for each other.",
+   "cloze": "cheap",
+   "question": "Why is society commonly too cheap?",
+   "answer": "We meet too often",
    "distractors": [
-    "Only big ones",
-    "Only finished work",
-    "Only lasting ones"
+    "It costs no money",
+    "We talk too little",
+    "It has too many rules"
    ],
-   "falseStatement": "Praise only the biggest improvement and ignore small ones."
+   "falseStatement": "Society is commonly too dear, because we meet too rarely."
   },
   {
    "id": "q01",
@@ -616,8 +616,8 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc1",
    "kind": "quote",
-   "statement": "Any fool can criticize, condemn and complain, and most fools do.",
-   "attribution": "Dale Carnegie"
+   "statement": "I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived.",
+   "attribution": "Henry David Thoreau"
   },
   {
    "id": "q02",
@@ -625,17 +625,17 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc3",
    "kind": "quote",
-   "statement": "Remember that a person's name is to that person the sweetest and most important sound in any language.",
-   "attribution": "Dale Carnegie"
+   "statement": "If you have built castles in the air, your work need not be lost; that is where they should be.",
+   "attribution": "Henry David Thoreau"
   },
   {
    "id": "q03",
    "lessonId": "lcq",
    "projectId": "smpcarnegi",
-   "pageId": "pgc3",
+   "pageId": "pgc4",
    "kind": "quote",
-   "statement": "You can make more friends in two months by becoming interested in other people than you can in two years by trying to get other people interested in you.",
-   "attribution": "Dale Carnegie"
+   "statement": "If a man does not keep pace with his companions, perhaps it is because he hears a different drummer.",
+   "attribution": "Henry David Thoreau"
   },
   {
    "id": "q04",
@@ -643,8 +643,8 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc5",
    "kind": "quote",
-   "statement": "The only way to get the best of an argument is to avoid it.",
-   "attribution": "Dale Carnegie"
+   "statement": "The mass of men lead lives of quiet desperation.",
+   "attribution": "Henry David Thoreau"
   },
   {
    "id": "q05",
@@ -652,8 +652,8 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc6",
    "kind": "quote",
-   "statement": "Be hearty in your approbation and lavish in your praise.",
-   "attribution": "Charles Schwab, quoted by Carnegie"
+   "statement": "I had three chairs in my house; one for solitude, two for friendship, three for society.",
+   "attribution": "Henry David Thoreau"
   },
   {
    "id": "q06",
@@ -661,8 +661,8 @@
    "projectId": "smpcarnegi",
    "pageId": "pgc2",
    "kind": "quote",
-   "statement": "Flattery is counterfeit; appreciation is sincere.",
-   "attribution": "Dale Carnegie"
+   "statement": "Time is but the stream I go a-fishing in.",
+   "attribution": "Henry David Thoreau"
   },
   {
    "id": "c31",
@@ -670,16 +670,16 @@
    "projectId": "smpaurelis",
    "pageId": "pga1",
    "kind": "fact",
-   "statement": "You have power over your mind, not outside events.",
-   "cloze": "mind",
-   "question": "What do you have power over, according to Marcus Aurelius?",
-   "answer": "Your mind",
+   "statement": "It is in our power to have no opinion about a thing, and not to be disturbed.",
+   "cloze": "opinion",
+   "question": "What is in our power, according to Marcus Aurelius?",
+   "answer": "To have no opinion about a thing",
    "distractors": [
-    "Outside events",
-    "Other people",
-    "Your fortune"
+    "To change what happens",
+    "To please everyone",
+    "To avoid all pain"
    ],
-   "falseStatement": "You have power over outside events, not your mind."
+   "falseStatement": "It is not in our power to have no opinion about a thing."
   },
   {
    "id": "c32",
@@ -687,16 +687,16 @@
    "projectId": "smpaurelis",
    "pageId": "pga1",
    "kind": "fact",
-   "statement": "Distress comes not from the thing itself but from your estimate of it.",
-   "cloze": "estimate",
-   "question": "Where does distress over external things come from?",
-   "answer": "Your estimate of them",
+   "statement": "What disturbs you is not the external thing, but your own judgment about it.",
+   "cloze": "judgment",
+   "question": "What disturbs you when an external thing pains you?",
+   "answer": "Your own judgment about it",
    "distractors": [
     "The thing itself",
     "Other people",
     "Bad luck"
    ],
-   "falseStatement": "Distress comes from the thing itself, not from your estimate of it."
+   "falseStatement": "What disturbs you is the external thing, not your own judgment about it."
   },
   {
    "id": "c33",
@@ -704,16 +704,16 @@
    "projectId": "smpaurelis",
    "pageId": "pga2",
    "kind": "fact",
-   "statement": "Very little is needed to make a happy life; it is all within your way of thinking.",
-   "cloze": "thinking",
-   "question": "Where does a happy life come from?",
-   "answer": "Your way of thinking",
+   "statement": "Very little indeed is necessary for living a happy life.",
+   "cloze": "little",
+   "question": "How much is necessary for living a happy life?",
+   "answer": "Very little",
    "distractors": [
-    "Your circumstances",
-    "Your possessions",
-    "Your reputation"
+    "Great wealth",
+    "A good name",
+    "Many friends"
    ],
-   "falseStatement": "A great deal is needed to make a happy life."
+   "falseStatement": "A great deal is necessary for living a happy life."
   },
   {
    "id": "c34",
@@ -721,16 +721,16 @@
    "projectId": "smpaurelis",
    "pageId": "pga2",
    "kind": "fact",
-   "statement": "Stop arguing about what a good man should be and be one.",
-   "cloze": "arguing",
-   "question": "What should you stop wasting time on?",
-   "answer": "Arguing about what a good man is",
+   "statement": "No longer talk about what a good man ought to be, but be one.",
+   "cloze": "talk",
+   "question": "What should you do instead of talking about what a good man ought to be?",
+   "answer": "Be one",
    "distractors": [
-    "Reading philosophy",
-    "Worrying about death",
-    "Seeking praise"
+    "Write about it",
+    "Look for one",
+    "Ask a philosopher"
    ],
-   "falseStatement": "Spend more time arguing about what a good man should be."
+   "falseStatement": "Keep talking about what a good man ought to be."
   },
   {
    "id": "c35",
@@ -738,16 +738,16 @@
    "projectId": "smpaurelis",
    "pageId": "pga2",
    "kind": "fact",
-   "statement": "The impediment to action advances action; what stands in the way becomes the way.",
-   "cloze": "impediment",
-   "question": "What becomes the way?",
-   "answer": "What stands in the way",
+   "statement": "The mind changes every hindrance to its activity into an aid.",
+   "cloze": "hindrance",
+   "question": "What does the mind change a hindrance into?",
+   "answer": "An aid",
    "distractors": [
-    "The easiest path",
-    "Whatever others choose",
-    "The oldest road"
+    "An excuse",
+    "A regret",
+    "A secret"
    ],
-   "falseStatement": "What stands in the way should always be avoided."
+   "falseStatement": "The mind changes every aid to its activity into a hindrance."
   },
   {
    "id": "c36",
@@ -755,7 +755,7 @@
    "projectId": "smpaurelis",
    "pageId": "pga3",
    "kind": "fact",
-   "statement": "Loss is nothing else but change, and change is Nature's delight.",
+   "statement": "Loss is nothing else than change.",
    "cloze": "change",
    "question": "What is loss, according to Marcus Aurelius?",
    "answer": "Change",
@@ -764,7 +764,7 @@
     "Failure",
     "Chance"
    ],
-   "falseStatement": "Loss is punishment, and change is Nature's cruelty."
+   "falseStatement": "Loss is nothing else than punishment."
   },
   {
    "id": "c37",
@@ -772,7 +772,7 @@
    "projectId": "smpaurelis",
    "pageId": "pga3",
    "kind": "fact",
-   "statement": "Time is a river of passing events, and strong is its current.",
+   "statement": "Time is like a river made up of the events which happen.",
    "cloze": "river",
    "question": "What does Marcus Aurelius compare time to?",
    "answer": "A river",
@@ -789,16 +789,16 @@
    "projectId": "smpaurelis",
    "pageId": "pga3",
    "kind": "fact",
-   "statement": "Think of yourself as dead; take what's left and live it properly.",
-   "cloze": "properly",
-   "question": "How should you live the time that's left?",
-   "answer": "Properly",
+   "statement": "Think of your life up to now as completed, and live the remainder according to nature.",
+   "cloze": "nature",
+   "question": "How should you live the remainder of your life?",
+   "answer": "According to nature",
    "distractors": [
-    "Cautiously",
-    "Quickly",
-    "Quietly"
+    "According to custom",
+    "As fast as you can",
+    "In secret"
    ],
-   "falseStatement": "Think of yourself as immortal and take your time."
+   "falseStatement": "Think of your life as endless, and put off living it."
   },
   {
    "id": "q31",
@@ -806,7 +806,7 @@
    "projectId": "smpaurelis",
    "pageId": "pga1",
    "kind": "quote",
-   "statement": "You have power over your mind, not outside events. Realize this, and you will find strength.",
+   "statement": "If thou art pained by any external thing, it is not this thing that disturbs thee, but thy own judgment about it.",
    "attribution": "Marcus Aurelius"
   },
   {
@@ -815,7 +815,7 @@
    "projectId": "smpaurelis",
    "pageId": "pga2",
    "kind": "quote",
-   "statement": "Waste no more time arguing about what a good man should be. Be one.",
+   "statement": "No longer talk at all about the kind of man that a good man ought to be, but be such.",
    "attribution": "Marcus Aurelius"
   },
   {
@@ -824,7 +824,7 @@
    "projectId": "smpaurelis",
    "pageId": "pga2",
    "kind": "quote",
-   "statement": "The impediment to action advances action. What stands in the way becomes the way.",
+   "statement": "Such as are thy habitual thoughts, such also will be the character of thy mind; for the soul is dyed by the thoughts.",
    "attribution": "Marcus Aurelius"
   },
   {
@@ -833,7 +833,7 @@
    "projectId": "smpaurelis",
    "pageId": "pga3",
    "kind": "quote",
-   "statement": "Loss is nothing else but change, and change is Nature's delight.",
+   "statement": "The universe is transformation: life is opinion.",
    "attribution": "Marcus Aurelius"
   },
   {

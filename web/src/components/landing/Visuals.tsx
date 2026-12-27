@@ -38,17 +38,17 @@ export function IPhoneFrame({ src, alt, width = 290 }: { src: string | null; alt
 
 function MiniPath() {
   const nodes = [
-    { title: "Handling People", level: 3, kind: "theme" as const, locked: false },
+    { title: "Living Deliberately", level: 3, kind: "theme" as const, locked: false },
     { title: "Quotes", level: 1, kind: "quotes" as const, locked: false },
-    { title: "Being Liked", level: 1, kind: "theme" as const, locked: false },
-    { title: "Winning Agreement", level: 0, kind: "theme" as const, locked: false },
-    { title: "Leading", level: 0, kind: "theme" as const, locked: true },
+    { title: "Your Own Path", level: 1, kind: "theme" as const, locked: false },
+    { title: "What You Can Do Without", level: 0, kind: "theme" as const, locked: false },
+    { title: "Solitude & Company", level: 0, kind: "theme" as const, locked: true },
   ];
   return (
     <div className="flex h-full flex-col bg-paper pt-[54px]" aria-label="Lesson path on iPhone">
       <div className="px-5">
-        <p className="text-[11px] font-extrabold text-muted">Dale Carnegie</p>
-        <p className="text-[17px] font-black leading-tight">How to Win Friends</p>
+        <p className="text-[11px] font-extrabold text-muted">Henry David Thoreau</p>
+        <p className="text-[17px] font-black leading-tight">Walden</p>
       </div>
       <div className="mt-6 flex flex-col items-center gap-5" aria-hidden>
         {nodes.map((n, i) => (
@@ -77,7 +77,7 @@ export function BooksPage({ header, text, page }: { header: string; text: string
 export function ShelfVisual() {
   const books = [
     { title: "Meditations", author: "Marcus Aurelius", color: "red" as const, h: 176 },
-    { title: "How to Win Friends", author: "Dale Carnegie", color: "blue" as const, h: 200 },
+    { title: "Walden", author: "Henry David Thoreau", color: "blue" as const, h: 200 },
     { title: "BIO 101: Cell Biology", author: "", color: "green" as const, h: 210, type: "class" as const, lift: true },
     { title: "Spanish Verbs", author: "", color: "ink" as const, h: 184, type: "other" as const },
   ];
@@ -97,9 +97,9 @@ export function ShelfVisual() {
 
 export function PathVisual() {
   const nodes = [
-    { t: "Handling People", level: 2, kind: "theme" as const },
+    { t: "Living Deliberately", level: 2, kind: "theme" as const },
     { t: "Quotes", level: 1, kind: "quotes" as const },
-    { t: "Being Liked", level: 0, kind: "theme" as const },
+    { t: "Your Own Path", level: 0, kind: "theme" as const },
   ];
   return (
     <div className="mx-auto flex w-full max-w-[260px] flex-col items-center gap-3" aria-hidden>
@@ -171,7 +171,7 @@ export function SourcesStack({ bookText }: { bookText: string }) {
   return (
     <div className="relative mx-auto h-[380px] w-full max-w-[300px]" aria-label="A book page, a lecture slide and a whiteboard photo">
       <div className="absolute left-0 top-0 w-[190px]" style={{ transform: "rotate(-5deg)" }}>
-        <BooksPage header="Six Ways to Make People Like You" page="48 of 291" text={bookText} />
+        <BooksPage header="Where I Lived, and What I Lived For" page="48 of 291" text={bookText} />
       </div>
       <div className="absolute right-0 top-[120px] w-[230px]" style={{ transform: "rotate(3deg)" }}>
         <SlideCard />
@@ -187,7 +187,7 @@ export function PlanVisual() {
   const rows = [
     { t: "Review 12 cards", s: "Spaced review", m: 4, tone: "bg-green-soft text-green", Icon: RefreshCw },
     { t: "Membranes", s: "BIO 101: Cell Biology", m: 4, tone: "bg-blue-soft text-blue", Icon: BookOpen },
-    { t: "Being Liked", s: "How to Win Friends", m: 4, tone: "bg-blue-soft text-blue", Icon: BookOpen },
+    { t: "Your Own Path", s: "Walden", m: 4, tone: "bg-blue-soft text-blue", Icon: BookOpen },
     { t: "Practice test", s: "BIO 101: Cell Biology", m: 8, tone: "bg-yellow-soft text-[var(--yellow-lip)]", Icon: ClipboardCheck },
   ];
   return (

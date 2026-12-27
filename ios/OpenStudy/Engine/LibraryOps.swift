@@ -156,8 +156,23 @@ public extension Library {
         pages.removeAll { $0.projectId == id }
     }
 
-    /// Loads the bundled sample projects (skips ones already present).
-    mutating func addSample(_ sample: Library, now: Date = Date()) {
+    /// Loads the bundled sample projects (skips ones already present). The sample books changed in December
+    /// 2026, and the file kept its ids. In a library the new ones get ids of their own, as on the web, so
+    /// whoever has the earlier books keeps them with their progress, on every device.
+    mutating func addSample(_ file: Library, now: Date = Date()) {
+        var sample = file
+        func new(_ id: String) -> String { id + "-2" }
+        for i in sample.projects.indices where sample.projects[i].id != "smpbio101" { sample.projects[i].id = new(sample.projects[i].id) }
+        for i in sample.pages.indices where sample.pages[i].projectId != "smpbio101" {
+            sample.pages[i].id = new(sample.pages[i].id); sample.pages[i].projectId = sample.pages[i].projectId.map(new)
+        }
+        for i in sample.lessons.indices where sample.lessons[i].projectId != "smpbio101" {
+            sample.lessons[i].id = new(sample.lessons[i].id); sample.lessons[i].projectId = new(sample.lessons[i].projectId)
+        }
+        for i in sample.cards.indices where sample.cards[i].projectId != "smpbio101" {
+            sample.cards[i].id = new(sample.cards[i].id); sample.cards[i].projectId = new(sample.cards[i].projectId)
+            sample.cards[i].lessonId = new(sample.cards[i].lessonId); sample.cards[i].pageId = sample.cards[i].pageId.map(new)
+        }
         let have = Set(projects.map(\.id))
         let fresh = sample.projects.filter { !have.contains($0.id) }
         let ids = Set(fresh.map(\.id))

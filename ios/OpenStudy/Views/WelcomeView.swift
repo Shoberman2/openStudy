@@ -75,8 +75,8 @@ struct WelcomeView: View {
     var demoLibrary: Library {
         var lib = Library()
         lib.addSample(store.sample)
-        if let i = lib.lessons.firstIndex(where: { $0.id == "lc1" }) { lib.lessons[i].level = 3 }
-        if let i = lib.lessons.firstIndex(where: { $0.id == "lcq" }) { lib.lessons[i].level = 1 }
+        if let i = lib.lessons.firstIndex(where: { $0.id == "lc1-2" }) { lib.lessons[i].level = 3 }
+        if let i = lib.lessons.firstIndex(where: { $0.id == "lcq-2" }) { lib.lessons[i].level = 1 }
         return lib
     }
 }

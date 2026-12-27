@@ -110,6 +110,10 @@ struct ProfileView: View {
                                         .font(Typo.small).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
+                            if let privacy = PaywallView.privacyURL {
+                                Link("Privacy policy", destination: privacy)
+                                    .font(Typo.bodyBold).foregroundStyle(Palette.blue).frame(maxWidth: .infinity, minHeight: 44)
+                            }
                         }
                     }
                 }
