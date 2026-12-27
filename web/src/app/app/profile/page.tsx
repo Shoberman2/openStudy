@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { logEvent } from "@/engine/library";
 import { savedLine } from "@/engine/backup";
-import { avatarInitial, billedOnWeb, profileStats, renewsWithApple, subscriptionLine } from "@/engine/profile";
+import { avatarInitial, billedOnWeb, profileStats, renewsOnWeb, renewsWithApple, subscriptionLine } from "@/engine/profile";
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { bringInFromAccount, useBackupStatus } from "@/lib/cloud-backup";
@@ -187,7 +187,7 @@ export default function ProfilePage() {
                     ) : (
                       <div className="mt-2 rounded-[14px] bg-red-soft p-4">
                         <p className="text-[15px] font-semibold">
-                          {plus || billedOnWeb(account.entitlement)
+                          {plus || renewsOnWeb(account.entitlement)
                             ? "This deletes your account and the copy of your library saved to it, and cancels a web subscription."
                             : "This deletes your account and the copy of your library saved to it."}{" "}
                           Your library stays on this device.
