@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EntitlementRow } from "@/engine/billing";
+import { entitlementFor, type EntitlementRow } from "@/engine/billing";
+import { renewsOnWeb } from "@/engine/profile";
 
 // A made-up Stripe and a made-up entitlements table. No account, no key, no network.
 type Sub = { id: string; status: string; customer: string; created: number; cancel_at_period_end: boolean; cancel_at?: number | null; metadata: { user_id?: string }; items: { data: { current_period_end: number }[] } };
@@ -90,10 +91,22 @@ describe("the Stripe webhook (spec 11.5)", () => {
     }
   });
 
-  it("goes by the plan that still renews when a newer one was canceled in the billing portal", async () => {
-    atStripe = [sub(), sub({ id: "sub_new", created: 2, cancel_at: inJanuary })];
-    await send("customer.subscription.updated", atStripe[1]);
-    expect(table.get("user-1")?.status).toBe("active");
+  // The older plan ends or renews in January. The newer one, canceled in the billing portal, is paid until February.
+  it("keeps the paid days and the way to the billing portal while another plan can still charge", async () => {
+    const inFebruary = inJanuary + 30 * 86_400;
+    const newer = sub({ id: "sub_new", created: 2, cancel_at: inFebruary, items: { data: [{ current_period_end: inFebruary }] } });
+    const renews_at = new Date(inFebruary * 1000).toISOString();
+    for (const older of [sub(), sub({ status: "trialing" }), sub({ status: "past_due" }), sub({ status: "past_due", cancel_at: inJanuary }), sub({ status: "unpaid" }), sub({ status: "paused" })]) {
+      atStripe = [older, newer];
+      await send("customer.subscription.updated", newer);
+      expect(table.get("user-1"), older.status).toMatchObject({ status: "active", renews_at });
+      expect(renewsOnWeb(entitlementFor(table.get("user-1")!, null, [])), older.status).toBe(true);
+    }
+    for (const older of [sub({ status: "canceled" }), sub({ cancel_at: inJanuary })]) {
+      atStripe = [older, newer];
+      await send("customer.subscription.updated", older);
+      expect(table.get("user-1")).toMatchObject({ status: "canceled", renews_at });
+    }
   });
 
   it("keeps an ended plan ended when an older message arrives later", async () => {
