@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { logEvent } from "@/engine/library";
 import { savedLine } from "@/engine/backup";
-import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscriptionLine } from "@/engine/profile";
+import { avatarInitial, billedOnWeb, profileStats, renewsWithApple, subscriptionLine } from "@/engine/profile";
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { bringInFromAccount, useBackupStatus } from "@/lib/cloud-backup";
@@ -169,7 +169,7 @@ export default function ProfilePage() {
                         Start free trial
                       </Link>
                     )}
-                    {((plus && account.entitlement.active && account.entitlement.source !== "comp") || renewsOnWeb(account.entitlement)) && (
+                    {((plus && account.entitlement.active && account.entitlement.source !== "comp") || billedOnWeb(account.entitlement)) && (
                       <button className="btn btn-secondary btn-block" disabled={busy} onClick={() => void manage()}>
                         Manage subscription
                       </button>
@@ -187,7 +187,7 @@ export default function ProfilePage() {
                     ) : (
                       <div className="mt-2 rounded-[14px] bg-red-soft p-4">
                         <p className="text-[15px] font-semibold">
-                          {plus || renewsOnWeb(account.entitlement)
+                          {plus || billedOnWeb(account.entitlement)
                             ? "This deletes your account and the copy of your library saved to it, and cancels a web subscription."
                             : "This deletes your account and the copy of your library saved to it."}{" "}
                           Your library stays on this device.

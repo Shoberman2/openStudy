@@ -30,7 +30,7 @@ const orMissing = <T>(ask: Promise<T>): Promise<T | null> =>
 async function readCurrent(seen: Stripe.Subscription): Promise<Stripe.Subscription> {
   const customer = typeof seen.customer === "string" ? seen.customer : seen.customer.id;
   const listed = await orMissing(stripe().subscriptions.list({ customer, status: "all", limit: 100 }));
-  const now = currentSubscription(listed?.data ?? []) ?? (await orMissing(stripe().subscriptions.retrieve(seen.id)));
+  const now = currentSubscription(listed?.data ?? [], listed?.has_more) ?? (await orMissing(stripe().subscriptions.retrieve(seen.id)));
   return now ?? { ...seen, status: "canceled" };
 }
 

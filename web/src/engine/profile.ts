@@ -22,6 +22,8 @@ export const renewsWithApple = (e: Entitlement): boolean => e.source === "apple"
  * portal whether or not Plus is for sale, so it can always be canceled.
  */
 export const renewsOnWeb = (e: Entitlement): boolean => e.source === "stripe" && renews(e);
+/** A canceled one keeps them too until it ends: an older bill can still be open at Stripe. */
+export const billedOnWeb = (e: Entitlement): boolean => renewsOnWeb(e) || (e.source === "stripe" && e.status === "canceled");
 
 export type ProfileStats = {
   xp: number;

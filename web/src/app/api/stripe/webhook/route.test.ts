@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { entitlementFor, type EntitlementRow } from "@/engine/billing";
-import { renewsOnWeb } from "@/engine/profile";
+import { billedOnWeb } from "@/engine/profile";
 
 // A made-up Stripe and a made-up entitlements table. No account, no key, no network.
 type Sub = { id: string; status: string; customer: string; created: number; cancel_at_period_end: boolean; cancel_at?: number | null; metadata: { user_id?: string }; items: { data: { current_period_end: number }[] } };
@@ -28,10 +28,11 @@ vi.mock("@/lib/server/stripe", () => ({
       },
     },
     subscriptions: {
-      list: async ({ customer }: { customer: string }) => {
+      list: async ({ customer, limit }: { customer: string; limit: number }) => {
         if (stripeDown) throw new Error("stripe is down");
         if (customerGone) throw missing();
-        return { data: structuredClone(atStripe.filter((s) => s.customer === customer)) };
+        const all = atStripe.filter((s) => s.customer === customer);
+        return { data: structuredClone(all.slice(0, limit)), has_more: all.length > limit };
       },
       retrieve: async (id: string) => {
         if (stripeDown) throw new Error("stripe is down");
@@ -88,23 +89,41 @@ describe("the Stripe webhook (spec 11.5)", () => {
       expect(table.get("user-1")?.status).toBe("canceled");
       expect((await send("customer.subscription.updated", sub({ status }))).status).toBe(200);
       expect(table.get("user-1")?.status).toBe("canceled");
+      // An older bill can still be open, so the way to the billing portal stays.
+      expect(billedOnWeb(entitlementFor(table.get("user-1")!, null, []))).toBe(true);
+    }
+  });
+
+  it("counts a plan as canceled only when Stripe showed every plan of the customer", async () => {
+    const canceled = sub({ cancel_at: inJanuary });
+    const ended = (n: number) => Array.from({ length: n }, (_, i) => sub({ id: `sub_ended_${i}`, status: "canceled", created: 0 }));
+    for (const [plans, status] of [
+      [[canceled, ...ended(99)], "canceled"],
+      [[canceled, ...ended(98), sub({ id: "sub_old", created: 0 })], "active"],
+      [[canceled, ...ended(99), sub({ id: "sub_old", created: 0 })], "active"],
+    ] as const) {
+      table = new Map();
+      atStripe = [...plans];
+      expect((await send("customer.subscription.updated", canceled)).status).toBe(200);
+      expect(table.get("user-1")?.status, `${plans.length} plans`).toBe(status);
     }
   });
 
   // The older plan ends or renews in January. The newer one, canceled in the billing portal, is paid until February.
-  it("keeps the paid days and the way to the billing portal while another plan can still charge", async () => {
+  it("keeps the paid days, and says the plan is running, while another plan can still charge", async () => {
     const inFebruary = inJanuary + 30 * 86_400;
     const newer = sub({ id: "sub_new", created: 2, cancel_at: inFebruary, items: { data: [{ current_period_end: inFebruary }] } });
     const renews_at = new Date(inFebruary * 1000).toISOString();
     for (const older of [sub(), sub({ status: "trialing" }), sub({ status: "past_due" }), sub({ status: "past_due", cancel_at: inJanuary }), sub({ status: "unpaid" }), sub({ status: "paused" })]) {
-      atStripe = [older, newer];
-      await send("customer.subscription.updated", newer);
+      table = new Map();
+      atStripe = [newer, older];
+      expect((await send("customer.subscription.updated", newer)).status).toBe(200);
       expect(table.get("user-1"), older.status).toMatchObject({ status: "active", renews_at });
-      expect(renewsOnWeb(entitlementFor(table.get("user-1")!, null, [])), older.status).toBe(true);
     }
     for (const older of [sub({ status: "canceled" }), sub({ cancel_at: inJanuary })]) {
-      atStripe = [older, newer];
-      await send("customer.subscription.updated", older);
+      table = new Map();
+      atStripe = [newer, older];
+      expect((await send("customer.subscription.updated", older)).status).toBe(200);
       expect(table.get("user-1")).toMatchObject({ status: "canceled", renews_at });
     }
   });
