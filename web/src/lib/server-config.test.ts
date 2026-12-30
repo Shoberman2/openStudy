@@ -186,6 +186,14 @@ describe("accounts without payments (spec 24)", () => {
     expect(renewsOnWeb({ active: true, status: "comp", source: "comp" })).toBe(false);
   });
 
+  it("a canceled web subscription keeps Manage subscription until it ends", async () => {
+    const { billedOnWeb } = await import("@/engine/profile");
+    for (const status of ["trialing", "active", "past_due", "canceled"] as const) expect(billedOnWeb({ active: true, status, source: "stripe" })).toBe(true);
+    expect(billedOnWeb({ active: false, status: "expired", source: "stripe" })).toBe(false);
+    expect(billedOnWeb({ active: true, status: "canceled", source: "apple" })).toBe(false);
+    expect(billedOnWeb({ active: true, status: "comp", source: "comp" })).toBe(false);
+  });
+
   it("a Stripe Checkout page takes payment for about 30 minutes, never under Stripe's minimum, not its default 24 hours", async () => {
     vi.resetModules();
     const create = vi.fn(async (params: { expires_at?: number }) => ({ url: `https://checkout.example/s?e=${params.expires_at}` }));

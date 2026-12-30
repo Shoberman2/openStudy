@@ -111,6 +111,7 @@ export function appleRow(userId: string, tx: AppleTx, renewal: AppleRenewal | nu
 export type StripeSubLike = {
   status: string;
   cancel_at_period_end?: boolean | null;
+  cancel_at?: number | null;
   trial_end?: number | null;
   current_period_end?: number | null;
   items?: { data?: { current_period_end?: number | null }[] };
@@ -118,34 +119,49 @@ export type StripeSubLike = {
   created?: number;
 };
 
+const stripePeriodEnd = (sub: StripeSubLike) => sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null;
+
+/**
+ * It does not renew again: it is over, or it was canceled and ends with the period already paid for.
+ * The billing portal sets `cancel_at_period_end` only on plans in Stripe's classic billing mode. On flexible
+ * ones, which Checkout makes since API version 2025-09-30, it leaves that false and sets `cancel_at`.
+ */
+const renewsNoMore = (sub: StripeSubLike) =>
+  sub.status === "active" || sub.status === "trialing"
+    ? !!sub.cancel_at_period_end || (!!sub.cancel_at && sub.cancel_at <= (stripePeriodEnd(sub) ?? 0))
+    : sub.status === "canceled" || sub.status === "incomplete_expired";
+
 /**
  * The subscription that decides what a customer has, out of all they ever had. Someone whose card
  * failed can start a new one while the old one is still past due, and the old one ending later
- * must not switch off the plan they pay for. Among equals, the newest wins.
+ * must not switch off the plan they pay for. Among equals, the newest wins. One canceled in the billing
+ * portal keeps its rank, and with it the days paid for. It counts as still running while another plan
+ * can charge, or when Stripe has more plans than these (`more`), so nobody can tell.
  */
-export function currentSubscription<T extends StripeSubLike>(subs: T[]): T | null {
+export function currentSubscription<T extends StripeSubLike>(subs: T[], more = false): T | null {
   const rank = (s: T) => {
     if (s.status === "active" || s.status === "trialing") return s.cancel_at_period_end ? 2 : 3;
     return s.status === "past_due" || s.status === "unpaid" ? 1 : 0;
   };
-  return subs.reduce<T | null>((best, s) => {
+  const current = subs.reduce<T | null>((best, s) => {
     if (!best) return s;
     const by = rank(s) - rank(best) || (s.created ?? 0) - (best.created ?? 0);
     return by > 0 ? s : best;
   }, null);
+  return current && (more || !subs.every(renewsNoMore)) ? { ...current, cancel_at: null } : current;
 }
 
 /** Entitlement row from a Stripe subscription (period end lives on the items in newer API versions). */
 export function stripeRow(userId: string, sub: StripeSubLike): EntitlementRow {
-  const end = sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null;
+  const end = stripePeriodEnd(sub);
   const at = (s?: number | null) => (s ? new Date(s * 1000).toISOString() : null);
   const customer = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const base = { user_id: userId, source: "stripe" as const, product: STRIPE_LOOKUP_KEY, stripe_customer_id: customer };
   switch (sub.status) {
     case "trialing":
-      return { ...base, status: sub.cancel_at_period_end ? "canceled" : "trialing", trial_ends_at: at(sub.trial_end), renews_at: at(sub.trial_end ?? end) };
+      return { ...base, status: renewsNoMore(sub) ? "canceled" : "trialing", trial_ends_at: at(sub.trial_end), renews_at: at(sub.trial_end ?? end) };
     case "active":
-      return { ...base, status: sub.cancel_at_period_end ? "canceled" : "active", renews_at: at(end), trial_ends_at: null };
+      return { ...base, status: renewsNoMore(sub) ? "canceled" : "active", renews_at: at(end), trial_ends_at: null };
     case "past_due":
     case "unpaid":
       return { ...base, status: "past_due", renews_at: at(end), trial_ends_at: null };

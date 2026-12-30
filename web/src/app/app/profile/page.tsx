@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { logEvent } from "@/engine/library";
 import { savedLine } from "@/engine/backup";
-import { avatarInitial, profileStats, renewsOnWeb, renewsWithApple, subscriptionLine } from "@/engine/profile";
+import { avatarInitial, billedOnWeb, profileStats, renewsOnWeb, renewsWithApple, subscriptionLine } from "@/engine/profile";
 import { billingPortal, deleteAccount, signOut } from "@/lib/auth";
 import { useAccount, usePlusForSale } from "@/lib/account";
 import { bringInFromAccount, useBackupStatus } from "@/lib/cloud-backup";
@@ -169,7 +169,7 @@ export default function ProfilePage() {
                         Start free trial
                       </Link>
                     )}
-                    {((plus && account.entitlement.active && account.entitlement.source !== "comp") || renewsOnWeb(account.entitlement)) && (
+                    {((plus && account.entitlement.active && account.entitlement.source !== "comp") || billedOnWeb(account.entitlement)) && (
                       <button className="btn btn-secondary btn-block" disabled={busy} onClick={() => void manage()}>
                         Manage subscription
                       </button>

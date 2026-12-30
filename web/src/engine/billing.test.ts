@@ -64,6 +64,9 @@ describe("Stripe subscriptions (11.5)", () => {
     expect(stripeRow("u1", s("trialing", { trial_end: (NOW.getTime() + 7 * day) / 1000 }))).toMatchObject({ status: "trialing", trial_ends_at: at(7 * day), stripe_customer_id: "cus_1" });
     expect(stripeRow("u1", s("active")).status).toBe("active");
     expect(stripeRow("u1", s("active", { cancel_at_period_end: true })).status).toBe("canceled");
+    expect(stripeRow("u1", s("active", { cancel_at: (NOW.getTime() + 30 * day) / 1000 }))).toMatchObject({ status: "canceled", renews_at: at(30 * day) });
+    // It ends on a later date, so it still renews before that.
+    expect(stripeRow("u1", s("active", { cancel_at: (NOW.getTime() + 90 * day) / 1000 })).status).toBe("active");
     expect(stripeRow("u1", s("past_due")).status).toBe("past_due");
     expect(stripeRow("u1", s("canceled")).status).toBe("expired");
     expect(stripeRow("u1", s("active")).renews_at).toBe(at(30 * day));

@@ -22,6 +22,11 @@ export const renewsWithApple = (e: Entitlement): boolean => e.source === "apple"
  * portal whether or not Plus is for sale, so it can always be canceled.
  */
 export const renewsOnWeb = (e: Entitlement): boolean => e.source === "stripe" && renews(e);
+/**
+ * A canceled one keeps the button and the portal too, until it ends: an older bill can still be open at
+ * Stripe. Deleting the account promises to cancel only one that still renews.
+ */
+export const billedOnWeb = (e: Entitlement): boolean => renewsOnWeb(e) || (e.source === "stripe" && e.status === "canceled");
 
 export type ProfileStats = {
   xp: number;
