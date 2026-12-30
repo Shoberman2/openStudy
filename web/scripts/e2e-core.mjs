@@ -523,6 +523,9 @@ try {
   // 8h2. Whole folders (spec 47), in its own browser profile.
   await folderJourney();
 
+  // 8h3. Practice with nothing due (spec 55), in its own browser profile: it says so when an answer comes in, and starts nothing.
+  await lateAnswerJourney();
+
   // 8i. Proof of recall (spec 26), in its own browser profile with a controlled clock: a lesson, then
   // reviews when due across more than a week, typed from memory, until the evidence says Remembered.
   await proofJourney();
@@ -1152,6 +1155,41 @@ async function pilotJourney() {
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
+
+async function lateAnswerJourney() {
+  const lctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });
+  if (process.env.E2E_VERCEL_AUTH === "1" && process.env.VERCEL_OIDC_TOKEN) {
+    const token = process.env.VERCEL_OIDC_TOKEN;
+    await lctx.route(`${BASE}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-trusted-oidc-idp-token": token } }));
+  }
+  const day = new Date("2026-03-02T10:00:00").getTime();
+  await lctx.clock.install({ time: day });
+  const practice = await lctx.newPage();
+  const other = await lctx.newPage();
+  const remember = async (q, a) => {
+    await other.goto(`${BASE}/app/remember?q=${encodeURIComponent(q)}&a=${encodeURIComponent(a)}`);
+    await other.getByRole("button", { name: "Remember" }).click();
+    await other.getByText("Saved. First quiz tomorrow.").waitFor();
+  };
+  const shows = (locator) => locator.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+  await remember("Capital of Peru?", "Lima");
+  await practice.goto(`${BASE}/app/practice`);
+  await practice.getByText("Nothing due.").waitFor();
+  // The next day, with the page still open, another answer comes in: from another tab here, from the account in real use.
+  await lctx.clock.setSystemTime(day + 86_400_000);
+  await remember("Speed of light?", "About 186,000 miles per second");
+  const told = await shows(practice.getByText("Your quiz may be ready."));
+  check("Practice with nothing due says when an answer comes in, and does not start the quiz", told && !(await practice.getByText("Capital of Peru?").count()));
+  // The same quiz, done in the other tab.
+  await other.goto(`${BASE}/app/practice`);
+  for (let i = 0; i < 6 && !(await other.getByText("Review done").count()); i++) {
+    await other.getByLabel("Your answer").fill("Lima");
+    await other.getByRole("button", { name: "Check", exact: true }).click();
+    await other.getByRole("button", { name: "Continue", exact: true }).click();
+  }
+  check("Once it is done in another tab, the page left open has nothing to ask", await shows(practice.getByText("Nothing due.")));
+  await lctx.close();
+}
 
 async function proofJourney() {
   const qctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 600 ? 844 : 900 } });

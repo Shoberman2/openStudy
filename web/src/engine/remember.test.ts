@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyLibrary } from "./library";
 import { LOOKED_UP_ID, lookedUpFacts } from "./lookup";
-import { advanceCursor, ASSISTANT_INSTRUCTIONS, cleanFact, inboxCardId, inboxRowOf, parseCursor, takeRemembered, unreadRows, type InboxRow } from "./remember";
+import { advanceCursor, ASSISTANT_INSTRUCTIONS, cleanFact, inboxCardId, inboxRowOf, parseCursor, takeRemembered, TOOL_DESCRIPTION, unreadRows, type InboxRow } from "./remember";
 
 const row = (id: string, at: string, question = `Question ${id}?`, answer = `Answer ${id}`, source: string | null = null): InboxRow => ({ id, question, answer, source, created_at: at });
 
@@ -88,5 +88,10 @@ describe("Remember from your assistant (spec 43)", () => {
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/one for each eligible question you answered, in the order asked/);
     expect(ASSISTANT_INSTRUCTIONS).toMatch(/put the version, or the exact date it was true, in the question/);
     expect(ASSISTANT_INSTRUCTIONS).not.toMatch(/\u2014/);
+  });
+
+  it("asks assistants to show the quiz link once per chat, with the first answer they save (spec 55)", () => {
+    // Said in both: some assistants are shown only the tool description.
+    for (const text of [ASSISTANT_INSTRUCTIONS, TOOL_DESCRIPTION]) expect(text).toMatch(/the quiz link .+ returns, at most once per chat: with the first thing you save\./);
   });
 });

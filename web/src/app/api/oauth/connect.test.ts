@@ -78,7 +78,7 @@ describe("from connecting to disconnected (spec 54.4, 54.5)", () => {
     expect((await ai.call("link_ideas", { links: [{ ...link, from: liberty.saved[0].id, to: morals.saved[0].id }] })).data).toEqual({ saved: 1 });
     const [question] = (await ai.call("quiz_me")).data.questions;
     expect((await ai.call("save_answer", { cardId: question.cardId, grade: "good" })).data.saved).toBe(true);
-    expect((await ai.call("remember", { question: "What does Mill defend?", answer: "Free speech" })).text).toBe("Saved to OpenStudy's Looked Up.");
+    expect((await ai.call("remember", { question: "What does Mill defend?", answer: "Free speech" })).text).toBe("Saved to OpenStudy's Looked Up. The user's quiz is at https://openstudy-psi.vercel.app/app/practice");
     expect((await db.rows("study_inbox", "created_at")).map((r) => r.kind)).toEqual(["lessons", "lessons", "links", "answer"]);
 
     // It renews its token.

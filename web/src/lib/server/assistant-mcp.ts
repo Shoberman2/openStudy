@@ -16,6 +16,7 @@ import type { LessonsBody, MoreBody } from "@/engine/study";
 import { accessFor, type Access } from "./assistant-access";
 import { billingEnabled } from "./billing";
 import { preflight, readText, withCors } from "./http";
+import { SITE } from "./mail";
 import { signInChallenge, type McpPath, type Scope } from "./oauth";
 import { forgetQuestion, saveFact } from "./remember";
 import { addMore, fail, linkIdeas, myLibrary, quizMe, readPages, saveAnswer, say, writeLessons, type ToolResult } from "./study-tools";
@@ -139,7 +140,8 @@ function registerTools(server: McpServer) {
       const r = await saveFact(userId, fact);
       // The same answer when the question was saved before: the key never tells what is saved.
       if (r === "daily_max") return fail(`Nothing saved: ${DAILY_MAX} facts were saved in the last day, the most it takes.`);
-      return say("Saved to OpenStudy's Looked Up.");
+      // With where the quiz is (spec 55). No full stop after the link: apps can take it for part of the address.
+      return say(`Saved to OpenStudy's Looked Up. The user's quiz is at ${SITE}/app/practice`);
     }),
   );
   server.registerTool(
