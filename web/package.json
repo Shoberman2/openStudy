@@ -13,6 +13,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "node scripts/e2e-core.mjs",
+    "eval:ask": "vitest run evals/ask.eval.ts --config evals/vitest.config.mts",
+    "eval:lessons": "vitest run evals/lessons.eval.ts --config evals/vitest.config.mts",
     "notes:export": "node scripts/export-notes.mjs",
     "dev:notes": "node scripts/copy-sample.mjs && OPENSTUDY_LOCAL_NOTES=1 next dev -H 127.0.0.1"
   },
