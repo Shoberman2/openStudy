@@ -82,8 +82,9 @@ struct PracticeEvidenceSheet: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("evidence-topic")
                 }
-                Text("Application practice unavailable")
+                Text("This page shows what you remember, not whether you can use an idea somewhere new.")
                     .font(Typo.rounded(16, .bold)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 32)
             }
             .padding(24)

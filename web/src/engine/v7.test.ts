@@ -8,7 +8,7 @@ import { emptyLibrary, materialize, setFocus } from "./library";
 import { buildSession, conceptExercises } from "./session";
 import { newSrs } from "./srs";
 import type { BuildResult, FactDraft } from "./builder";
-import type { Card, Lesson, Library, Profile } from "./types";
+import type { Card, Lesson, Library, Page, Profile } from "./types";
 import { seeded } from "./util";
 
 const NOW = new Date("2026-10-21T12:00:00Z");
@@ -52,8 +52,8 @@ describe("offline concept questions (13.3)", () => {
   });
 
   it("builds the sample book's concept cards", () => {
-    const lib = JSON.parse(fs.readFileSync(new URL("../../../shared/sample-library.json", import.meta.url), "utf8")) as Library;
-    const pages = lib.pages.filter((p) => p.projectId === "smpcarnegi");
+    const sets = JSON.parse(fs.readFileSync(new URL("../../../ios/OpenStudyTests/Fixtures/build-parity.json", import.meta.url), "utf8")) as { name: string; pages: Page[] }[];
+    const pages = sets.find((s) => s.name === "sample How to Win Friends and Influence People")!.pages;
     const cards = buildProject({ title: "How to Win Friends and Influence People", type: "book" }, pages.map((p) => ({ id: p.id, text: p.text }))).lessons.flatMap((l) => l.cards);
     const concept = cards.filter((c) => c.concept);
     expect(concept).toHaveLength(7);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../shared/fixtures/apple-notes.json";
-import sample from "../data/sample-library.json";
+import sample from "../../../shared/sample-library.json";
 import { BRIDGE_MARKER, fnv1a, importNotes, noteHtmlToText, notePages, notesSummary, parseBridgeText, type NotesExport } from "./applenotes";
 import { categorize, lexiconCategory, sharedFolder } from "./categories";
 import { cleanNoteTitle, findCourseCode, groupPages } from "./grouping";
@@ -119,10 +119,10 @@ describe("categories (9.4)", () => {
 
   it("backfills missing categories from pages and keeps existing ones", () => {
     const raw = structuredClone(sample) as RawLibrary;
-    raw.projects = raw.projects!.map((p) => (p.id === "smpaurelis" ? p : { ...p, category: undefined }));
+    raw.projects = raw.projects!.map((p) => (p.id === "smpcarnegi" ? p : { ...p, category: undefined }));
     const lib = normalizeLibrary(raw, NOW);
     expect(Object.fromEntries(lib.projects.map((p) => [p.id, p.category]))).toEqual({
-      smpcarnegi: "Self-improvement",
+      smpcarnegi: "Philosophy",
       smpaurelis: "Philosophy",
       smpbio101: "Biology",
     });

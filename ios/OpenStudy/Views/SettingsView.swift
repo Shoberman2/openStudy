@@ -96,10 +96,10 @@ struct SettingsView: View {
                             Text(store.smartOn ? "Smart organize: on" : store.smartSignIn ? "Smart organize: sign in to use it" : "Smart organize: off").font(Typo.bodyBold).foregroundStyle(Palette.ink)
                             if checking { ProgressView().controlSize(.small) }
                         }
-                        Text("Paste the address of your OpenStudy web app to sort and build lessons with Claude. Leave it empty to stay fully offline.")
+                        Text("Claude, an AI, can sort your pages and write your lessons. Enter the address of an OpenStudy website that offers this, and your pages are sent there. Leave it empty to sort and build lessons on this iPhone.")
                             .font(Typo.rounded(14, .medium)).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
-                        TextField("https://your-openstudy.app", text: $server)
+                        TextField("Website address", text: $server)
                             .font(Typo.body)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.done)

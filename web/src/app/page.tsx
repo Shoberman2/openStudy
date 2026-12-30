@@ -87,7 +87,7 @@ export default function Landing() {
           <div className="mt-12 grid items-start gap-6 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:gap-4">
             <figure>
               <div className="flex items-center justify-center py-2 lg:h-[400px] lg:py-0">
-                <SourcesStack bookText="You can make more friends in two months by becoming interested in other people than you can in two years by trying to get other people interested in you. Smile. Remember that a person's name is to that person the sweetest sound." />
+                <SourcesStack bookText="I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived." />
               </div>
               <figcaption className="mt-4 text-center font-extrabold">What you saved</figcaption>
             </figure>
@@ -124,7 +124,7 @@ export default function Landing() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={bookSlide}
-                  alt="A slide from a study set: Criticism is futile because it puts a person on the defensive."
+                  alt="A slide from a study set: Thoreau went to the woods because he wished to live deliberately."
                   width={2000}
                   height={1250}
                   loading="lazy"
@@ -133,7 +133,7 @@ export default function Landing() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={bookPage}
-                  alt="The same set as a book: Chapter 1, Handling People, with its key ideas."
+                  alt="The same set as a book: Chapter 1, Living Deliberately, with its key ideas."
                   width={840}
                   height={1040}
                   loading="lazy"

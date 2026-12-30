@@ -124,10 +124,10 @@ final class V3Tests: XCTestCase {
 
     func testBackfillsMissingCategoriesAndKeepsExisting() throws {
         var lib = try sample()
-        for i in lib.projects.indices where lib.projects[i].id != "smpaurelis" { lib.projects[i].category = nil }
+        for i in lib.projects.indices where lib.projects[i].id != "smpcarnegi" { lib.projects[i].category = nil }
         lib.backfillCategories()
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: lib.projects.map { ($0.id, $0.category ?? "") }),
-                       ["smpcarnegi": "Self-improvement", "smpaurelis": "Philosophy", "smpbio101": "Biology"])
+                       ["smpcarnegi": "Philosophy", "smpaurelis": "Philosophy", "smpbio101": "Biology"])
     }
 
     // MARK: Grouping notes into projects (9.5)

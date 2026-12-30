@@ -98,6 +98,25 @@ final class ImportFlowUITests: XCTestCase {
         shot("home-after-create-all")
     }
 
+    /// The Mac steps stay folded until someone asks for them, then sit above "Open notes file".
+    func testAppleNotesSaysHowToExportOnAMac() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-noAccountServer", "-screen", "import"]
+        app.launch()
+        tap(app, "Bring in Apple Notes")
+        let how = button(app, "How to export on a Mac")
+        XCTAssertTrue(how.waitForExistence(timeout: 10), labels(app))
+        let command = text(app, "node web/scripts/export-notes.mjs")
+        XCTAssertFalse(command.exists)
+        app.swipeUp()
+        shot("mac-steps-folded")
+        tap(app, "How to export on a Mac")
+        XCTAssertTrue(command.waitForExistence(timeout: 5), labels(app))
+        app.swipeUp()
+        shot("mac-steps-open")
+        XCTAssertTrue(button(app, "Open notes file").isHittable)
+    }
+
     func testShortcutNotesHandOff() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-noAccountServer"]

@@ -364,6 +364,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 struct AppleNotesSheet: View {
     @Environment(\.dismiss) var dismiss
     var onOpenFile: () -> Void
+    @State private var showMac = false
 
     static let steps = [
         "Open Shortcuts and make a new shortcut.",
@@ -373,6 +374,12 @@ struct AppleNotesSheet: View {
         "After End Repeat, add Combine Text and pick New Lines.",
         "Add Copy to Clipboard.",
         "Add Open URLs with openstudy://import-notes",
+    ]
+    static let macSteps = [
+        "On your Mac, open Terminal in the OpenStudy folder.",
+        "Type this line and press Return:\nnode web/scripts/export-notes.mjs",
+        "If your Mac asks, let Terminal control Notes.",
+        "Put the new file, apple-notes.json, in iCloud Drive.",
     ]
 
     var body: some View {
@@ -388,29 +395,43 @@ struct AppleNotesSheet: View {
                         .font(Typo.rounded(15, .medium)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("On this iPhone").font(Typo.headline).foregroundStyle(Palette.ink)
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(Self.steps.enumerated()), id: \.offset) { _, step in
-                            HStack(alignment: .top, spacing: 10) {
-                                Circle().fill(Palette.blue).frame(width: 7, height: 7).padding(.top, 8)
-                                Text(step).font(Typo.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
+                    list(Self.steps)
                     Button {
                         UIPasteboard.general.string = AppleNotes.bridgeMarker
                     } label: { Label("Copy the first line", systemImage: "doc.on.doc") }
                         .buttonStyle(.chunky(.secondary, height: 48))
                     Text("Run the shortcut whenever you want. Notes you already added are skipped.")
                         .font(Typo.small).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Text("On a Mac").font(Typo.headline).foregroundStyle(Palette.ink).padding(.top, 6)
-                    Text("In the OpenStudy folder, run node web/scripts/export-notes.mjs. It saves apple-notes.json. Put it in iCloud Drive, then open it here.")
+                    Text("From a notes file").font(Typo.headline).foregroundStyle(Palette.ink).padding(.top, 6)
+                    Text("Already have your notes in a file called apple-notes.json? Save it to iCloud Drive or this iPhone, then open it here.")
                         .font(Typo.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                    Button("Open apple-notes.json", action: onOpenFile).buttonStyle(.chunky)
+                    Button { withAnimation(Motion.quick) { showMac.toggle() } } label: {
+                        HStack {
+                            Text("How to export on a Mac").font(Typo.bodyBold).foregroundStyle(Palette.ink)
+                            Spacer()
+                            Image(systemName: showMac ? "chevron.up" : "chevron.down").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.muted)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if showMac { list(Self.macSteps) }
+                    Button("Open notes file", action: onOpenFile).buttonStyle(.chunky)
                 }
             }
         }
         .padding(20)
         .presentationBackground(Palette.paper)
+    }
+
+    private func list(_ steps: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(steps, id: \.self) { step in
+                HStack(alignment: .top, spacing: 10) {
+                    Circle().fill(Palette.blue).frame(width: 7, height: 7).padding(.top, 8)
+                    Text(step).font(Typo.body).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 

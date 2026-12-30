@@ -125,9 +125,8 @@ final class EngineTests: XCTestCase {
     // MARK: Builder (4)
 
     func testBuilderFromSamplePages() throws {
-        let lib = try sampleLibrary()
-        let pages = lib.pages.filter { $0.projectId == "smpcarnegi" }
-        let r = LessonBuilder.build(pages: pages, author: "Dale Carnegie")
+        let set = try XCTUnwrap(BuildParityTests().cases().first { $0.name == "sample How to Win Friends and Influence People" })
+        let r = LessonBuilder.build(pages: set.pages, author: "Dale Carnegie")
         XCTAssertGreaterThanOrEqual(r.lessons.count, 2, "chapter headers should group into lessons")
         XCTAssertTrue(r.lessons.contains { $0.title == "Fundamental Techniques in Handling People" })
         let cards = r.lessons.flatMap(\.cards)
@@ -146,6 +145,29 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(r.quotes.count, 20)
         XCTAssertTrue(r.quotes.contains { $0.text.hasPrefix("The only way to get the best of an argument") })
         XCTAssertTrue(r.quotes.allSatisfy { $0.attribution == "Dale Carnegie" })
+    }
+
+    /// The sample books changed in December 2026: a library with the earlier ones keeps them as they are.
+    func testNewSampleBooksLeaveTheEarlierOnes() throws {
+        let sample = try sampleLibrary()
+        var lib = Library()
+        lib.projects = [Project(id: "smpcarnegi", title: "The earlier book", color: .blue, sample: true)]
+        lib.pages = [Page(id: "pgc1", projectId: "smpcarnegi", kind: "note", text: "An earlier page.")]
+        var lesson = sample.lessons[0]; lesson.title = "An earlier lesson"; lesson.level = 3
+        var card = sample.cards[0]; card.statement = "An earlier card."; card.srs.reps = 4
+        lib.lessons = [lesson]; lib.cards = [card]
+        let before = lib
+        lib.addSample(sample)
+        XCTAssertEqual(lib.projects.map(\.title), ["The earlier book", "Walden", "Meditations", "BIO 101: Cell Biology"])
+        XCTAssertEqual(lib.projects.first, before.projects.first); XCTAssertEqual(lib.pages.first, before.pages.first)
+        XCTAssertEqual(lib.lessons.first, before.lessons.first); XCTAssertEqual(lib.cards.first, before.cards.first)
+        XCTAssertEqual(Set(lib.cards.map(\.id)).count, 51)
+        for c in lib.cards.dropFirst() {
+            XCTAssertEqual(lib.lessons.first { $0.id == c.lessonId }?.projectId, c.projectId)
+            XCTAssertEqual(lib.pages.first { $0.id == c.pageId }?.projectId, c.projectId)
+        }
+        lib.addSample(sample)
+        XCTAssertEqual(lib.cards.count, 51)
     }
 
     func testBuilderKMeansWithoutHeaders() throws {

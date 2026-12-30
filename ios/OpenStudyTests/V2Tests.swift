@@ -313,7 +313,7 @@ final class V2Tests: XCTestCase {
         let now = Date()
         var lib = Library()
         lib.addSample(try sampleLibrary(), now: now)
-        for (id, lv) in [("lc1", 3), ("lb1", 3), ("lb2", 1)] { if let i = lib.lessons.firstIndex(where: { $0.id == id }) { lib.lessons[i].level = lv } }
+        for (id, lv) in [("lc1-2", 3), ("lb1", 3), ("lb2", 1)] { if let i = lib.lessons.firstIndex(where: { $0.id == id }) { lib.lessons[i].level = lv } }
         let plan = PlanEngine.build(lib, now: now)
         let firstLesson = plan.days[0].items.first { $0.kind == .lesson && !$0.done }
         XCTAssertNotNil(firstLesson)
